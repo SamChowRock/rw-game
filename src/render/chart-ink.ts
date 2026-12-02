@@ -1,0 +1,112 @@
+import type { Region, Point, Place, Progress } from '../world/types.ts';
+import { missingChartQuest } from '../world/quests.ts';
+
+type Chart = { region: Region; cells: Path2D; bounds: [number, number, number, number] };
+const water = '#a5c9b9';
+const ink = '#183f3f';
+const outlines = new WeakMap<Point[], Path2D>();
+
+function polygon(points: Point[]) {
+  const saved = outlines.get(points);
+  if (saved) return saved;
+  const path = new Path2D();
+  path.moveTo(...points[0]);
+  for (const point of points.slice(1)) path.lineTo(...point);
+  path.closePath();
+  outlines.set(points, path);
+  return path;
+}
+
+export function paintWater(ctx: CanvasRenderingContext2D, chart: Chart, origin: Point, scale: number, progress: Progress, detailed: boolean) {
+  ctx.save();
+  ctx.translate(...origin);
+  ctx.scale(scale, scale);
+  ctx.fillStyle = water;
+  ctx.fill(chart.cells);
+  ctx.clip(chart.cells);
+  ctx.fillStyle = '#a5ad8b';
+  for (const land of chart.region.land) ctx.fill(polygon(land.polygon));
+  if (detailed && !missingChartQuest(progress,chart.region.id)) {
+    ctx.beginPath();
+    for (const route of chart.region.routes) {
+      ctx.moveTo(...route[0]);
+      for (const point of route.slice(1)) ctx.lineTo(...point);
+    }
+    ctx.lineWidth = 1.3 / scale;
+    ctx.strokeStyle = '#537f75';
+    ctx.stroke();
+  }
+  if(detailed){
+    const region=chart.region,known=progress.charts[region.id]?.places??[];
+    const markedLane=(lane:Point[],color:string)=>{
+      ctx.beginPath();ctx.moveTo(...lane[0]);
+      for(const pt of lane.slice(1))ctx.lineTo(...pt);
+      ctx.strokeStyle=color;ctx.lineWidth=1.6/scale;ctx.stroke();
+    };
+    if(region.redPass&&known.includes('红桩潮门'))markedLane(region.redPass.lane,'#a14f38');
+    if(region.moonStream&&known.includes('月弧流'))markedLane(region.moonStream.lane,'#28796f');
+    if(region.starFix){
+      const target=region.starFix.boat.point;
+      ctx.save();ctx.setLineDash([4/scale,3/scale]);
+      for(const [i,buoy] of region.starFix.buoys.entries()){
+        if(!known.includes(buoy.id))continue;
+        const [x,y]=buoy.point;
+        markedLane([buoy.point,[x+(target[0]-x)*1.2,y+(target[1]-y)*1.2]],i?'#337984':'#916e36');
+      }
+      ctx.restore();
+    }
+    for (const fog of chart.region.fog) {
+      if (progress.lights[fog.id]) continue;
+      const shape = polygon(fog.polygon);
+      ctx.fillStyle = '#d4b694';
+      ctx.fill(shape);
+      ctx.save();
+      ctx.clip(shape);
+      const [left, top, right, bottom] = chart.bounds;
+      const spacing = 7 / scale;
+      ctx.beginPath();
+      for (let x = left - (bottom - top); x <= right; x += spacing) {
+        ctx.moveTo(x, bottom);
+        ctx.lineTo(x + bottom - top, top);
+      }
+      ctx.lineWidth = 1 / scale;
+      ctx.strokeStyle = '#90684e';
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+export function drawShip(ctx: CanvasRenderingContext2D, point: Point, heading: number) {
+  ctx.save();
+  ctx.translate(...point);
+  ctx.rotate(heading);
+  ctx.beginPath();
+  ctx.moveTo(12, 0);
+  ctx.lineTo(-7, -6);
+  ctx.lineTo(-4, 0);
+  ctx.lineTo(-7, 6);
+  ctx.closePath();
+  ctx.strokeStyle = '#fff9e8';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.fillStyle = ink;
+  ctx.fill();
+  ctx.restore();
+}
+
+export function placeGlyph(place: Place, progress: Progress) {
+  switch (place.kind) {
+    case 'beacon': return progress.lights[place.id] ? '◆' : '◇';
+    case 'port': return progress.ports.includes(place.id) ? '■' : '□';
+    case 'island': return place.services?.includes('repair') ? '🔧' : '●';
+    case 'exit': return '◎';
+    case 'seamark': return place.id==='红桩潮门'?'Ⅱ':place.id==='月弧流'?'☾':place.id==='守望水船'?'⚓':'✧';
+    case 'reef': return '×';
+    case 'raft': return '○';
+    case 'pirate':
+    case 'fort': return '△';
+    default: return '∙';
+  }
+}

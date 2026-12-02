@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f7f6ef"><title>雾港引航</title>
+  <base href="./dist/">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="start-screen" class="start-screen" aria-labelledby="start-title" hidden>
+  <header class="start-harbor">
+    <div class="start-intro">
+      <h1 id="start-title" tabindex="-1">雾港引航</h1>
+      <p>从西湾邮埠启航，驶过十六片海区。<br>点亮二十四座海峡航标。</p>
+    </div>
+  </header>
+  <div class="start-sheet">
+    <form id="start-form">
+      <fieldset class="start-choices" aria-describedby="difficulty-note">
+        <legend>航行难度</legend>
+        <label><span><strong>简单</strong><small>暴雨概率 3% · 每次触礁损伤 3 点</small></span><input type="radio" name="difficulty" value="easy"></label>
+        <label><span><strong>普通</strong><small>暴雨概率 17% · 每次触礁损伤 4 点</small></span><input type="radio" name="difficulty" value="normal" checked></label>
+        <label><span><strong>困难</strong><small>暴雨概率 35% · 每次触礁损伤 6 点</small></span><input type="radio" name="difficulty" value="hard"></label>
+      </fieldset>
+      <p id="difficulty-note">开始后将锁定本局难度，重新开始游戏时可重选。</p>
+      <button id="start-game" type="submit">开始游戏 <span aria-hidden="true">→</span></button>
+      <p id="start-status" role="status" hidden></p>
+    </form>
+  </div>
+</main>
+<main id="scene" class="map" aria-label="雾港引航游戏画面" hidden>
+  <div id="postcard" class="postcard" aria-hidden="true"></div>
+  <canvas id="ocean" aria-hidden="true" hidden></canvas>
+  <canvas id="chart" tabindex="-1" aria-label="船位与周围水域，持续按住方向键转舵并逐渐加速，R 救援，F 打捞或回旗，空格发信" hidden></canvas>
+  <div class="weather-sea" aria-hidden="true"><i></i></div>
+  <div class="overlay" id="overlay" hidden><strong id="overlay-title"></strong><span id="overlay-text"></span></div>
+  <div class="scene-hud">
+    <header class="stage-header">
+      <h1>雾港引航</h1><b id="map-title">西湾新手村</b>
+      <span id="counts">海区 0/16　航标 0/24</span><span id="phase">停港整备</span>
+      <button id="fullscreen" hidden>全屏游玩</button>
+    </header>
+    <div class="scene-content">
+      <section id="water-hud" class="water-hud" aria-label="船况与操船">
+        <div class="hud-top">
+          <div class="ship-status">
+            <dl class="readings" aria-label="船况">
+              <div><dt>船体</dt><dd id="hp">12/12</dd></div><div><dt>补给</dt><dd id="supplies">36/36</dd></div>
+              <div><dt>救援舱</dt><dd id="aboard">0/2</dd></div><div><dt>金币</dt><dd id="coins">0</dd></div>
+            </dl>
+            <div id="sailing-readings" class="sailing-readings" hidden>
+              <span id="ration-rate" class="underway"></span><span id="location"></span>
+              <span class="underway"><b id="heading"></b> · <span id="steering-mode"></span></span>
+              <span class="underway">对地 <b id="ground-speed"></b> / 全速 <b id="full-speed"></b> 单位/秒</span>
+            </div>
+            <div id="destination-compass" class="hud-line" hidden></div>
+            <button id="quest-track" class="hud-line" type="button" aria-controls="station-panel" title="查看当前任务" hidden><span id="quest-track-title"></span> <span id="quest-track-progress"></span></button>
+            <output id="bearing-output" class="hud-line"></output>
+            <p id="alert" role="status" hidden></p>
+          </div>
+          <div class="wind-compass" id="wind-compass" hidden><div class="compass-dial" aria-hidden="true"><b>N</b><i></i></div><strong id="weather-label"></strong><span id="wind-heading"></span><span id="wind-effect"></span></div>
+        </div>
+        <div class="hud-bottom">
+          <div id="port-caption"><span id="port-context">西湾新手村</span><h2 id="port-name">西湾邮埠</h2><p id="port-landmark"></p></div>
+          <div id="deck-tools" hidden>
+            <div id="fitted-gear" hidden>
+              <button id="use-0" aria-keyshortcuts="1" hidden><span id="gear-name-0"></span> <kbd>1</kbd></button>
+              <button id="use-1" aria-keyshortcuts="2" hidden><span id="gear-name-1"></span> <kbd>2</kbd></button>
+              <button id="use-2" aria-keyshortcuts="3" hidden><span id="gear-name-2"></span> <kbd>3</kbd></button>
+            </div>
+            <details id="mini-map" open hidden>
+              <summary>航行小图</summary>
+              <button id="mini-open" type="button" aria-haspopup="dialog" title="打开海图（M）"><canvas id="mini-chart" aria-hidden="true"></canvas></button>
+            </details>
+            <p id="chart-needed" class="hud-line" hidden></p>
+          </div>
+          <div class="helm-controls">
+            <div class="context-actions">
+              <div id="passage-cue" class="context-card" aria-live="polite" aria-atomic="true" hidden>
+                <div class="rescue-head"><strong id="passage-name"></strong><button id="passage-use" aria-keyshortcuts="F" aria-describedby="passage-detail" hidden><span id="passage-action"></span> <kbd>F</kbd></button></div>
+                <p id="passage-detail"></p>
+              </div>
+              <div id="rescue-offer" class="context-card" hidden>
+                <div class="rescue-head"><strong>遇险者求救</strong><button id="rescue" aria-keyshortcuts="R" aria-describedby="rescue-terms">救援 <kbd>R</kbd></button></div>
+                <p id="rescue-terms"></p>
+              </div>
+              <p id="lamp-water" class="context-card" hidden></p>
+              <div id="instruments" class="context-card" hidden>
+                <div class="meter-head"><b id="target"></b><span>绿区按空格</span></div>
+                <div class="track"><i id="zone" class="zone"></i><i id="center" class="center"></i><i id="needle" class="needle"></i></div>
+              </div>
+              <div class="context-buttons">
+                <button id="island-deliver" hidden>交接乘客</button><button id="moor" hidden>靠岸</button><button id="land" hidden>上岛（E）</button>
+                <button id="action" class="primary">解缆出航</button>
+              </div>
+            </div>
+            <div id="helm-box" hidden>
+              <div id="helm" class="helm" role="group" aria-label="二维方向舵，按住或拖动转向并逐渐加速，松开先减速再随风漂航">
+                <span aria-hidden="true" class="helm-n">北</span><span aria-hidden="true" class="helm-e">东</span><span aria-hidden="true" class="helm-s">南</span><span aria-hidden="true" class="helm-w">西</span><i id="helm-bow"></i>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <aside id="station-panel" aria-labelledby="panel-heading">
+        <div class="station-head">
+          <h2 id="panel-heading" tabindex="-1">港务所</h2>
+          <button id="station-close" aria-label="收起面板" aria-keyshortcuts="Escape">收起 <span aria-hidden="true">×</span></button>
+        </div>
+        <nav class="station-nav" aria-label="面板栏目">
+          <button id="station-overview" aria-controls="pane-overview" aria-pressed="true">航线与任务</button>
+          <button id="station-services" aria-controls="pane-services" aria-pressed="false">港口整备</button>
+          <button id="station-notebook" aria-controls="pane-notebook" aria-pressed="false">航海笔记</button>
+          <button id="station-guide" aria-controls="pane-guide" aria-pressed="false">手册与存档</button>
+        </nav>
+        <div id="station-scroll" class="station-scroll">
+          <div id="pane-overview" class="station-page">
+            <p id="brief">沿湾口航线向东，经过湾口灯，驶入引航港。</p>
+            <section id="quest-journal" aria-label="任务日志" hidden>
+              <article id="quest-current" hidden>
+                <div class="quest-meta"><span id="quest-kind"></span><span id="quest-state"></span></div>
+                <h3 id="quest-title" tabindex="-1"></h3>
+                <p id="quest-goal"></p>
+                <p id="quest-progress"></p>
+                <p id="quest-hint"></p>
+                <div class="quest-terms">
+                  <div class="quest-payout"><span id="quest-reward"></span><span id="quest-desk"></span></div>
+                  <button id="quest-action" type="button" hidden></button>
+                </div>
+              </article>
+              <details id="quest-routes" hidden>
+                <summary id="quest-routes-label">分区绘图 · 本局三选一</summary>
+                <p id="quest-route-note">在任一正式港选定一份。其余两份本局锁定，对应海域仍可自由航行。</p>
+                <dl id="quest-route-list"></dl>
+              </details>
+              <details id="quest-more" hidden><summary id="quest-more-label">其他在办任务</summary><dl id="quest-more-list"></dl></details>
+              <details id="quest-history" hidden><summary id="quest-history-label">已领奖的任务</summary><dl id="quest-history-list"></dl></details>
+            </section>
+            <div id="victory" role="status" hidden><strong>点亮全世界</strong><span>你已亲自驶入 16 片海区、点亮 24 座海峡航标。可以继续探港和救援。</span></div>
+          </div>
+          <div id="pane-services" class="station-page" hidden>
+            <div id="port-services" class="stack" hidden>
+              <p class="port-difficulty">本局航行难度 <strong id="port-difficulty"></strong></p>
+              <section class="refit-panel" aria-labelledby="refit-title">
+                <h3 id="refit-title">航船升级</h3>
+                <dl id="refit-stats"></dl>
+                <p>共有 11 张改装图纸，每张分藏在 3 或 4 片海域。同一张图纸的散页在背包道具栏合占一格，收齐即自动安装。</p>
+                <details id="refit-guide">
+                  <summary>查看图页海域与对应委托</summary>
+                  <label class="field">改装图纸<select id="refit-plan"></select></label>
+                  <p id="refit-effect"></p>
+                  <div id="refit-sources">
+                    <p>当地货匣和渔舟有机会给一页。交付本局可接的对应委托，并在当地靠过正式港，也能取得这页，先后均可。</p>
+                    <ul id="refit-pages" aria-label="图页收集进度"></ul>
+                  </div>
+                </details>
+                <button id="upgrade" type="button" aria-describedby="upgrade-terms"></button>
+                <p id="upgrade-terms"></p>
+              </section>
+              <details id="port-record"><summary>本港航海记录</summary><p id="result"></p><ul id="seals"></ul></details>
+              <details id="practice"><summary>西湾练习航线</summary><p>船留在西湾邮埠，用五次发信练习点灯时机。</p><div class="toolbar"><button id="calm">缓潮</button><button id="swift">急潮</button></div><small id="practice-best"></small></details>
+            </div>
+            <div id="island-services" class="stack" hidden>
+              <div class="toolbar"><button id="buy-supplies"></button><button id="repair" hidden></button></div>
+              <details id="mail-service"><summary>邮务委托</summary><p id="mail-clue"></p><div id="mail-choices" class="toolbar"></div></details>
+              <details id="trade-service" hidden><summary>集市交易</summary><div id="trade-goods"></div></details>
+              <details id="signal-service" hidden><summary>灯塔传讯</summary><label class="field">传讯目标<select id="signal-target"></select></label><p id="signal-code"></p><div class="toolbar"><button id="short-pulse">短闪</button><button id="long-pulse">长闪</button></div></details>
+              <button id="island-save">保存友岛存档</button>
+            </div>
+            <label class="field" id="bearing-field" hidden>测距航标<select id="bearing-select"></select></label>
+          </div>
+          <div id="pane-notebook" class="station-page" hidden>
+            <div class="notebook-heading"><h3>生物图鉴</h3><p>已发现 <strong id="notebook-count"></strong></p></div>
+            <nav id="notebook-habitats" aria-label="出没海域"></nav>
+            <div id="notebook-filters" role="group" aria-label="发现状态">
+              <button id="notebook-all" type="button" aria-pressed="true">全部</button>
+              <button id="notebook-unseen" type="button" aria-pressed="false">待发现</button>
+              <button id="notebook-seen" type="button" aria-pressed="false">已发现</button>
+            </div>
+            <div id="notebook-empty" hidden>
+              <p id="notebook-empty-text" role="status"></p><button id="notebook-switch-view" type="button"></button>
+            </div>
+            <div id="notebook-spread" hidden>
+              <div class="notebook-index">
+                <ul id="notebook-species" aria-label="选择生物条目"></ul>
+                <nav id="notebook-pages" aria-label="生物图鉴分页" hidden>
+                  <button id="notebook-prev" type="button">上一页</button>
+                  <select id="notebook-page" aria-label="跳至图鉴页"></select>
+                  <button id="notebook-next" type="button">下一页</button>
+                </nav>
+              </div>
+              <article id="notebook-entry" aria-labelledby="notebook-name">
+                <canvas id="notebook-portrait" aria-hidden="true"></canvas>
+                <small id="notebook-entry-status"></small>
+                <h4 id="notebook-name"></h4>
+                <p id="notebook-location"></p><p id="notebook-detail"></p>
+              </article>
+            </div>
+            <section id="notebook-commission" hidden>
+              <strong id="notebook-quest-title"></strong>
+              <p id="notebook-goal"></p><p id="notebook-terms"></p>
+              <button id="notebook-action" type="button" hidden>领取支线</button>
+            </section>
+            <details id="notebook-observations" hidden>
+              <summary id="notebook-notes-label">沿途见闻</summary>
+              <ul id="notebook-notes" class="notebook-list" aria-label="已记录的沿途见闻"></ul>
+            </details>
+          </div>
+          <div id="pane-guide" class="station-page" hidden>
+            <div class="help">
+              <section><h3>自由掌舵</h3><p>按住方向键或圆舵转向并逐渐加速，在航行画面拖动也能掌舵。↑＋→ 让船头转向东北。普通帆从静止持续掌舵 8 秒达到本级全速。起步时提速快，随着船速提高，水阻逐渐增大。按住 2 秒约到全速的 32%，4 秒约到 61%，6 秒约到 83%。松舵后船会减速，随后沿风向漂航。重新掌舵会从剩下的速度继续加速。</p><p>开局背包里有 2 件旗鱼快帆。出港前点「背包与装配」（B），在船上槽位里选快帆，每槽一件。航行时点槽位按钮或按数字 1、2、3 发动对应装备。</p><p>在港口或友岛装上「自动巡航」后，距航线 180 单位以内按一次对应数字键，邮船会自动接入航线，沿船头方向通过弯道和岔口。已选目的地且航路已测通时，会优先驶向标记。按方向键可随时接管。</p><p>快帆将推进速度上限提高到常速的 3 倍，持续 4 秒。按住舵从静止加到这一上限约需 2 秒，从普通全速起约需 1.3 秒。自动巡航也会逐渐加速，手动航行时松舵会减速。发动后该槽腾空，同名快帆共用 8 秒冷却。</p><p>P 暂停，M 查海图，J 打开引航台。查阅期间航行暂停，Esc 收起。</p></section>
+              <section><h3>接人与交接</h3><p>靠近橙色救生圈，按 R 或点「救援」接一人。同一存档中，每人只能救一次，接上船后救生圈就从水面和海图上消失。直接驶过或满舱时，可以稍后折返接人。救援舱初始可载 2 人，改装后最多 4 人。</p><p>在灯塔旁按空格发信交接。暗灯要等指针进入绿区，金区点亮得分更高。也可以在友岛上岸后点「交接」，或驶入任一正式港自动交接。每送到一人得 300 分和 1 金币。</p></section>
+              <section><h3>远星洋的三盏灯</h3><p>归帆灯会照亮礁尖外的红桩。白浪分开时，从两桩间穿过就能抄近路。望星灯旁有一闪和双闪的星标，各驶近一次，循两线交点寻找守望水船。靠近按空格或点「接取淡水」，每航次最多补 8 点。月轮灯照出带箭纹的月弧流，驶进浪带会被水流推向本侧主航道，随时可以转舵离开。红桩之间和月弧流内都按沿线耗粮。</p></section>
+              <section><h3>沿途遭遇</h3><p>漂流物、渔舟和生物会随机出现在船前。驶近漂流物或渔舟 45 单位内，按 F 或点提示打捞、回旗。漂流补给桶缠着白带，每桶最多补 4 点，画面会显示眼下能装多少。余粮低至 6 点时，原本可能漂来邮袋的地方会漂来补给桶。</p><p>铜扣货匣有 1 金币和 1 件随机道具，95% 为低级。向旗语渔舟回旗，每次可得 1 件旗鱼快帆，并补绘渔舟周围 210 单位的水面。只要当地还有缺页，开货匣有 15% 的机会多得一页，渔舟回旗有 25%。每次从当地尚缺的改装图页中等概率选一页。遇到渔网或漂木，转舵绕开橙色圈。</p></section>
+              <section><h3>航船改装</h3><p>到正式港的「港口整备」查看每张图纸的海域和对应委托。交付本局可接的对应委托并在图页海域靠过正式港，可得该页，先后均可。本局未选委托的图页，可在当地开货匣或向渔舟回旗寻找。按 B 查看背包「道具」，点选图纸可查已收和尚缺的海域。每种未齐的图纸占一个道具格，装备槽仍可装船具。集齐来自 3 或 4 片不同海域的图页后会自动安装，腾出道具格。</p><p>每装成一件，同类上限升一级。船体为 12、16、20 点，补给为 36、60、90、120 点，救援舱为 2、3、4 人，装配槽从 2 个增至 3 个。船速共 4 级，1 至 4 级的常速依次为 30、36、42、45 单位/秒。轻帆索具、远洋翼帆、风暴桅索可以任意顺序安装，每集齐一种就升一级。</p><p>防潮粮柜和淡水桶架也可依次在正式港花 6、9 金币加装。购买前需在该图所列的 3 片海域各停靠过一座正式港。</p></section>
+              <section><h3>航海笔记</h3><p>按 J 选「航海笔记」，就能翻看当前海域的生物。点「待发现」和一张剪影，看它会在哪片海出现、航行时该留意什么。亲眼遇见后，这一格会显出名字、彩色插图和初见海区。可切换海域或点「全部海域」翻页。展开「沿途见闻」可读其他记录。首次发现生物后，任一正式港都可领取「海上生灵志」。集齐图鉴回港交付，获得 5 金币和一件海豚救援哨。</p></section>
+              <section><h3>航路与补给</h3><p>空舱沿线每 10 秒用 1 点补给，每多载一人加 0.5 点，满载 4 人用 3 点。离航线超过 180 单位时耗量加倍。抵达正式港时会免费修船、补满粮水。旗鱼快帆连同已装配的不足 2 件时，也会免费补至 2 件。靠友岛可买补给，有扳手的岛还能修船。</p></section>
+              <section><h3>风与海图</h3><p>罗盘箭头和浪脊凸面指向下风。浪越密、走得越快，风就越强。船头顺风时全速更高，逆风时更低。横风会把船吹向一侧，尾迹也会偏离船尾正后方。海图上的实线连接表示亲自穿过的海峡。可在已测水面添加标记并追踪目的地。海图和航标测距按本船的普通航速估时，风、海流和使用快帆都会改变实际航时。</p></section>
+              <section><h3>出海与绘图</h3><p>交付「湾口试航」后，可在任一正式港从北岸、东海、南岛三份绘图委托中选一份。确认后本局锁定选择。点亮指定航标，回港交付即可获得这份委托的小地图和灯塔引导。其余海域可凭目视航行、靠港和点灯。</p></section>
+            </div>
+            <div class="toolbar save-tools"><button id="restore" hidden>读取友岛存档</button><button id="new-game">重新开始游戏</button></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+    <div class="scene-bar">
+      <div><p id="feedback" role="status"></p><p id="save-status" hidden role="status"></p></div>
+      <span id="helm-hint" hidden>按住方向键或拖舵持续加速</span>
+      <div class="scene-shortcuts" role="group" aria-label="游戏快捷操作">
+        <button id="station-toggle" aria-controls="station-panel" aria-expanded="true" aria-keyshortcuts="J"><span id="station-label">港务所</span> <kbd>J</kbd></button>
+        <button id="map-toggle" aria-haspopup="dialog">海图 <kbd>M</kbd></button>
+        <button id="open-outfit" type="button" aria-haspopup="dialog" aria-controls="backpack-dialog" aria-keyshortcuts="B">背包与装配 <kbd>B</kbd></button>
+        <button id="pause" hidden>暂停 <kbd>P</kbd></button><button id="leave" hidden>保存并离开</button>
+      </div>
+    </div>
+  </div>
+  <p id="display-message" role="status" hidden></p>
+  <div class="achievement-region" role="status" aria-live="polite" aria-atomic="true">
+    <div id="achievement" hidden>
+      <span class="award-mark" aria-hidden="true">✦</span>
+      <div><span class="award-label">成就解锁</span><strong id="award-title"></strong><span id="award-detail"></span></div>
+    </div>
+  </div>
+  <dialog id="backpack-dialog" aria-labelledby="backpack-title">
+    <div class="dialog-head"><h2 id="backpack-title">背包与装配</h2><button id="backpack-close" autofocus>关闭 <kbd>Esc</kbd></button></div>
+    <nav id="backpack-nav" aria-label="跳至背包栏目">
+      <button type="button" aria-controls="outfit-title">装配</button>
+      <button type="button" aria-controls="bag-items-title">道具 <span id="bag-item-count"></span></button>
+      <button type="button" aria-controls="bag-skills-title">永久技能 <span id="bag-skill-count"></span></button>
+      <span class="gear-hint">点选格子查看说明</span>
+    </nav>
+    <div id="backpack-body">
+      <section id="outfit" aria-labelledby="outfit-title">
+        <h3 id="outfit-title" tabindex="-1">船上装配</h3>
+        <div class="equip-slots">
+          <label class="field"><span>槽一 <kbd>1</kbd></span><select id="equip-0"></select></label>
+          <label class="field"><span>槽二 <kbd>2</kbd></span><select id="equip-1"></select></label>
+          <label class="field" hidden><span>槽三 <kbd>3</kbd></span><select id="equip-2"></select></label>
+        </div>
+        <p class="bag-hint">在正式港或登上友岛后，刚获得的技能和道具即可装入槽位。航行时点装备或按对应数字键发动。</p>
+        <p id="outfit-note" hidden></p>
+      </section>
+      <section id="inventory" aria-labelledby="bag-items-title">
+        <div class="inventory-heading">
+          <h3 id="bag-items-title" tabindex="-1">道具</h3><small id="bag-space"></small>
+          <button type="button" id="discard-toggle" aria-pressed="false" aria-controls="bag-items">抛弃道具</button>
+        </div>
+        <p id="discard-note" role="status"></p>
+        <p id="bag-empty" hidden>暂无道具。抵达正式港或向渔舟回旗可获得旗鱼快帆。也可打捞铜扣货匣、完成任务或到友岛集市购买船具。</p>
+        <ul id="bag-items" class="gear-grid" aria-labelledby="bag-items-title"></ul>
+      </section>
+      <section aria-labelledby="bag-skills-title">
+        <h3 id="bag-skills-title" tabindex="-1">永久技能</h3>
+        <p id="skills-empty" hidden>尚未学会永久技能。</p>
+        <ul id="bag-skills" class="gear-grid" aria-labelledby="bag-skills-title"></ul>
+      </section>
+    </div>
+    <div id="gear-tooltip" role="tooltip" hidden>
+      <div class="gear-tip-heading"><strong id="gear-tip-name"></strong><span id="gear-tip-kind"></span></div>
+      <p id="gear-tip-effect"></p>
+      <p id="gear-tip-status"></p>
+    </div>
+  </dialog>
+  <dialog id="discard-dialog" aria-labelledby="discard-title" aria-describedby="discard-stock">
+    <form id="discard-form">
+      <h2 id="discard-title">抛弃道具</h2>
+      <strong id="discard-item"></strong>
+      <p id="discard-stock"></p>
+      <div class="discard-amount">
+        <label for="discard-quantity">抛弃数量</label>
+        <input id="discard-quantity" type="number" min="1" step="1" value="1" required aria-describedby="discard-preview">
+        <button id="discard-all" type="button">全部可抛弃</button>
+      </div>
+      <p id="discard-preview" aria-live="polite"></p>
+      <div class="toolbar"><button id="discard-cancel" type="button" autofocus>取消</button><button id="discard-confirm" type="submit">确认抛弃</button></div>
+    </form>
+  </dialog>
+  <dialog id="atlas-dialog" aria-labelledby="atlas-title">
+    <div class="dialog-head"><div><h2 id="atlas-title">航海图</h2><small id="atlas-count"></small></div><button id="atlas-close" autofocus>收起海图 <kbd>M</kbd></button></div>
+    <div class="atlas-tools"><div class="toolbar"><button id="atlas-local" aria-pressed="true">海区图</button><button id="atlas-world" aria-pressed="false">世界总览</button></div><label id="atlas-region-field">海区 <select id="atlas-region"></select></label></div>
+    <div class="atlas-layout"><div><canvas id="atlas-canvas" aria-label="已测绘水面与地标，轻点选点，拖动平移，滚轮缩放"></canvas><div class="atlas-tools"><small id="map-legend">▲ 船位　◇ 暗灯　◆ 亮灯　斜纹 雾带</small><div class="toolbar"><button id="zoom-out" aria-label="缩小海图">−</button><button id="zoom-fit">全览</button><button id="zoom-in" aria-label="放大海图">＋</button></div></div></div>
+      <aside><label id="places-field" class="field">已发现地标<select id="atlas-place"></select></label>
+        <div id="atlas-port-preview" class="atlas-port-preview" aria-hidden="true" hidden></div>
+        <p id="atlas-selection" role="status">点选已测水面或地标。</p><label class="field" id="marker-field">标记名<input id="marker-name" maxlength="32" autocomplete="off"></label><button id="add-marker">添加标记</button>
+        <h3>个人标记</h3><div id="marker-list"></div></aside></div>
+  </dialog>
+  <dialog id="practice-dialog" aria-labelledby="training-title">
+    <div class="dialog-head"><h2 id="training-title">西湾灯台</h2><button id="training-close">返回村港</button></div>
+    <p id="training-info"></p><div class="practice-water" aria-hidden="true"><div class="training-buoy"><i></i></div></div>
+    <div class="meter-head"><span>发信窗口</span><b id="training-count"></b></div>
+    <div class="track"><i class="zone" id="training-zone"></i><i class="center" id="training-center"></i><i class="needle" id="training-needle"></i></div>
+    <p id="training-message" role="status"></p><button class="primary" id="training-flash">发信（空格）</button>
+  </dialog>
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-detail">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2><p id="confirm-detail"></p>
+      <div class="toolbar"><button id="confirm-cancel" value="cancel" autofocus>取消</button><button id="confirm-proceed" value="confirm"></button></div>
+    </form>
+  </dialog>
+  <dialog id="departure-dialog" aria-labelledby="departure-title" aria-describedby="departure-detail">
+    <form method="dialog">
+      <h2 id="departure-title">出航前领取主线</h2>
+      <strong id="departure-quest"></strong><p id="departure-detail"></p>
+      <button id="depart-with-quest" class="primary" value="accept" autofocus>领取主线并出航</button>
+      <div class="toolbar"><button value="back">返回任务卡</button><button id="depart-skip" value="skip">本次不领，直接出航</button></div>
+    </form>
+  </dialog>
+</main>
+<p id="asset-error" role="alert" hidden>游戏文件未能载入。从项目文件夹打开时，请先运行 <code>npm run build</code>，再刷新本页。</p>
+<script defer src="game.js" onerror="document.getElementById('asset-error').hidden=false"></script>
+</body></html>

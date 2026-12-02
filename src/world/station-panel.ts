@@ -1,0 +1,61 @@
+import { button, el, write } from './dom.ts';
+import type { Phase, World } from './types.ts';
+import { missingChartQuest } from './quests.ts';
+
+const pages=['overview','services','notebook','guide'] as const;
+type Page=typeof pages[number];
+
+export function createStationPanel(){
+  const scene=el('scene'),panel=el('station-panel'),toggle=button('station-toggle');
+  const water=el('water-hud'),scroll=el('station-scroll');
+  let page:Page='overview',opener:HTMLElement=toggle;
+  let lastWorld:World|undefined,lastPhase:Phase|undefined,lastBerth:string|null=null;
+
+  function selectPage(next:Page){
+    page=next;
+    for(const id of pages){
+      button('station-'+id).setAttribute('aria-pressed',String(id===page));
+      el('pane-'+id).hidden=id!==page;
+    }
+    scroll.scrollTop=0;
+  }
+  for(const id of pages)button('station-'+id).onclick=()=>selectPage(id);
+
+  function display(open:boolean){
+    panel.hidden=!open;
+    scene.classList.toggle('station-open',open);
+    toggle.setAttribute('aria-expanded',String(open));
+    water.inert=open&&lastPhase==='sailing';
+  }
+  return {
+    isOpen:()=>!panel.hidden,
+    open(from:HTMLElement,quest=false){
+      opener=from;
+      display(true);
+      selectPage('overview');
+      const title=quest?el('quest-title'):el('panel-heading');
+      title.focus({preventScroll:true});
+      if(quest)title.scrollIntoView({block:'nearest'});
+    },
+    close(){
+      display(false);
+      (opener.getClientRects().length?opener:toggle).focus({preventScroll:true});
+    },
+    sync(w:World,heading:string){
+      const {phase,berth,loadout}=w.ship;
+      const port=phase==='port',ashore=phase==='ashore';
+      const services=port||ashore||phase==='sailing'&&loadout.includes('bearing')&&!missingChartQuest(w.progress,w.ship.region);
+      button('station-services').hidden=!services;
+      write('station-services',port?'港口整备':ashore?'岛务与补给':'航标测距');
+      write('station-label',heading);
+      if(lastWorld!==w||lastPhase!==phase||lastBerth!==berth){
+        const wasInside=panel.contains(document.activeElement);
+        lastWorld=w;lastPhase=phase;lastBerth=berth;
+        opener=toggle;
+        display(port||ashore);
+        selectPage('overview');
+        if(wasInside)(panel.hidden?toggle:el('panel-heading')).focus({preventScroll:true});
+      }else if(!services&&page==='services')selectPage('overview');
+    },
+  };
+}

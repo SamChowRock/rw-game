@@ -1,0 +1,65 @@
+import { aids, type Gear, type Skill } from '../game/campaign.ts';
+import { nextKnownExit, oceanLights, oceanRegions, worldCoverage } from './survey.ts';
+import { village } from './atlas.ts';
+import { fastSail } from './ship-upgrades.ts';
+import type { Place, Point, Progress, Region } from './types.ts';
+
+export const seals:Record<Skill,[string,string]>={
+  breaker:['同舟共济','在一次交接中送下至少两名乘客。'],
+  sailfish:['五星连珠','一次航次驶近五座不同的已亮海峡航标。'],
+  turtle:['补过的船板','触礁后在友岛付费修船，再抵港。'],
+  dolphin:['空海归航','交接至少两人，零触礁抵港。'],
+  windlass:['双峡引航','穿过两条不同的已亮海峡，零触礁抵港。'],
+  ray:['雾中余辉','在两座不同的已亮航标交接乘客。'],
+  flyingfish:['脱离黑帆','甩开一次海盗追击。'],
+  net:['浪间避炮','驶出岸炮锁定的落点。'],
+};
+export const sealHints:Partial<Record<Skill,string>>={
+  sailfish:'看看一趟航程能串起多少座亮灯。',
+  turtle:'带伤航行时，船匠或许能帮你。',
+  dolphin:'让乘客安全上岸，也照看好自己的船底。',
+  windlass:'去另一条亮灯的海峡，沿途小心暗礁。',
+  ray:'几位守灯人都在等下一批乘客。',
+};
+export const gearEffects:Record<Gear,string>={
+  breaker:'清除船头前方最近的一处已发现暗礁，本航次经过那里时可安全通行。',
+  sailfish:'每槽装一件，用后腾出该槽。发动后 '+fastSail.duration/1000+' 秒内，推进速度上限升为本船常速的 '+fastSail.multiplier+' 倍。持续掌舵或保持巡航会逐渐加速，从静止约需 2 秒加满。手动航行时松舵会减速。',
+  turtle:'护住船底，抵挡下一次触礁的伤害。',
+  dolphin:'把下一次救援范围扩大到整个视野。按 R 或点「救援」，接起最近的一人。',
+  ray:'为信号灯蓄能，下次成功点亮一座暗灯时额外获得 150 分。',
+  windlass:'抵消风力 1.5 秒。松舵可止漂，掌舵仍可转向和加速。',
+  flyingfish:'沿船头发射鱼群，每轮三尾，每次命中削减海盗船一点耐久。一舱共三轮，轮间装填 8 秒。',
+  net:'在船位放下浮标，停留 7 秒。追来的海盗船触网后会暂时停住。',
+  cruise:'靠近航线时发动，邮船会顺着船头接入航线，自动通过弯道和岔口。已选目的地且航路已测通时会驶向标记。手动掌舵可随时接管。',
+  survey:aids.survey.effect+'。',
+  bearing:'在有小地图的海区发动，显示已发现航标的方位、距离和预计航时，持续 5 秒。跨区时指向通往目标的已知航口。',
+};
+export function counts(p:Progress){
+  const {seas,lights}=worldCoverage(p);
+  return '海区 '+seas+'/'+oceanRegions.length+'　航标 '+lights+'/'+oceanLights.length;
+}
+export function sailingTime(seconds:number){
+  const rounded=Math.round(seconds),minutes=Math.floor(rounded/60),remainder=rounded%60;
+  if(!minutes)return remainder+' 秒';
+  return minutes+(remainder?' 分 '+remainder+' 秒':' 分钟');
+}
+export function placeName(p:Place,r:Region,progress:Progress){
+  if(p.kind==='exit'){
+    const e=r.exits.find(e=>'航口/'+e.id===p.id);
+    if(r.id===village&&progress.quests?.['main-first']!=='claimed')return '外海未开放 · 交付「湾口试航」';
+    return e && progress.visited.includes(e.to) ? '通往'+e.to : '通往未测海域';
+  }
+  return p.name+(p.services?.includes('repair')?' 🔧 修船':'');
+}
+export const compassDegrees=(radians:number)=>(Math.round(radians*180/Math.PI)+450)%360;
+const directions=['北','东北','东','东南','南','西南','西','西北'];
+export const compassName=(degrees:number)=>directions[Math.round(degrees/45)%8];
+export const bearingDegrees=(from:Point,to:Point)=>compassDegrees(Math.atan2(to[1]-from[1],to[0]-from[0]));
+export function destinationBearing(p:Progress,from:string,point:Point){
+  const m=p.markers.find(m=>m.id===p.destination);
+  if(!m)return '';
+  const to=m.region===from?m.point:nextKnownExit(p,from,m.region)?.point;
+  if(!to)return m.label+' · 航路尚未测通';
+  const deg=bearingDegrees(point,to);
+  return '⚑ '+m.label+' · '+compassName(deg)+' '+String(deg).padStart(3,'0')+'°'+(from===m.region?'':'（本区航口）');
+}

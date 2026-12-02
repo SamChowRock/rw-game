@@ -1,0 +1,176 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {distance,landAt,lampBranch,portLocation,regions,routeDistance,village} from '../src/world/atlas.ts';
+import {board,castOff,depart,goAshore,mail,newWorld,upgrade} from '../src/world/harbor.ts';
+import {flash as signalLamp,nearbyBeacon,steer,step as advance} from '../src/world/sailing.ts';
+import {acceptQuest,claimQuest,questJournal} from '../src/world/quests.ts';
+import type {Exit,Place,Point,Region} from '../src/world/types.ts';
+import {fairPassageWinds,steerAlong} from './world-pilot.ts';
+
+// A chart-reading test pilot selects waypoints. All position, time, resources,
+// encounters, lighthouse ratings and world progress come from normal gameplay.
+function course(r:Region,from:Point,to:Point,allow:string[]){
+  const obstacles=r.places.filter(p=>!allow.includes(p.id)&&['island','port','shore','pirate','fort','reef'].includes(p.kind));
+  function safe(p:Point){
+    if(p[0]<4||p[1]<4||p[0]>r.width-4||p[1]>r.height-4)return false;
+    if(obstacles.some(s=>distance(p,s.point)<(s.kind==='reef'?27:s.kind==='pirate'||s.kind==='fort'?106:62)))return false;
+    return ![[0,0],[10,0],[-10,0],[0,10],[0,-10]].some(([x,y])=>landAt(r,[p[0]+x,p[1]+y]));
+  }
+  function clear(a:Point,b:Point){
+    const count=Math.ceil(distance(a,b)/18);
+    for(let i=1;i<count;i++){
+      const p:Point=[a[0]+(b[0]-a[0])*i/count,a[1]+(b[1]-a[1])*i/count];
+      if(!safe(p)||routeDistance(r,p)>165)return false;
+    }
+    return true;
+  }
+  if(clear(from,to))return [to];
+  const grid=42,cols=Math.ceil(r.width/grid),rows=Math.ceil(r.height/grid);
+  const point=(k:number):Point=>[(k%cols+.5)*grid,(Math.floor(k/cols)+.5)*grid];
+  const nearest=(p:Point)=>Math.floor(p[1]/grid)*cols+Math.floor(p[0]/grid);
+  const first=nearest(from),queue=[first],prev=new Map([[first,-1]]);
+  const directions=[-1,1,-cols,cols,cols+1,cols-1,1-cols,-cols-1];
+  for(let i=0;i<queue.length;i++){
+    const k=queue[i],a=k===first?from:point(k);
+    if(distance(a,to)<105&&clear(a,to)){
+      const path:Point[]=[to];
+      for(let j=k;j!==first;j=prev.get(j)!)path.push(point(j));
+      path.reverse();
+      const result:Point[]=[];
+      let source=from;
+      for(let j=0;j<path.length;){
+        let next=j;
+        while(next+1<path.length&&clear(source,path[next+1]))next++;
+        source=path[next];result.push(source);j=next+1;
+      }
+      return result;
+    }
+    for(const delta of directions){
+      const next=k+delta,b=point(next);
+      if(next<0||next>=rows*cols||prev.has(next)||distance(a,b)>104)continue;
+      if(!safe(b)||routeDistance(r,b)>165||!clear(a,b))continue;
+      prev.set(next,k);queue.push(next);
+    }
+  }
+  assert.fail('No charted course in '+r.id+' from '+from+' to '+to);
+}
+
+test('a new captain sails all five main chapters, earns an expanded hold and lights the entire world',t=>{
+  const w=newWorld('normal'),s=w.ship;
+  let sailedMs=0,departures=0,passages=0,victory='';
+  const completed:string[]=[];
+  function checkJournal(){
+    const current=()=>questJournal(w).find(q=>q.kind==='main'&&q.state!=='claimed');
+    for(let q=current();q;q=current()){
+      if(q.canAccept)assert.ok(acceptQuest(w,q.id));
+      if(!claimQuest(w,q.id))break;
+      completed.push(q.id);
+    }
+  }
+  function checkWin(action:string){
+    if(!victory&&w.progress.won){
+      assert.equal(s.phase,'sailing');
+      victory=s.region+' · '+action;
+    }
+  }
+  function tick(ms:number){advance(w,ms);sailedMs+=ms;checkWin('crossing');}
+  function signal(){const lamp=nearbyBeacon(w);signalLamp(w);checkWin(lamp?.id??'lamp');}
+  function launch(seed=departures+1){checkJournal();assert.ok(depart(w));s.seed=seed;departures++;}
+  function drive(to:Point,done:()=>boolean,context:string){
+    const from=s.point;
+    for(let i=0;i<4000;i++){
+      if(done())return;
+      assert.equal(s.phase,'sailing',context+' '+s.region+' '+s.point+' '+s.message);
+      steerAlong(w,from,to);
+      const lamp=nearbyBeacon(w);
+      if(lamp&&!w.progress.lights[lamp.id])signal();
+      tick(250);
+    }
+    assert.fail('Unreached '+context+' '+s.point+' heading '+s.heading);
+  }
+  function navigate(to:Point,allow:string[],done:()=>boolean,context:string){
+    const r=regions[s.region],path=course(r,s.point,to,allow);
+    for(let i=0;i<path.length;i++){
+      const p=path[i],last=i===path.length-1;
+      drive(p,()=>done()||(!last && distance(s.point,p)<12),context);
+      if(done())return;
+    }
+  }
+  function visit(port:Place){
+    if(s.phase==='port'&&s.lastPort===port.id)return;
+    if(s.phase==='port')launch();
+    navigate(port.point,[s.latch??'',port.id],()=>s.phase==='port'&&s.lastPort===port.id,port.id);
+  }
+  function sailExit(e:Exit){
+    const r=regions[s.region];
+    const approach:Point=[e.point[0]-66*e.normal[0],e.point[1]-66*e.normal[1]];
+    if(e.id!=='引航水道'&&!w.progress.lights[e.id]){
+      const branch=lampBranch(r,e.id)!;
+      for(const p of branch)navigate(p,[s.latch??''],()=>distance(s.point,p)<11,e.id);
+      assert.equal(s.fog,null);
+      steer(w,null);
+      for(let i=0;i<30&&!w.progress.lights[e.id];i++){signal();tick(125);}
+      assert.ok(w.progress.lights[e.id],e.id+' at '+s.point);
+      for(const p of branch.slice(0,-1).reverse())navigate(p,[],()=>distance(s.point,p)<11,e.id);
+    }
+    navigate(approach,[s.latch??''],()=>distance(s.point,approach)<7,e.id);
+    drive([e.point[0]+50*e.normal[0],e.point[1]+50*e.normal[1]],()=>s.region!==r.id,e.id);
+    assert.equal(s.region,e.to);passages++;
+  }
+  launch();
+  visit(portLocation('引航港').place);
+  assert.ok(w.progress.tutorial);
+  checkJournal();
+  assert.equal(s.hp,12);assert.deepEqual(s.fragments.bracing,[village]);
+  launch();sailExit(regions[village].exits[0]);
+  const harbor=portLocation('潮门港').place;
+  visit(harbor);
+  // Sail both starter branches with the original hold, including each newly encountered lamp.
+  for(const ports of [['风口渡','北汊口','风口渡','潮门港'],['南帆港','浮标站','南帆港','潮门港']]){
+    for(const id of ports){
+      const destination=portLocation(id),from=s.lastPort,r=regions[s.region];
+      launch();
+      if(destination.region!==r.id)sailExit(r.exits.find(e=>e.to===destination.region)!);
+      visit(destination.place);
+      assert.ok(s.voyage.ms<240000,from+' → '+id+' took '+s.voyage.ms/1000+'s');
+      assert.ok(s.settlement!.supplies>=12,from+' → '+id+' left '+s.settlement!.supplies+' supplies');
+    }
+  }
+  const market=regions[s.region].places.find(p=>p.id==='青帆集')!;
+  checkJournal();const beforeMail=s.coins;
+  for(let i=0;i<2;i++){
+    launch();
+    navigate(market.point,[harbor.id,market.id],()=>s.phase==='moored'&&s.berth===market.id,market.id);
+    assert.ok(goAshore(w));assert.ok(mail(w,'market'));assert.ok(board(w));assert.ok(castOff(w));
+    visit(harbor);
+  }
+  assert.equal(s.coins-beforeMail,6);
+  assert.ok(['潮门港','北汊口','浮标站'].every(id=>w.progress.ports.includes(id)));
+  assert.ok(upgrade(w));assert.equal(s.tier,1);
+  const oceanExits=(r:string)=>regions[r].exits.filter(e=>e.to!==village);
+  // Find the nearest region with an uncrossed strait; use explored straits to backtrack.
+  function nextPassage(){
+    const queue:{r:string;first?:Exit}[]=[{r:s.region}],seen=new Set([s.region]);
+    for(let i=0;i<queue.length;i++){
+      const {r,first}=queue[i],fresh=oceanExits(r).find(e=>!w.progress.crossings.includes(e.id));
+      if(fresh)return first??fresh;
+      for(const e of oceanExits(r))if(!seen.has(e.to)){seen.add(e.to);queue.push({r:e.to,first:first??e});}
+    }
+  }
+  for(let legs=0;legs<80&&!w.progress.won;legs++){
+    const e=nextPassage();assert.ok(e);
+    const ports=regions[s.region].places.filter(p=>p.kind==='port');
+    // Always call at the nearest port on arrival, then bunker at the departure-side port.
+    visit(ports.reduce((a,b)=>distance(s.point,a.point)<distance(s.point,b.point)?a:b));
+    visit(ports.reduce((a,b)=>distance(e.point,a.point)<distance(e.point,b.point)?a:b));
+    launch(s.region==='远星洋'||e.to==='远星洋'?fairPassageWinds[s.lastPort]:undefined);sailExit(e);
+  }
+  assert.equal(s.phase,'sailing');
+  assert.ok(w.progress.won);assert.ok(victory);
+  assert.equal(w.progress.visited.filter(id=>id!==village).length,16);
+  assert.equal(Object.keys(w.progress.lights).filter(id=>id!=='湾口灯').length,24);
+  const finalPort=regions[s.region].places.filter(p=>p.kind==='port').reduce((a,b)=>distance(s.point,a.point)<distance(s.point,b.point)?a:b);
+  visit(finalPort);checkJournal();
+  assert.deepEqual(completed,['main-first','main-inner','main-four','main-far','main-world']);
+  t.diagnostic(departures+' departures, '+passages+' sea crossings, '+Math.round(sailedMs/1000)+' simulated seconds; victory at '+victory);
+});

@@ -1,0 +1,246 @@
+import { gear } from '../game/campaign.ts';
+import { regions, village } from './atlas.ts';
+import { islandQuestHint, islandQuests } from './island-quests.ts';
+import { isWildlife, speciesCount } from './passage-events.ts';
+import { blueprints, creditQuestPages, hasCalledAtSea, hasPage, pagesForQuest, shipLimit } from './ship-upgrades.ts';
+import { oceanLights, oceanRegions, worldCoverage } from './survey.ts';
+import type { Progress, QuestDefinition, QuestStatus, World } from './types.ts';
+
+const anyPort='任意正式港';
+const innerSeas=['北汊水道','浮标群岛'],innerLights=['北风灯','双帆灯'];
+const farPassages=[
+  {region:'鲸脊海沟',port:'深水渡',direction:'向东',light:'望星灯'},
+  {region:'断桅群礁',port:'避礁埠',direction:'向东',light:'归帆灯'},
+  {region:'月牙环礁',port:'外环埠',direction:'向北',light:'月轮灯'},
+];
+const visitedGroups=(p:Progress)=>new Set(oceanRegions.filter(r=>p.visited.includes(r.id)).map(r=>r.group));
+
+// Give one reachable lead from a sea already visited. Opening the journal does
+// not survey a cell or mark a strait as discovered.
+function nextLead(w:World,explore:boolean) {
+  const {progress:p}=w;
+  const here=regions[w.ship.region];
+  const known=[here,...oceanRegions.filter(r=>r!==here&&p.visited.includes(r.id))];
+  if(explore)for(const r of known){
+    const exit=r.exits.find(e=>e.to!==village&&!p.visited.includes(e.to));
+    if(exit)return '从'+r.id+'经'+exit.id+'航口驶入相邻海区。';
+  }
+  for(const r of known){
+    const dark=r.exits.find(e=>e.id!=='引航水道'&&!p.lights[e.id]);
+    if(dark)return '可从'+r.id+'出发，沿'+dark.id+'航口雾前的支线进湾点灯。';
+  }
+  return '在海图上查看已走过的航路。';
+}
+
+type Objective={label:string;value:number;target:number};
+interface Chapter extends QuestDefinition {
+  objectives:(p:Progress)=>Objective[];
+  hint:(w:World)=>string;
+  charts?:string[];
+}
+const chapters:Chapter[]=[
+  {
+    id:'main-first',title:'湾口试航',goal:'从西湾邮埠驶入引航港，取得外海航行许可。',reward:{coins:2,item:'turtle'},
+    charts:['潮门湾'],
+    objectives:p=>[{label:'引航许可',value:Number(p.tutorial),target:1}],
+    hint:()=>'沿主航线向东过湾口灯。西湾哨岛开炮时保持航速，驶出红圈后继续向东进引航港。',
+  },
+  {
+    id:'main-inner',title:'两路通邮',goal:'驶入北汊水道和浮标群岛，点亮北风灯、双帆灯。',reward:{coins:3,aid:'survey'},
+    charts:[...innerSeas,'暮色浅滩'],
+    objectives:p=>[
+      {label:'内湾支线海区',value:innerSeas.filter(id=>p.visited.includes(id)).length,target:2},
+      {label:'航标',value:innerLights.filter(id=>p.lights[id]).length,target:2},
+    ],
+    hint:({progress:p})=>{
+      if(!p.visited.includes('潮门湾'))return '从引航港向东穿过引航水道，进入潮门湾。';
+      if(!p.visited.includes('北汊水道')||!p.lights['北风灯'])return '从潮门湾北上经风口渡，沿支线点亮北风灯，再穿峡驶入北汊水道。';
+      return '从潮门湾向东南经南帆港，沿支线点亮双帆灯，再向东穿峡驶入浮标群岛。';
+    },
+  },
+  {
+    id:'main-four',title:'四海联灯',goal:'驶入四个分区，并累计点亮 8 座海峡航标。',reward:{coins:4,aid:'bearing'},
+    charts:['远星洋'],
+    objectives:p=>[
+      {label:'分区',value:visitedGroups(p).size,target:4},
+      {label:'航标',value:Math.min(8,worldCoverage(p).lights),target:8},
+    ],
+    hint:w=>{
+      const groups=visitedGroups(w.progress);
+      if(groups.size<4)return '驶入尚未到过的分区。每个分区都可自由航行，亲自穿过航口就会记入日志。';
+      return nextLead(w,false);
+    },
+  },
+  {
+    id:'main-far',title:'远星引航',goal:'驶入远星洋，并点亮望星灯、归帆灯、月轮灯中的任意一座。',reward:{coins:5,item:'windlass'},
+    objectives:p=>[
+      {label:'远星洋',value:Number(p.visited.includes('远星洋')),target:1},
+      {label:'入口航标',value:Number(farPassages.some(route=>p.lights[route.light])),target:1},
+    ],
+    hint:w=>{
+      const {progress:p,ship:s}=w;
+      if(p.visited.includes('远星洋')){
+        const used=farPassages.find(route=>p.crossings.includes(route.light));
+        return '在'+(used?used.light+'航口':'远星洋任一入口')+'沿雾前支线进湾，点亮航标。';
+      }
+      const prep=shipLimit(w,'supplies')===36?'基础舱空载沿线可航 6 分钟。可对照港口航程牌备粮，也可加装防潮粮柜。':'';
+      const route=farPassages.find(route=>route.region===s.region)??farPassages.find(route=>p.visited.includes(route.region));
+      if(route)return prep+'在'+route.region+'的'+route.port+'装足补给，'+route.direction+'经'+route.light+'驶入远星洋。';
+      if(p.visited.includes('长礁海'))return prep+'从长礁海北上，经鲸骨灯进入鲸脊海沟，再到深水渡补给。';
+      return prep+'从浮标群岛向东经礁门灯进入长礁海，再北上寻找鲸骨灯航口。';
+    },
+  },
+  {
+    id:'main-world',title:'点亮全世界',goal:'亲自驶入全部 16 片大世界海区，点亮全部 24 座海峡航标。',reward:{coins:8,item:'sailfish'},
+    objectives:p=>{
+      const {seas,lights}=worldCoverage(p);
+      return [{label:'海区',value:seas,target:oceanRegions.length},{label:'航标',value:lights,target:oceanLights.length}];
+    },
+    hint:w=>nextLead(w,true),
+  },
+];
+
+const chartCommissions:Chapter[]=[
+  {id:'route-north',title:'北岸绘图',approach:'北汊水道北边',lamp:'松针灯',charts:['松门峡','冰镜湾','白夜海','鸣钟群岛']},
+  {id:'route-east',title:'东海绘图',approach:'浮标群岛东边',lamp:'礁门灯',charts:['长礁海','鲸脊海沟','断桅群礁']},
+  {id:'route-south',title:'南岛绘图',approach:'浮标群岛南边',lamp:'红树灯',charts:['红树水巷','珍珠浅湾','月牙环礁','风剪海峡']},
+].map(({id,title,approach,lamp,charts})=>({
+  id,title,charts,reward:{coins:0},goal:'在'+approach+'点亮'+lamp+'，回任一正式港交付。',
+  objectives:p=>[{label:lamp,value:Number(!!p.lights[lamp]),target:1}],
+  hint:()=>'到海峡入口时，在进雾前拐入小湾。靠近浮标，等指针进绿区按空格或点「点灯」。',
+}));
+const story=[...chapters,...chartCommissions];
+export const wildlifeCommission:Chapter={
+  id:'side-wildlife',title:'海上生灵志',goal:'集齐 '+speciesCount+' 种生物，回任一正式港交付。',
+  reward:{coins:5,item:'dolphin'},
+  objectives:p=>[{label:'生物图鉴',value:p.sightings.filter(isWildlife).length,target:speciesCount}],
+  hint:()=>'在航海笔记点选海域，再点「待发现」。根据剪影和线索，到当地的开阔水面观察。',
+};
+const chartRewards=new Map(story.flatMap(q=>(q.charts??[]).map(sea=>[sea,q] as const)));
+const definitions:QuestDefinition[]=[...story,...islandQuests,wildlifeCommission];
+export const questTitle=(id:string)=>definitions.find(q=>q.id===id)?.title??id;
+export function isChartCommissionLocked(p:Progress,id:string) {
+  return !p.quests?.[id] && chartCommissions.some(q=>q.id===id) && chartCommissions.some(q=>p.quests?.[q.id]);
+}
+export function missingChartQuest(p:Progress,sea:string){
+  const quest=chartRewards.get(sea);
+  return quest&&p.quests?.[quest.id]!=='claimed'?quest:undefined;
+}
+export function missingChartHint(p:Progress,quest:QuestDefinition) {
+  return isChartCommissionLocked(p,quest.id)
+    ? '本局未选「'+quest.title+'」，可自行探港、点灯。'
+    : '交付「'+quest.title+'」可取得本区小地图。';
+}
+export interface QuestEntry {
+  id:string;title:string;kind:'main'|'route'|'side';location:string;goal:string;hint:string;progress:string;reward:string;charts:string[];
+  state:QuestStatus|'available'|'locked';canAccept:boolean;canClaim:boolean;
+}
+type Details=Pick<QuestEntry,'location'|'state'|'progress'|'hint'>;
+
+function desk(w:World) {
+  if(w.ship.phase==='port')return anyPort;
+  return w.ship.phase==='ashore'?w.ship.berth:null;
+}
+function goodsText({coins,item,aid}:QuestDefinition['reward']) {
+  const parts=coins?[coins+' 金币']:[];
+  if(item)parts.push(gear[item].name+' ×1');
+  if(aid)parts.push('永久技能「'+gear[aid].name+'」');
+  return parts.join('、');
+}
+function entry(w:World,q:QuestDefinition,kind:QuestEntry['kind'],here:string|null,details:Details,charts:string[]=[]):QuestEntry {
+  const {state,location}=details;
+  const local=here===location;
+  const hint=state==='ready'?(local?'可在这里领取奖励。':'前往'+location+'领取奖励。'):details.hint;
+  const pages=pagesForQuest(q.id).map(({id,sea})=>{
+    const status=hasPage(w,id,sea)?'已收录':hasCalledAtSea(w,sea)?'已在当地靠港':'需在当地靠港';
+    return '「'+blueprints[id].name+'」'+sea+'图页（'+status+'）';
+  });
+  const reward=[goodsText(q.reward),...pages].filter(Boolean).join('、');
+  return {id:q.id,title:q.title,kind,goal:q.goal,charts,reward,
+    ...details,hint,canAccept:local&&state==='available',canClaim:local&&state==='ready'};
+}
+
+export function questJournal(w:World):QuestEntry[] {
+  const here=desk(w),log=w.progress.quests,rows:QuestEntry[]=[];
+  function portRow(q:Chapter,kind:QuestEntry['kind']){
+    const status=log[q.id];
+    const goals=q.objectives(w.progress);
+    const ready=goals.every(g=>g.value>=g.target);
+    const unaccepted=isChartCommissionLocked(w.progress,q.id)?'locked':'available';
+    const state=status==='claimed'?'claimed':status?(ready?'ready':'active'):unaccepted;
+    const hint=state==='locked'?'该海域可自由航行。':state==='available'&&here!==anyPort?'回任一正式港领取「'+q.title+'」。':
+      state==='available'&&ready?'已有航海记录满足目标，领取后可在本港交付。':q.hint(w);
+    rows.push(entry(w,q,kind,here,{location:anyPort,state,hint,
+      progress:goals.map(g=>g.label+' '+g.value+'/'+g.target).join(' · ')},q.charts));
+  }
+  for(const q of chapters){portRow(q,'main');if(log[q.id]!=='claimed')break;}
+  if(log['main-first']==='claimed')for(const q of chartCommissions)portRow(q,'route');
+  for(const q of islandQuests){
+    const state=log[q.id]??'available';
+    if(state==='available'&&here!==q.island)continue;
+    rows.push(entry(w,q,'side',here,{location:q.island,state,progress:state==='ready'||state==='claimed'?'目标 1/1':'目标 0/1',
+      hint:islandQuestHint(w,q)}));
+  }
+  if(w.progress.sightings.some(isWildlife)||log[wildlifeCommission.id])portRow(wildlifeCommission,'side');
+  return rows;
+}
+
+export function acceptQuest(w:World,id:string) {
+  const q=questJournal(w).find(row=>row.id===id&&row.canAccept);
+  if(!q)return false;
+  w.progress.quests[id]='active';
+  w.ship.message='已领取「'+q.title+'」。'+q.goal;
+  return true;
+}
+export function claimQuest(w:World,id:string) {
+  const q=questJournal(w).find(row=>row.id===id&&row.canClaim);
+  if(!q)return false;
+  w.progress.quests[id]='claimed';
+  const pages=creditQuestRewards(w);
+  const goods=goodsText(definitions.find(def=>def.id===id)!.reward);
+  const waiting=new Set(pagesForQuest(id).filter(p=>!hasPage(w,p.id,p.sea)).map(p=>p.sea));
+  w.ship.message='已交付「'+q.title+'」'+(goods?'，获得'+goods:'')+'。'+
+    (q.charts.length?'取得小地图 · '+q.charts.join('、')+'。':'')+pages.join('')+
+    (waiting.size?'待到'+[...waiting].join('、')+'的正式港领取当地图页。':'');
+  return true;
+}
+
+// World facts survive an island rewind. A ship restored from before a payout
+// receives that payout once, just as it receives an uncredited harbor seal.
+export function creditQuestRewards(w:World) {
+  for(const {id,reward} of definitions){
+    if(w.progress.quests[id]!=='claimed')continue;
+    if(reward.aid&&!w.progress.aids.includes(reward.aid))w.progress.aids.push(reward.aid);
+    const receipt='quest/'+id;
+    if(w.ship.credited.includes(receipt))continue;
+    w.ship.coins+=reward.coins;
+    if(reward.item)w.ship.inventory[reward.item]++;
+    w.ship.credited.push(receipt);
+  }
+  return creditQuestPages(w);
+}
+
+export function normalizeQuestLog(raw:unknown):Progress['quests'] {
+  const log:Progress['quests']={};
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return log;
+  const saved=raw as Record<string,unknown>;
+  for(const {id} of chapters){
+    const state=saved[id];
+    if(state==='claimed'){log[id]='claimed';continue;}
+    if(state==='active'||state==='ready')log[id]='active';
+    break;
+  }
+  if(log['main-first']==='claimed'){
+    const recorded=chartCommissions.filter(({id})=>saved[id]==='claimed'||saved[id]==='active'||saved[id]==='ready');
+    // Older saves could accept several routes. Keep paid charts and let an undecided captain choose again.
+    for(const {id} of recorded){
+      if(saved[id]==='claimed')log[id]='claimed';
+      else if(recorded.length===1)log[id]='active';
+    }
+  }
+  for(const {id} of [...islandQuests,wildlifeCommission]){
+    const state=saved[id];
+    if(state==='active'||state==='ready'||state==='claimed')log[id]=state;
+  }
+  return log;
+}

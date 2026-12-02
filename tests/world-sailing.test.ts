@@ -1,0 +1,497 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { newWorld, depart, arrive, fit, lose, recover } from '../src/world/harbor.ts';
+import { baseSpeed, distance, lampBranch, portLocation, regions, routeDistance, village } from '../src/world/atlas.ts';
+import { activeBearing, bearingTarget, cast, flash, nearbyBeacon, nearbyRaft, rescue, step, steer } from '../src/world/sailing.ts';
+import { isMapped, observe } from '../src/world/survey.ts';
+import { slotForKey } from '../src/world/ship-upgrades.ts';
+import type {Point} from '../src/world/types.ts';
+import {windFor} from '../src/world/wind.ts';
+import {fairPassageWinds,steerAlong} from './world-pilot.ts';
+
+function atSea() {
+  const w=newWorld('normal');
+  depart(w);
+  return w;
+}
+test('the first living arrival repairs and registers the pilot port',()=>{
+  const w=atSea();
+  w.ship.hp=4;
+  w.ship.point=[...portLocation('引航港').place.point];
+  step(w,10);
+  assert.equal(w.progress.tutorial,true);
+  assert.equal(w.ship.lastPort,'引航港');
+  assert.equal(w.ship.hp,12);
+});
+test('starvation on the arrival tick resolves before the harbor',()=>{
+  const w=atSea();
+  w.ship.aboard=1;
+  w.ship.point=[...portLocation('引航港').place.point];
+  w.ship.supplies=1;
+  w.ship.used=.999;
+  step(w,10);
+  assert.equal(w.ship.phase,'lost');
+  assert.equal(w.progress.tutorial,false);
+  assert.equal(w.ship.coins,0);
+});
+test('one cruise activation takes a new ship through the West Bay junctions to the pilot port',()=>{
+  const w=atSea(),s=w.ship;
+  s.seed=30;s.loadout[0]='cruise';
+  assert.equal(w.progress.destination,null);
+  assert.ok(cast(w,0),s.message);
+  step(w,140000);
+  assert.equal(s.phase,'port',s.message);
+  assert.equal(s.lastPort,'引航港');
+});
+
+test('number row and keypad select each equipment slot directly while steering keys never cast',()=>{
+  const keys=['Digit2','Numpad3','Digit1','Numpad2','Digit3','Numpad1','ArrowDown','ArrowRight','KeyA'];
+  assert.deepEqual(keys.map(slotForKey),[1,2,0,1,2,0,undefined,undefined,undefined]);
+});
+
+test('masthead lookout charts distant water and discovers a beacon at 620 units after its 15-second cooldown',()=>{
+  const w=newWorld('normal'),s=w.ship;
+  w.progress.aids.push('survey');assert.ok(fit(w,1,'survey'));assert.ok(depart(w));
+  const chart=w.progress.charts[village],water:Point=[1464,504];
+  s.point=[882,482]; // 湾口灯 at [1503,482] is 621 units away.
+  observe(w.progress,village,s.point);
+  assert.equal(isMapped(w.progress,village,water),false);
+  assert.ok(cast(w,1));
+  assert.ok(isMapped(w.progress,village,water));
+  assert.equal(isMapped(w.progress,village,[1560,504]),false);
+  assert.ok(!chart.places.includes('湾口灯'));
+
+  s.point=[883,482];s.voyage.ms=14999;
+  assert.equal(cast(w,1),false);
+  assert.ok(!chart.places.includes('湾口灯'));
+  s.voyage.ms=15000;assert.ok(cast(w,1));
+  assert.ok(chart.places.includes('湾口灯'));
+});
+
+test('cruise joins at 180 units in the bow direction even with an unreachable marker',()=>{
+  const w=atSea(),s=w.ship;
+  s.seed=39;s.loadout[0]='cruise';s.heading=Math.PI;
+  const port=portLocation('引航港').place;
+  observe(w.progress,village,port.point);
+  w.progress.markers.push({id:'port',region:village,point:port.point,label:port.name});
+  w.progress.destination='port';
+  s.point=[650,319];
+  assert.equal(cast(w,0),false);
+  assert.equal(s.readyAt.cruise,undefined);
+  s.point=[650,320];
+  assert.ok(cast(w,0),s.message);
+  step(w,20000);
+  assert.ok(s.point[0]<550 && Math.abs(s.point[1]-500)<10,JSON.stringify(s.point));
+  assert.equal(w.progress.destination,'port');
+  assert.ok(s.cruise);
+  steer(w,-Math.PI/2);
+  assert.equal(s.cruise,null);
+});
+
+test('unmarked cruise continues through an unfamiliar strait in the direction of the far channel',()=>{
+  const w=atSea(),s=w.ship,r=regions['潮门湾'],e=r.exits.find(e=>e.id==='北风灯')!;
+  s.seed=28;s.loadout[0]='cruise';s.region=r.id;s.heading=-Math.PI/2;
+  s.point=[e.point[0],100];w.progress.visited.push(r.id);
+  assert.ok(cast(w,0),s.message);
+  step(w,20000);
+  assert.equal(s.region,e.to);
+  assert.ok(w.progress.crossings.includes(e.id));
+  assert.ok(s.point[1]<regions[e.to].height-100);
+  assert.ok(s.cruise);
+});
+
+test('manual helm takes over a plotted route, then release leaves the ship drifting',()=>{
+  const w=atSea();
+  w.ship.seed=39;w.ship.point=[800,480];
+  w.ship.cruise=[{region:village,point:[0,0]}];
+  steer(w,0.35);
+  assert.equal(w.ship.cruise,null);
+  step(w,1000);
+  assert.ok(w.ship.speed>0);
+  steer(w,null);
+  step(w,2000);
+  const drifting=[...w.ship.point];
+  step(w,2000);
+  assert.equal(w.ship.speed,0);
+  assert.ok(w.ship.point[0]>drifting[0]+14.9);
+  assert.ok(Math.abs(w.ship.point[1]-drifting[1])<.01);
+});
+test('lit beacons hand over subsequent passengers without duplicating rewards',()=>{
+  const w=atSea(), s=w.ship;
+  s.point=[...regions[village].places.find(p=>p.kind==='beacon')!.point];
+  s.voyage.ms=2000;
+  s.aboard=2;
+  assert.ok(flash(w));
+  assert.deepEqual([s.voyage.score,s.coins],[750,2]);
+  s.aboard=2;
+  s.charge=true;
+  assert.ok(flash(w));
+  assert.deepEqual([s.voyage.score,s.coins],[1350,4]);
+  assert.equal(flash(w),false);
+  assert.deepEqual([s.voyage.score,s.coins],[1350,4]);
+  assert.equal(s.charge,true);
+  assert.equal(s.voyage.doubleDelivery,true);
+});
+test('passing a raft leaves it for a return trip; each rescue command boards at most one passenger',()=>{
+  const w=atSea(),s=w.ship;
+  s.seed=30;s.point=[260,500];s.heading=0;steer(w,0);
+  step(w,6000);
+  assert.ok(s.point[0]>335);
+  assert.deepEqual([s.aboard,w.progress.rescued,s.coins,s.voyage.score],[0,[],0,0]);
+  assert.equal(rescue(w),false);
+  s.point=[290,500];s.phase='paused';assert.equal(rescue(w),false);
+  s.phase='sailing';assert.ok(rescue(w));assert.equal(rescue(w),false);
+  s.point=[640,545];assert.ok(rescue(w));
+  s.point=[1170,500];assert.equal(rescue(w),false);
+  assert.deepEqual([s.aboard,w.progress.rescued,s.coins,s.voyage.score],[2,['西湾救生圈0','西湾救生圈1'],0,0]);
+});
+test('the dolphin whistle extends manual rescue range until the player accepts a raft',()=>{
+  const w=atSea(),s=w.ship;
+  s.point=[290,590];s.anchorUntil=10000;s.loadout[0]='dolphin';s.inventory.dolphin=1;
+  assert.ok(cast(w,0));step(w,1000);
+  assert.deepEqual([s.escort,s.aboard],[true,0]);
+  s.point=[290,660];assert.equal(rescue(w),false);assert.ok(s.escort);
+  s.point=[290,590];assert.ok(rescue(w));
+  assert.deepEqual([s.escort,s.aboard,w.progress.rescued],[false,1,['西湾救生圈0']]);
+});
+test('rescued people stay off the water on later voyages, including after a lost ship returns',()=>{
+  const w=atSea(),s=w.ship;
+  s.point=[290,500];assert.ok(rescue(w));
+  lose(w,'迷航');assert.ok(recover(w));assert.ok(depart(w));
+  assert.equal(s.coins,0);
+  s.point=[290,500];assert.equal(nearbyRaft(w),undefined);
+  for(const raft of regions[village].places.filter(place=>place.kind==='raft'&&place.id!=='西湾救生圈0')){
+    s.point=[...raft.point];assert.ok(rescue(w));
+    s.point=[...portLocation('引航港').place.point];s.latch=null;
+    assert.ok(arrive(w,'引航港'));assert.ok(depart(w));
+    s.point=[...raft.point];assert.equal(rescue(w),false);
+  }
+  s.loadout[0]='dolphin';s.inventory.dolphin=1;
+  assert.equal(cast(w,0),false);assert.equal(s.inventory.dolphin,1);
+});
+test('rations track passengers, off-route travel and fractional use across handover',()=>{
+  const w=atSea(),s=w.ship;
+  s.point=[900,500];s.anchorUntil=120000;s.aboard=1;
+  step(w,10000);
+  assert.equal(s.supplies,35);assert.ok(Math.abs(s.used-.5)<1e-8);
+  s.point=[900,150];s.aboard=2;step(w,10000);
+  assert.equal(s.supplies,31);assert.ok(Math.abs(s.used-.5)<1e-8);
+  const lamp=regions[village].places.find(p=>p.kind==='beacon')!;
+  w.progress.lights[lamp.id]='lit';s.point=[...lamp.point];assert.ok(flash(w));
+  s.point=[900,500];step(w,5000);
+  assert.deepEqual([s.supplies,s.used,s.aboard],[30,0,0]);
+});
+test('the afterglow seal counts deliveries made to two previously lit beacons',()=>{
+  const w=atSea(),s=w.ship,r=regions['潮门湾'];
+  s.region=r.id;s.voyage.ms=2000;
+  const lamps=r.places.filter(p=>p.kind==='beacon');
+  for(const lamp of lamps){
+    s.point=[...lamp.point];s.aboard=1;
+    assert.ok(flash(w));
+  }
+  assert.equal(s.voyage.delivered,2);
+  assert.deepEqual(s.voyage.deliveredAt,[]);
+  for(const lamp of [lamps[0],lamps[0],lamps[1]]){
+    s.point=[...lamp.point];s.aboard=1;
+    assert.ok(flash(w));
+  }
+  assert.deepEqual(s.voyage.deliveredAt,lamps.map(p=>p.id));
+});
+test('a successful consumable cast spends one copy; a rejected cast spends nothing',()=>{
+  const w=atSea(),s=w.ship;
+  s.loadout=['turtle','turtle'];s.inventory.turtle=2;
+  assert.ok(cast(w,0));
+  assert.equal(s.shield,true);
+  assert.equal(cast(w,1),false);
+  assert.equal(s.inventory.turtle,1);
+  assert.equal(s.loadout[1],'turtle');
+});
+test('one continuous dark fog crossing survives a snapshot and damages on reentry only',()=>{
+  const w=atSea(),s=w.ship;
+  const r=regions['潮门湾'],e=r.exits.find(e=>e.id==='北风灯')!;
+  s.region=r.id;s.point=[e.point[0],12];s.heading=-Math.PI/2;s.speed=baseSpeed;
+  s.helm=s.heading;s.latch=null;
+  step(w,50);
+  assert.equal(s.hp,8);
+  const saved=structuredClone(w);
+  for(let i=0;i<50&&saved.ship.region===r.id;i++) step(saved,50);
+  assert.equal(saved.ship.region,'北汊水道');
+  assert.equal(saved.ship.hp,8);
+  assert.equal(saved.ship.fog,e.id);
+  for(let i=0;i<140&&saved.ship.fog;i++) step(saved,50);
+  assert.equal(saved.ship.fog,null);
+  const back=regions[saved.ship.region].exits.find(x=>x.id===e.id)!;
+  saved.ship.point=[back.point[0],back.point[1]-55];
+  saved.ship.heading=Math.PI/2;steer(saved,saved.ship.heading);
+  for(let i=0;i<160&&saved.ship.region!==r.id;i++) step(saved,50);
+  assert.equal(saved.ship.region,r.id);
+  assert.equal(saved.ship.hp,4);
+  assert.deepEqual(saved.progress.crossings,[e.id]);
+});
+test('a moving tutorial boat can reach the pilot port without lighting the lamp',()=>{
+  const w=atSea(),s=w.ship;
+  s.seed=1;
+  steer(w,0);
+  for(let i=0;i<180 && s.phase==='sailing';i++){
+    const target=portLocation('引航港').place.point;
+    steer(w,Math.atan2(target[1]-s.point[1],target[0]-s.point[0]));
+    step(w,1000);
+  }
+  assert.equal(s.lastPort,'引航港');
+  assert.equal(s.settlement?.health,8);
+  assert.equal(s.hp,12);
+});
+test('normal and off-route supply time accumulate across watches and freeze at berth',()=>{
+  const w=atSea(),s=w.ship;
+  s.seed=30;
+  s.point=[900,500];s.helm=null;
+  const r=regions[s.region];
+  assert.ok(routeDistance(r,s.point)<180);
+  step(w,9000);
+  assert.equal(s.supplies,36);
+  s.point=[900,150];
+  assert.ok(routeDistance(r,s.point)>180);
+  step(w,500);
+  assert.equal(s.supplies,35);
+  assert.equal(s.used,0);
+  step(w,30000);
+  assert.equal(s.supplies,29);
+  assert.equal(s.hp,12);
+  s.phase='moored';
+  step(w,30000);
+  assert.equal(s.supplies,29);
+  assert.equal(s.berthMs,30000);
+  s.phase='paused';step(w,20000);assert.equal(s.berthMs,30000);
+});
+test('victory triggers both on final discovery and on a final lamp',()=>{
+  for(const action of ['discover','light']){
+    const w=atSea(),s=w.ship,e=regions['潮门湾'].exits.find(e=>e.id==='北风灯')!;
+    s.region='潮门湾';s.latch=null;s.point=[e.point[0],8];
+    w.progress.visited=Object.keys(regions).filter(id=>action==='light'||id!==e.to);
+    for(const r of Object.values(regions))for(const exit of r.exits)
+      if(exit.id!=='引航水道' && (action==='discover'||exit.id!==e.id))w.progress.lights[exit.id]='lit';
+    if(action==='discover'){
+      s.seed=28;s.heading=-Math.PI/2;steer(w,s.heading); // Strong wind blows back into the bay.
+      for(let ms=0;ms<8000&&s.region!==e.to;ms+=50)step(w,50);
+    }
+    else {s.voyage.ms=2000;assert.equal(flash(w),false);s.point=[...lampBranch(regions[s.region],e.id)!.at(-1)!];assert.ok(flash(w));}
+    assert.ok(w.progress.won);
+    assert.match(s.message,/点亮全世界/);
+  }
+});
+test('a harbor reached before starvation within the same render frame saves the ship',()=>{
+  const w=atSea(),s=w.ship,port=portLocation('引航港').place.point;
+  s.point=[port[0]-32-.22,port[1]];s.supplies=1;s.used=1-.003;
+  s.speed=baseSpeed;s.heading=0;s.helm=0;s.anchorUntil=1000;
+  step(w,50);
+  assert.equal(s.phase,'port');
+  assert.equal(s.lastPort,'引航港');
+});
+test('wind pressing against a quay outside the harbor still spends full sailing time',()=>{
+  const w=atSea(),s=w.ship;
+  s.seed=128;s.point=[2800,480.1];
+  step(w,10000);const at=s.point,clock=s.voyage.ms,supplies=s.supplies;
+  step(w,10000);
+  assert.equal(s.phase,'sailing');assert.deepEqual(s.point,at);
+  assert.equal(s.voyage.ms-clock,10000);
+  assert.equal(s.supplies,supplies-1);
+});
+test('starvation exactly at a moving harbor entrance precedes harbor healing',()=>{
+  const w=atSea(),s=w.ship,port=portLocation('引航港').place.point;
+  s.point=[port[0]-32-baseSpeed*.025,port[1]];s.supplies=1;s.used=1-.0025;
+  s.speed=baseSpeed;s.heading=0;s.helm=0;s.anchorUntil=1000;
+  step(w,50);
+  assert.equal(s.phase,'lost');
+});
+test('uncleared reefs hurt on reentry, shields absorb once, and a cleared reef stays cleared',()=>{
+  const w=atSea(),s=w.ship;
+  const r=Object.values(regions).find(r=>r.places.some(p=>p.kind==='reef'))!;
+  const reef=r.places.find(p=>p.kind==='reef')!;
+  s.region=r.id;s.latch=null;
+  if(!w.progress.visited.includes(r.id))w.progress.visited.push(r.id);
+  s.point=[...reef.point];step(w,10);assert.equal(s.hp,8);
+  step(w,500);assert.equal(s.hp,8);
+  s.point=[reef.point[0]-30,reef.point[1]];step(w,10);
+  s.shield=true;s.point=[...reef.point];step(w,10);
+  assert.equal(s.hp,8);assert.equal(s.shield,false);
+  s.point=[reef.point[0]-30,reef.point[1]];step(w,10);
+  s.point=[...reef.point];step(w,10);assert.equal(s.hp,4);
+  s.point=[reef.point[0]-30,reef.point[1]];step(w,10);
+  s.loadout[0]='breaker';s.inventory.breaker=1;s.heading=0;
+  assert.ok(cast(w,0));s.point=[...reef.point];step(w,10);
+  assert.equal(s.hp,4);
+});
+test('fort and pirate results persist for a full voyage',()=>{
+  const w=atSea(),s=w.ship;
+  const r=regions['松门峡'],fort=r.places.find(p=>p.kind==='fort')!;
+  s.region=r.id;s.point=[fort.point[0]-75,fort.point[1]];
+  step(w,100);assert.equal(s.contact?.phase,'warning');
+  s.point=[fort.point[0]-120,fort.point[1]];
+  step(w,1800);assert.equal(s.voyage.evadedShell,true);
+  s.point=[fort.point[0]-75,fort.point[1]];step(w,1000);
+  assert.equal(s.contact,null);
+  const bay=regions['北汊水道'],pirate=bay.places.find(p=>p.kind==='pirate')!;
+  s.region=bay.id;s.point=[pirate.point[0]-70,pirate.point[1]];
+  s.heading=0;s.loadout[0]='flyingfish';s.inventory.flyingfish=1;
+  assert.ok(cast(w,0));
+  step(w,900);
+  assert.equal(s.voyage.enemies[pirate.id].hits,1);
+  assert.equal(s.contact,null);
+  assert.equal(s.rounds[0],2);
+  assert.equal(s.inventory.flyingfish,0);
+  assert.equal(cast(w,0),false);
+  s.point=[...pirate.point];step(w,10);
+  assert.equal(s.phase,'moored');
+  assert.equal(s.hp,10);
+});
+for(const fast of [false,true])test('automatic cruise crosses a surveyed strait and releases the helm '+(fast?'with three rigs and sailfish':'on the starter rig'),()=>{
+  const w=atSea(),s=w.ship,r=regions['潮门湾'],e=r.exits.find(x=>x.id==='北风灯')!;
+  const other=regions[e.to],back=other.exits.find(x=>x.id===e.id)!;
+  s.seed=28;s.region=r.id;s.point=[e.point[0],100];s.heading=-Math.PI/2;
+  const goal:Point=[back.point[0]+65,back.point[1]-140];
+  w.progress.visited.push(r.id,other.id);w.progress.crossings.push(e.id);
+  w.progress.lights[e.id]='lit';
+  observe(w.progress,r.id,e.point,250);
+  observe(w.progress,other.id,back.point,250);
+  w.progress.markers.push({id:'m',region:other.id,point:goal,label:'返航点'});
+  w.progress.destination='m';s.loadout[0]='cruise';assert.ok(cast(w,0));
+  if(fast){
+    w.progress.blueprints.push('lightRigging','oceanSails','stormRig');
+    s.loadout[1]='sailfish';s.inventory.sailfish=1;assert.ok(cast(w,1));
+  }
+  for(let i=0;i<1200&&s.cruise;i++)step(w,50);
+  assert.equal(s.region,other.id);
+  assert.equal(s.cruise,null);
+  assert.ok(Math.hypot(s.point[0]-goal[0],s.point[1]-goal[1])<=8);
+  step(w,2000);
+  const offHelm=s.point;
+  step(w,1000);
+  assert.ok(distance(s.point,offHelm)>1);
+});
+
+const speedPlans=['lightRigging','oceanSails','stormRig'] as const;
+function sailFarStar(from:string,to:string,tier:0|1|2,seed:number,rigs=0,visitLamp=true){
+  const w=atSea(),s=w.ship,a=portLocation(from),b=portLocation(to),r=regions[a.region];
+  // Keep one braced hull for every timing run. Reefs and drifting logs still hit it.
+  w.progress.blueprints.push('bracing',...speedPlans.slice(0,rigs));
+  s.region=r.id;s.point=[...a.place.point];s.tier=tier;w.progress.visited.push(r.id);
+  assert.ok(arrive(w,from));assert.ok(depart(w));s.seed=seed;
+  const exit=r.exits.find(e=>e.to===b.region)!,branch=lampBranch(r,exit.id)!;
+  const approach:Point=[exit.point[0]+exit.normal[0]*30,exit.point[1]+exit.normal[1]*30];
+  const waypoints=visitLamp?[...branch,...branch.slice(0,-1).reverse()]:[];
+  let crossingSeconds:number|null=null;
+  let legStart=s.point,waypoint=0,detourStart=0,detourEnd=0,headwindMs=0,longestHeadwindMs=0;
+  for(let ms=0;ms<=900000&&s.phase==='sailing';ms+=250){
+    const p=waypoints[waypoint],area=s.region;
+    assert.ok(routeDistance(regions[area],s.point)<=180,from+' left the supplied lane');
+    const wind=windFor(w);
+    headwindMs=Math.cos(wind.bearing-s.heading)<-.5?headwindMs+250:0;
+    longestHeadwindMs=Math.max(headwindMs,longestHeadwindMs);
+    if(p&&distance(s.point,p)<11){
+      if(waypoint===0)detourStart=ms;
+      if(waypoint===branch.length-1&&!w.progress.lights[exit.id]){
+        assert.equal(s.fog,null);
+        steer(w,null);flash(w);step(w,250);continue;
+      }
+      if(waypoint===waypoints.length-1)detourEnd=ms;
+      legStart=p;waypoint++;
+    }
+    const goal=waypoints[waypoint]??(area===r.id?approach:b.place.point);
+    steerAlong(w,legStart,goal);step(w,250);
+    if(s.region!==area){legStart=s.point;crossingSeconds=s.voyage.ms/1000;}
+  }
+  return {s,lit:w.progress.lights[exit.id],detour:(detourEnd-detourStart)/1000,cruiseSpeed:windFor(w).cruiseSpeed,
+    seconds:s.voyage.ms/1000,crossingSeconds,longestHeadwind:longestHeadwindMs/1000};
+}
+test('each Far Star crossing fits its fair-weather time budget with a dark-light bay call in both directions',t=>{
+  for(const [outer,inner,budgets] of [
+    ['深水渡','观星港',[320,268,233,222]],['避礁埠','东望埠',[340,285,243,227]],['外环埠','长帆渡',[352,300,259,244]],
+  ] as const){
+    for(const [rigs,budget] of budgets.entries()){
+      for(const [from,to] of [[outer,inner],[inner,outer]]){
+        const {s,lit,seconds,detour,cruiseSpeed}=sailFarStar(from,to,1,fairPassageWinds[from],rigs);
+        assert.ok(lit);assert.equal(s.phase,'port',s.message);assert.equal(s.lastPort,to);
+        assert.equal(s.settlement!.supplies,60-Math.floor(seconds/10));assert.ok(s.settlement!.health>0);
+        assert.ok(detour>=15&&detour<=32,from+' lamp bay '+detour);
+        assert.ok(Math.abs(seconds-budget)<=8,from+' to '+to+' took '+seconds);
+        t.diagnostic(from+' → '+to+' ('+cruiseSpeed+') '+seconds.toFixed(1)+' s, '+s.settlement!.supplies+' supplies on arrival');
+      }
+    }
+  }
+});
+
+test('the starter rig completes the three direct fair-weather voyages and the full rig saves rations',()=>{
+  for(const [outer,inner,initialRemaining,fullRigRemaining] of [
+    ['深水渡','观星港',6,16],['避礁埠','东望埠',5,16],['外环埠','长帆渡',3,14],
+  ] as const){
+    const seed=fairPassageWinds[outer];
+    const basic=sailFarStar(outer,inner,0,seed,0,false);
+    assert.equal(basic.s.phase,'port');assert.equal(basic.s.lastPort,inner);
+    assert.equal(basic.s.settlement!.supplies,initialRemaining);assert.ok(basic.s.settlement!.health>0);
+    const fitted=sailFarStar(outer,inner,0,seed,3,false);
+    assert.equal(fitted.s.phase,'port');assert.equal(fitted.s.lastPort,inner);
+    assert.equal(fitted.s.settlement!.supplies,fullRigRemaining);assert.ok(fitted.s.settlement!.health>0);
+    assert.ok(fitted.seconds<basic.seconds);
+  }
+});
+
+test('the starter rig reaches the outer ring destination with one ration after calling at its lamp',()=>{
+  const trip=sailFarStar('外环埠','长帆渡',0,fairPassageWinds['外环埠']);
+  assert.ok(trip.lit);assert.ok(trip.crossingSeconds!==null&&trip.crossingSeconds<360);
+  assert.equal(trip.s.phase,'port');assert.equal(trip.s.lastPort,'长帆渡');
+  assert.equal(trip.s.settlement!.supplies,1);assert.ok(trip.seconds>350&&trip.seconds<360);
+});
+
+test('sustained headwinds still cost time and rations on the surveyed 望星灯 passage',t=>{
+  const seed=58,out=sailFarStar('深水渡','观星港',1,seed),back=sailFarStar('观星港','深水渡',1,seed);
+  assert.equal(out.s.lastPort,'观星港');assert.equal(back.s.lastPort,'深水渡');
+  assert.ok(out.lit&&back.lit);
+  assert.ok(out.longestHeadwind>240);
+  assert.ok(out.seconds>360&&out.seconds-back.seconds>35);
+  assert.equal(out.s.settlement!.supplies,24);assert.equal(back.s.settlement!.supplies,28);
+  const basic=sailFarStar('深水渡','观星港',0,seed);
+  assert.ok(basic.lit);assert.equal(basic.s.phase,'lost');assert.equal(basic.s.supplies,0);assert.equal(basic.seconds,360);
+  const fitted=sailFarStar('深水渡','观星港',0,seed,1);
+  assert.ok(fitted.lit);assert.equal(fitted.s.lastPort,'观星港');assert.equal(fitted.s.settlement!.supplies,7);
+  t.diagnostic('深水渡 → 观星港 '+out.seconds.toFixed(1)+'s, return '+back.seconds.toFixed(1)+'s');
+});
+
+test('rangefinder can measure a discovered lamp in another sea through a previously traveled passage',()=>{
+  const w=atSea(),s=w.ship;
+  const a=regions['西湾新手村'],b=regions['潮门湾'];
+  const lamp=b.places.find(p=>p.id==='北风灯')!;
+  w.progress.visited.push(b.id);
+  observe(w.progress,b.id,lamp.point);
+  s.bearingId=lamp.id;s.loadout[0]='bearing';
+  assert.equal(cast(w,0),false);
+  w.progress.crossings.push('引航水道');
+  assert.equal(cast(w,0),false);
+  w.progress.quests['main-first']='claimed';
+  assert.ok(cast(w,0));
+  assert.equal(s.bearingId,lamp.id);
+  const reading=bearingTarget(w)!;
+  assert.equal(reading.id,lamp.id);
+  assert.deepEqual(reading.point,a.exits[0].point);
+  assert.ok(reading.distance>distance(s.point,a.exits[0].point));
+});
+
+test('automatic rangefinding measures the nearest known beacon anew on every cast',()=>{
+  const w=atSea(),s=w.ship,r=regions['潮门湾'];
+  s.region=r.id;w.progress.visited.push(r.id);s.loadout[0]='bearing';
+  const [north,south]=r.places.filter(p=>p.kind==='beacon');
+  for(const p of [north,south])observe(w.progress,r.id,p.point);
+  s.point=[...north.point];
+  assert.equal(cast(w,0),false);
+  assert.match(s.message,/小地图/);
+  w.progress.quests['main-first']='claimed';
+  assert.ok(cast(w,0));
+  assert.equal(s.bearingId,null);
+  assert.equal(activeBearing(w)?.id,north.id);
+  s.point=[...south.point];
+  assert.equal(activeBearing(w)?.id,north.id);
+  s.voyage.ms=10000;
+  assert.equal(activeBearing(w),undefined);
+  assert.ok(cast(w,0));
+  assert.equal(s.bearingId,null);
+  assert.equal(activeBearing(w)?.id,south.id);
+});

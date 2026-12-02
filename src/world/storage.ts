@@ -1,0 +1,309 @@
+import { aids, gear, slots, skillIds, type Skill } from '../game/campaign.ts';
+import { isDifficulty } from '../game/game.ts';
+import { packedInventory, readIslandCheckpoint, decodeLogbook } from '../game/save.ts';
+import { regions } from './atlas.ts';
+import { lookoutRules } from './encounters.ts';
+import { creditAwards, fit, issueStarterSails, newWorld, settlePortVoyage, stockFastSails } from './harbor.ts';
+import { passageCatalog, passageFamilies, stockCargo, type PassageState, type Sighting } from './passage-events.ts';
+import { creditQuestRewards, normalizeQuestLog } from './quests.ts';
+import { blueprintIds, blueprints, collectFragment, isBlueprint, localBlueprints, shipLimit, syncFittings, upgradeTracks } from './ship-upgrades.ts';
+import { cleanMarkers } from './survey.ts';
+import type { World } from './types.ts';
+
+const autoKey='fog-harbor-world-v1', islandKey='fog-harbor-world-island-v1';
+const migratedKey='fog-harbor-world-migrated', legacyKey='fog-harbor-logbook-v1';
+const places=Object.values(regions).flatMap(r=>r.places);
+const portIds=new Set(places.filter(p=>p.kind==='port').map(p=>p.id));
+const raftIds=new Set(places.filter(p=>p.kind==='raft').map(p=>p.id));
+const count=(n:unknown,max=Number.MAX_SAFE_INTEGER):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=max;
+const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
+const string=(id:unknown):id is string=>typeof id==='string';
+const nullableString=(x:unknown)=>x===null||string(x);
+const strings=(a:unknown):a is string[]=>Array.isArray(a)&&a.every(string);
+const point=(a:unknown)=>Array.isArray(a)&&a.length===2&&a.every(finite);
+const object=(v:unknown)=>!!v&&typeof v==='object'&&!Array.isArray(v);
+const skills=(v:unknown)=>strings(v)&&v.every(id=>skillIds.includes(id as Skill))&&new Set(v).size===v.length;
+const region=(id:string)=>Object.hasOwn(regions,id);
+const read=(store:Storage,key:string)=>{try{return store.getItem(key)}catch{return null}};
+function write(store:Storage,key:string,value:string) {
+  try {store.setItem(key,value);return true;} catch {return false;}
+}
+
+function validPassage(state:PassageState,area:string) {
+  const r=regions[area];
+  return object(state)&&count(state.random,0xffffffff)&&finite(state.remaining)&&state.remaining>=0&&
+    Array.isArray(state.bag)&&state.bag.length<=3&&new Set(state.bag).size===state.bag.length&&state.bag.every(f=>passageFamilies.includes(f))&&
+    Array.isArray(state.recent)&&state.recent.length<=3&&state.recent.every(kind=>string(kind)&&Object.hasOwn(passageCatalog,kind))&&
+    Array.isArray(state.active)&&state.active.length<=3&&state.active.every(event=>object(event)&&
+      string(event.kind)&&Object.hasOwn(passageCatalog,event.kind)&&finite(event.expiresAt)&&point(event.point)&&
+      (event.cargoItem===undefined||event.kind==='cargo'&&skillIds.includes(event.cargoItem))&&
+      (event.fragment===undefined||(event.kind==='cargo'||event.kind==='fisher')&&isBlueprint(event.fragment))&&
+      event.point[0]>=0&&event.point[0]<=r.width&&event.point[1]>=0&&event.point[1]<=r.height);
+}
+
+function restorePassage(w:World) {
+  const {region,voyage}=w.ship,passage=voyage.passage;
+  if(passage===undefined)return;
+  if(!validPassage(passage,region)){delete voyage.passage;return;}
+  for(const event of passage.active){
+    if(event.kind==='cargo')stockCargo(passage,event);
+    if(event.fragment&&!blueprints[event.fragment].pages.some(page=>page.sea===region)){
+      // A find rolled before pages had home seas keeps its bonus if a local page is still available.
+      const missing=localBlueprints(w,region);
+      event.fragment=missing.find(id=>!passage.active.some(other=>other.fragment===id))??missing[0];
+    }
+  }
+}
+
+function readSightings(raw:unknown):Sighting[] {
+  const sightings:Sighting[]=[];
+  if(Array.isArray(raw))for(const entry of raw){
+    if(!entry||!string(entry.kind)||!Object.hasOwn(passageCatalog,entry.kind)||!string(entry.region)||!region(entry.region))continue;
+    if(!sightings.some(s=>s.kind===entry.kind))sightings.push({kind:entry.kind,region:entry.region});
+  }
+  return sightings;
+}
+
+function mergeRescues(...lists:unknown[]):string[] {
+  const rescued=new Set<string>();
+  for(const list of lists){
+    if(!Array.isArray(list))continue;
+    for(const id of list)if(raftIds.has(id))rescued.add(id);
+  }
+  return [...rescued];
+}
+
+function validShip(w:World) {
+  const s=w.ship,slots=shipLimit(w,'gear');
+  if(!s||!region(s.region)||!portIds.has(s.lastPort)||!point(s.point)||
+    !['setup','port','sailing','moored','ashore','paused','away','lost'].includes(s.phase)||
+    !['sailing','moored'].includes(s.resume)||!isDifficulty(s.difficulty)||
+    !count(s.tier,2)||!count(s.supplies,shipLimit(w,'supplies'))||!count(s.hp,shipLimit(w,'hull'))||
+    !finite(s.used)||s.used<0||s.used>=1||!count(s.coins)||!count(s.aboard,shipLimit(w,'berths'))||!count(s.seed,0xffffffff))return false;
+  if(s.phase==='ashore'&&!regions[s.region].places.some(p=>p.id===s.berth&&p.kind==='island'))return false;
+  if((s.phase==='setup'||s.phase==='port')&&!regions[s.region].places.some(p=>p.id===s.berth&&p.id===s.lastPort&&p.kind==='port'))return false;
+  if(![s.heading,s.yaw,s.speed,s.berthMs,s.snaredUntil,s.boostUntil,s.anchorUntil,s.bearingUntil].every(finite)||
+    s.bearingReading!==undefined&&!nullableString(s.bearingReading)||s.helm!==null&&!finite(s.helm)||![s.berth,s.latch,s.fog,s.enemyId,s.bearingId].every(nullableString)||
+    ![s.shield,s.escort,s.charge].every(v=>typeof v==='boolean')||!string(s.message)||
+    !object(s.readyAt)||!Object.values(s.readyAt).every(finite)||!strings(s.credited)||
+    !object(s.inventory)||!skillIds.every(id=>count(s.inventory[id]))||
+    !Array.isArray(s.rounds)||s.rounds.length!==slots||!s.rounds.every(n=>count(n,2))||
+    !Array.isArray(s.loadout)||s.loadout.length!==slots||!s.loadout.every(id=>id===null||Object.hasOwn(gear,id)))return false;
+  if(!Array.isArray(s.shots)||!s.shots.every(v=>point(v.origin)&&point(v.direction)&&finite(v.at))||
+    s.contact!==null&&(!['chase','return','warning','impact'].includes(s.contact.phase)||!point(s.contact.position)||!point(s.contact.target)||!finite(s.contact.since))||
+    s.net!==null&&(!point(s.net.point)||!finite(s.net.at))||
+    s.cruise!==null&&(!Array.isArray(s.cruise)||!s.cruise.every(v=>region(v.region)&&point(v.point)))) return false;
+  const v=s.voyage;
+  if(!v||!finite(v.ms)||v.ms<0||![v.score,v.delivered,v.lights,v.groundings].every(n=>count(n))||
+    ![v.doubleDelivery,v.paidRepair,v.escaped,v.evadedShell].every(b=>typeof b==='boolean')||
+    ![v.approached,v.crossedLit,v.deliveredAt,v.cleared].every(strings)||!nullableString(v.struck)||
+    !object(v.islandWork)||!Object.values(v.islandWork).every(work=>typeof work.mail==='boolean'&&count(work.signals))||
+    !object(v.enemies)||!Object.values(v.enemies).every(e=>object(e)&&typeof e.confronted==='boolean'&&count(e.hits)&&
+      (e.volley===undefined||object(e.volley)&&count(e.volley.round,lookoutRules.rounds)&&e.volley.round>=1&&typeof e.volley.grazed==='boolean'))) return false;
+  const a=s.settlement;
+  return a===null||(portIds.has(a.port)&&skills(a.fresh)&&[a.health,a.score,a.lights,a.supplies,a.delivered].every(n=>count(n))&&
+    (a.pendingItems===undefined||skills(a.pendingItems)&&a.pendingItems.every(id=>a.fresh.includes(id)))&&
+    (a.hullLimit===undefined||upgradeTracks.hull.limits.some(limit=>limit===a.hullLimit))&&
+    (a.freshAids===undefined||Array.isArray(a.freshAids)&&a.freshAids.every(id=>Object.hasOwn(aids,id))));
+}
+function parseWorld(raw:string|null):World|null {
+  if(!raw)return null;
+  try {
+    const w=JSON.parse(raw) as World,p=w.progress;
+    if(w.version!==1||!string(w.id)||!w.id||!w.ship||!p||
+      typeof p.tutorial!=='boolean'||typeof p.won!=='boolean'||!strings(p.visited)||!p.visited.every(region)||
+      !strings(p.ports)||!p.ports.every(id=>portIds.has(id))||!strings(p.crossings)||!object(p.lights)||
+      !Object.values(p.lights).every(v=>v==='lit'||v==='perfect')||!object(p.seals)||
+      !Object.entries(p.seals).every(([id,seals])=>portIds.has(id)&&skills(seals))||
+      !object(p.best)||!Object.entries(p.best).every(([id,v])=>portIds.has(id)&&count(v))||
+      !object(p.charts)||!Object.entries(p.charts).every(([id,ch])=>region(id)&&strings(ch.places)&&object(ch.cells)&&Object.values(ch.cells).every(n=>n===1))||
+      !Array.isArray(p.aids)||!p.aids.every(id=>Object.hasOwn(aids,id))||
+      !count(p.practice.calm)||!count(p.practice.swift))return null;
+    p.blueprints=Array.isArray(p.blueprints)?[...new Set(p.blueprints.filter(isBlueprint))]:[];
+    if(!validShip(w))return null;
+    // Older snapshots only recorded pickups since their last departure.
+    const voyage=w.ship.voyage as typeof w.ship.voyage & {rescued?:unknown};
+    p.rescued=mergeRescues(p.rescued,voyage.rescued);
+    delete voyage.rescued;
+    const fragments=w.ship.fragments;
+    w.ship.fragments={};
+    if(object(fragments))for(const id of blueprintIds){
+      const rawPages:unknown=fragments[id],plan=blueprints[id];
+      // Earlier unnumbered stacks keep their earned fraction on the new chart.
+      const pages=Array.isArray(rawPages)?rawPages:
+        count(rawPages,plan.pages.length-1)?plan.pages.slice(0,rawPages).map(p=>p.sea):[];
+      for(const sea of pages)if(string(sea))collectFragment(w,id,sea);
+    }
+    p.sightings=readSightings(p.sightings);
+    p.quests=normalizeQuestLog(p.quests);
+    creditQuestRewards(w);
+    issueStarterSails(w.ship);
+    syncFittings(w);
+    if(w.ship.phase==='port'&&w.ship.aboard){
+      w.ship.message=settlePortVoyage(w,w.ship.lastPort,w.ship.settlement);
+    }
+    cleanMarkers(p);
+    return w;
+  }catch{return null;}
+}
+
+function islandSnapshot(raw:string|null,worldId:string) {
+  const w=parseWorld(raw);
+  return w?.id===worldId&&w.ship.phase==='ashore'?w:null;
+}
+
+function migrate(store:Storage,w:World) {
+  const book=decodeLogbook(read(store,legacyKey))??readIslandCheckpoint(read(store,'fog-harbor-island-save'))?.book;
+  if(book) {
+    w.ship.coins=book.voyage.vouchers;
+    w.ship.inventory=packedInventory(book);
+    for(const aid of ['bearing','survey'] as const) {
+      if(book.seals.some(seals=>seals.includes(aids[aid].seal)))w.progress.aids.push(aid);
+    }
+    // A crate already opened belongs to the old voyage. Reserve only usable stock.
+    for(const slot of slots)if(!book.voyage.rounds[slot])fit(w,slot,book.voyage.loadout[slot]);
+    stockFastSails(w.ship);
+  }
+  for(const mode of ['calm','swift'] as const) {
+    const score=Number(read(store,'fog-harbor-'+mode));
+    if(count(score))w.progress.practice[mode]=score;
+  }
+}
+// A loaded ship may write only the pair of snapshots it actually observed.
+// Keeping the original strings also accepts the original unversioned save format.
+type Baseline={auto:string|null;manual:string|null};
+const baselines=new WeakMap<World,Baseline>();
+function snapshots(store:Storage):Baseline {return {auto:read(store,autoKey),manual:read(store,islandKey)};}
+// pagehide cannot await an origin lock. Each closing page leaves its own
+// conditional write for the next locked reader/writer, without touching the save.
+const handoffPrefix='fog-harbor-world-exit/';
+const staged=new WeakMap<World,{key:string;raw:string}>();
+function matches(base:Baseline,latest:Baseline){return base.auto===latest.auto&&base.manual===latest.manual;}
+export function stageWorldOnExit(store:Storage,w:World) {
+  const base=baselines.get(w);
+  if(!base||!base.auto||!matches(base,snapshots(store)))return false;
+  const raw=JSON.stringify(w);
+  if(base.auto===raw)return true;
+  const key=staged.get(w)?.key??handoffPrefix+(globalThis.crypto?.randomUUID?.()??Date.now()+'-'+Math.random());
+  if(!write(store,key,JSON.stringify({base,raw})))return false;
+  staged.set(w,{key,raw});return true;
+}
+function settleHandoffs(store:Storage) {
+  // Collect keys first: removing one changes the storage indices.
+  const keys:string[]=[];
+  try {
+    for(let i=0;i<store.length;i++){
+      const key=store.key(i);
+      if(key?.startsWith(handoffPrefix))keys.push(key);
+    }
+  }catch{return;}
+  for(const key of keys){
+    try {
+      const entry=JSON.parse(read(store,key)??'null');
+      if(entry?.base?.auto&&matches(entry.base,snapshots(store))){
+        const ship=parseWorld(entry.raw);
+        if(ship&&ship.id===parseWorld(entry.base.auto)?.id&&!write(store,autoKey,entry.raw))continue;
+      }
+    }catch{/* Discard an incomplete record. */}
+    try {store.removeItem(key);}catch{/* A committed snapshot no longer matches its own baseline. */}
+  }
+}
+export function isCurrentWorld(store:Storage,w:World) {
+  settleHandoffs(store);
+  const latest=snapshots(store),base=baselines.get(w)??{auto:null,manual:null};
+  if(staged.get(w)?.raw===latest.auto&&base.manual===latest.manual){
+    baselines.set(w,latest);staged.delete(w);return true;
+  }
+  return matches(base,latest);
+}
+export function loadWorld(store:Storage,onUnsaved?:()=>void):World {
+  settleHandoffs(store);
+  const base=snapshots(store),saved=parseWorld(base.auto);
+  if(saved){
+    const island=islandSnapshot(base.manual,saved.id);
+    if(island)saved.progress.rescued=mergeRescues(saved.progress.rescued,island.progress.rescued);
+    restorePassage(saved);
+    baselines.set(saved,base);
+    if(saved.ship.phase==='sailing'){saved.ship.phase='paused';saved.ship.resume='sailing';}
+    saved.ship.helm=null;
+    return saved;
+  }
+  const w=newWorld();baselines.set(w,base);
+  if(!read(store,migratedKey)) migrate(store,w);
+  if(saveWorld(store,w))write(store,migratedKey,'1');
+  else onUnsaved?.();
+  return w;
+}
+function commit(store:Storage,w:World,slot:keyof Baseline) {
+  if(!isCurrentWorld(store,w))return false;
+  const base=baselines.get(w)??{auto:null,manual:null};
+  const raw=JSON.stringify(w);
+  if(raw!==base[slot]&&!write(store,slot==='auto'?autoKey:islandKey,raw))return false;
+  baselines.set(w,{...base,[slot]:raw});return true;
+}
+export function saveWorld(store:Storage,w:World){return commit(store,w,'auto');}
+export function saveCheckpoint(store:Storage,w:World) {
+  return w.ship.phase==='ashore'&&commit(store,w,'manual');
+}
+function checkpoint(store:Storage,current:World) {
+  if(current.ship.phase==='setup'||!isCurrentWorld(store,current))return null;
+  return islandSnapshot(read(store,islandKey),current.id);
+}
+export function hasCheckpoint(store:Storage,current:World){return !!checkpoint(store,current);}
+export function loadCheckpoint(store:Storage,current:World):World|null {
+  const w=checkpoint(store,current);
+  if(!w)return null;
+  // Older island snapshots may predate a change to the difficulty at a port.
+  w.ship.difficulty=current.ship.difficulty;
+  const knownBlueprints=new Set([...current.progress.blueprints,...w.progress.blueprints]);
+  const rescued=mergeRescues(current.progress.rescued,w.progress.rescued);
+  w.progress=structuredClone(current.progress);
+  w.progress.blueprints=[...knownBlueprints];
+  w.progress.rescued=rescued;
+  cleanMarkers(w.progress);
+  creditAwards(w);
+  creditQuestRewards(w);
+  // Resolve older encounters against the merged port calls, claims and completed plans.
+  restorePassage(w);
+  syncFittings(w);
+  baselines.set(w,snapshots(store));
+  return w;
+}
+export function resetWorld(store:Storage):World;
+export function resetWorld(store:Storage,current:World):World|null;
+export function resetWorld(store:Storage,current?:World):World|null {
+  if(current&&!isCurrentWorld(store,current))return null;
+  const w=newWorld();
+  baselines.set(w,snapshots(store));
+  if(!saveWorld(store,w))return current?null:w;
+  write(store,migratedKey,'1');
+  try {store.removeItem(islandKey);}catch{/* A checkpoint from another world is ignored. */}
+  baselines.set(w,snapshots(store));
+  return w;
+}
+
+// The comparison and both localStorage writes must run inside one origin-wide
+// lock. IndexedDB read/write transactions provide the same exclusion on HTTP
+// origins where the Web Locks API is unavailable.
+let lockDatabase:Promise<IDBDatabase>|undefined;
+function database() {
+  return lockDatabase??=new Promise<IDBDatabase>((resolve,reject)=>{
+    const request=indexedDB.open('fog-harbor-save-lock',1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('writes');
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>reject(request.error);
+  });
+}
+export async function withSaveLock<T>(action:()=>T):Promise<T> {
+  if(navigator.locks)return navigator.locks.request('fog-harbor-world-save',action);
+  const db=await database();
+  return new Promise((resolve,reject)=>{
+    const transaction=db.transaction('writes','readwrite');
+    let result:T;
+    transaction.objectStore('writes').get(0).onsuccess=()=>{
+      try {result=action();}catch(error){transaction.abort();reject(error);}
+    };
+    transaction.oncomplete=()=>resolve(result);
+    transaction.onabort=()=>reject(transaction.error);
+  });
+}

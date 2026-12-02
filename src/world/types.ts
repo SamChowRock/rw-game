@@ -1,0 +1,67 @@
+// World coordinates grow east and south. Timers use milliseconds of game time.
+import type { Aid, Gear, Inventory, Skill } from '../game/campaign.ts';
+import type { Difficulty } from '../game/game.ts';
+import type { Contact } from '../game/enemies.ts';
+import type { Shot } from '../game/fishing.ts';
+import type { PassageState, Sighting } from './passage-events.ts';
+import type { Blueprint } from './ship-upgrades.ts';
+
+export type Point = [number, number];
+export type Kind = 'port'|'island'|'beacon'|'exit'|'seamark'|'raft'|'reef'|'pirate'|'fort'|'shore';
+export type Service = 'trade'|'outfit'|'signal'|'repair';
+export interface Place {
+  id:string; name:string; kind:Kind; point:Point;
+  landmark?:string;
+  services?:Service[]; tier?:number; address?:'market'|'yard'|'tower'; signal?:string;
+}
+export interface Exit { id:string; to:string; point:Point; normal:Point; halfWidth:number }
+export interface Region {
+  id:string; group:string; width:number; height:number; overview:Point;
+  places:Place[]; exits:Exit[]; routes:Point[][];
+  redPass?:{mouth:Exit; lane:Point[]};
+  starFix?:{buoys:[Place,Place]; boat:Place};
+  moonStream?:{lane:Point[]; bend:Place};
+  fog:{id:string; polygon:Point[]}[];
+  land:{id:string; polygon:Point[]}[];
+}
+export interface Survey {cells:Record<string,1>; places:string[]}
+export interface Marker {id:string; region:string; point:Point; label:string}
+export type Rating = 'lit'|'perfect';
+export type QuestStatus = 'active'|'ready'|'claimed';
+export interface QuestDefinition {
+  id:string; title:string; goal:string;
+  reward:{coins:number;item?:Skill;aid?:Aid};
+}
+export interface Progress {
+  tutorial:boolean; visited:string[]; ports:string[]; crossings:string[]; rescued:string[];
+  sightings:Sighting[];
+  lights:Record<string,Rating>; won:boolean; charts:Record<string,Survey>;
+  markers:Marker[]; destination:string|null;
+  seals:Record<string,Skill[]>; best:Record<string,number>;
+  quests:Partial<Record<string,QuestStatus>>;
+  blueprints:Blueprint[];
+  aids:Gear[]; practice:{calm:number;swift:number};
+}
+export interface Settlement { port:string; health:number; hullLimit?:number; supplies:number; score:number; delivered:number; lights:number; fresh:Skill[]; freshAids?:Gear[]; pendingItems?:Skill[] }
+export interface Voyage {
+  ms:number; score:number; delivered:number; lights:number; groundings:number;
+  passage?:PassageState; starWaterTaken?:boolean;
+  doubleDelivery:boolean; paidRepair:boolean; approached:string[]; crossedLit:string[]; deliveredAt:string[];
+  cleared:string[]; struck:string|null;
+  islandWork:Record<string,{mail:boolean;signals:number}>;
+  enemies:Record<string,{confronted:boolean;hits:number;volley?:{round:number;grazed:boolean}}>; escaped:boolean; evadedShell:boolean;
+}
+export type Phase='setup'|'port'|'sailing'|'moored'|'ashore'|'paused'|'away'|'lost';
+export interface Ship {
+  region:string; point:Point; heading:number; yaw:number; speed:number; helm:number|null;
+  phase:Phase; resume:'sailing'|'moored'; lastPort:string; berth:string|null; latch:string|null;
+  hp:number; tier:0|1|2; supplies:number; used:number; coins:number; aboard:number;
+  inventory:Inventory; fragments:Partial<Record<Blueprint,string[]>>; loadout:(Gear|null)[]; credited:string[]; voyage:Voyage;
+  difficulty:Difficulty; seed:number; berthMs:number;
+  fog:string|null; contact:Contact|null; enemyId:string|null; shots:Shot[]; net:{point:Point;at:number}|null;
+  rounds:number[]; snaredUntil:number; readyAt:Partial<Record<Gear,number>>;
+  boostUntil:number; anchorUntil:number; bearingUntil:number; bearingId:string|null; bearingReading?:string|null;
+  shield:boolean; escort:boolean; charge:boolean;
+  cruise:{region:string;point:Point}[]|null; settlement:Settlement|null; message:string;
+}
+export interface World {version:1; id:string; progress:Progress; ship:Ship}

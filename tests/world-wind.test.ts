@@ -1,0 +1,260 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { depart, fit, newWorld } from '../src/world/harbor.ts';
+import { regions, village } from '../src/world/atlas.ts';
+import { cast, steer, step, windFor } from '../src/world/sailing.ts';
+import { cruiseHeading, windMotion } from '../src/world/wind.ts';
+import type { Blueprint } from '../src/world/ship-upgrades.ts';
+
+// All three forecasts blow east across this open patch of the tutorial sea.
+function boat(seed:number,heading:number,item?:'sailfish') {
+  const w=newWorld('normal');
+  if(item){w.ship.inventory[item]=1;assert.ok(fit(w,0,item));}
+  depart(w);
+  Object.assign(w.ship,{point:[800,480],heading,seed});
+  assert.equal(windFor(w).heading,90);
+  return w;
+}
+const close=(actual:number,expected:number)=>assert.ok(Math.abs(actual-expected)<.01,`expected ${expected}, got ${actual}`);
+
+for(const [weather,seed,drift,following,opposing] of [
+  ['clear',30,2,30.2,27],['overcast',17,4.5,30.5,24],['storm',39,7.5,30.72,20.5],
+] as const){
+  test(weather+' carries a released boat downwind regardless of the bow',()=>{
+    const w=boat(seed,Math.PI/2);
+    assert.equal(windFor(w).type,weather);
+    step(w,2000);
+    close(w.ship.point[0]-800,drift*2);
+    close(w.ship.point[1],480);
+  });
+  test(weather+' has distinct sustained following and opposing speeds through the helm',()=>{
+    for(const [angle,signedSpeed] of [[0,following],[Math.PI,-opposing]]){
+      const w=boat(seed,angle);
+      // Leave room on both sides for the entire run-up inside this wind zone.
+      w.ship.point=[angle===0?720:860,480];
+      steer(w,angle);step(w,8000);
+      const start=w.ship.point[0];
+      step(w,1000);
+      close(w.ship.point[0]-start,signedSpeed);
+      close(w.ship.point[1],480);
+    }
+  });
+}
+
+test('a released ship keeps drifting where two wind zones blow toward each other',()=>{
+  const w=boat(30,0),s=w.ship;
+  s.point=[1000,500];assert.equal(windFor(w).heading,270);
+  s.point=[898,500];const start=s.point;
+  steer(w,null);
+  let previous=windFor(w).bearing,largestTurn=0,intermediate=false;
+  for(let ms=0;ms<20000;ms+=50){
+    step(w,50);
+    const {bearing,heading}=windFor(w);
+    largestTurn=Math.max(largestTurn,Math.acos(Math.cos(bearing-previous)));
+    if(Math.abs(heading/45-Math.round(heading/45))>.001)intermediate=true;
+    previous=bearing;
+  }
+  assert.equal(s.phase,'sailing');
+  assert.ok(Math.hypot(s.point[0]-start[0],s.point[1]-start[1])>30,'stalled at '+s.point);
+  assert.ok(intermediate);
+  assert.ok(largestTurn<Math.PI/18,'abrupt wind change of '+largestTurn*180/Math.PI+' degrees');
+});
+
+test('eight seconds of helm smoothly add propulsion to the downwind drift',()=>{
+  const w=boat(39,0);
+  w.ship.point=[650,480];
+  steer(w,0);
+  // One-second distances from the integral of constant thrust against quadratic drag,
+  // with a 7.5-unit drift and a full downwind ground speed of 30.72.
+  for(const distance of [9.40060,13.14347,16.71832,20.03467,23.02908,25.66740,27.94226,29.86744]){
+    const x=w.ship.point[0];step(w,1000);
+    close(w.ship.point[0]-x,distance);
+  }
+  const atFullSpeed=w.ship.point[0];step(w,1000);close(w.ship.point[0]-atFullSpeed,30.72);
+});
+
+test('a beam wind changes the ground track, releasing the helm removes propulsion but keeps leeway',()=>{
+  const w=boat(39,Math.PI/2);
+  w.ship.point=[650,335];
+  steer(w,Math.PI/2);step(w,8000);
+  const [x,y]=w.ship.point;step(w,1000);
+  close(w.ship.point[0]-x,7.5);
+  close(Math.hypot(w.ship.point[0]-x,w.ship.point[1]-y),30);
+  steer(w,null);step(w,1000);
+  const [driftingX,driftingY]=w.ship.point;step(w,1000);
+  close(w.ship.point[0]-driftingX,7.5);close(w.ship.point[1],driftingY);
+});
+
+test('the windlass cancels drift for its sailing time, and a tied boat stays put',()=>{
+  const w=boat(39,Math.PI);w.ship.inventory.windlass=1;w.ship.loadout[0]='windlass';
+  assert.ok(cast(w,0));step(w,1500);
+  close(w.ship.point[0],800);close(w.ship.point[1],480);
+  step(w,500);close(w.ship.point[0],803.75);
+  for(const phase of ['paused','moored','ashore','port'] as const){
+    w.ship.phase=phase;const fixed=[...w.ship.point];
+    step(w,5000);assert.deepEqual(w.ship.point,fixed);
+  }
+});
+
+test('the speed shown when the bank holds a drifting ship matches its actual displacement',()=>{
+  const w=newWorld('normal');depart(w);w.ship.seed=48; // Wind blows north into the launch quay.
+  step(w,4500);const at=w.ship.point;step(w,1000);
+  assert.equal(w.ship.phase,'sailing');assert.deepEqual(w.ship.point,at);
+  close(windMotion(w.ship,windFor(w)).speed,0);
+});
+
+test('a locked tutorial passage stops both drift and ground speed at the chart edge',()=>{
+  const w=newWorld('normal');depart(w);w.ship.seed=3;
+  const [x,y]=regions[village].exits[0].point;
+  w.ship.point=[x-1,y];step(w,1000);
+  assert.equal(w.ship.region,village);assert.deepEqual(w.ship.point,[x,y]);
+  close(windMotion(w.ship,windFor(w)).speed,0);
+});
+
+test('a released ship can drift into dark fog and suffers ordinary entry damage',()=>{
+  const w=newWorld('normal');depart(w);w.ship.point=[1490,500];w.ship.seed=71;
+  step(w,1000);
+  assert.equal(w.ship.fog,'湾口灯');assert.equal(w.ship.hp,8);
+  step(w,1000);assert.equal(w.ship.hp,8);
+});
+
+const riggingTiers:[Blueprint[],number][]=[
+  [[],30], [['lightRigging'],36], [['lightRigging','oceanSails'],42], [['lightRigging','oceanSails','stormRig'],45],
+];
+for(const [plans,cruise] of riggingTiers){
+  test('a '+cruise+'-unit rig accelerates against rising water drag to its beam-wind speed in eight seconds',()=>{
+    const w=boat(39,Math.PI/2),s=w.ship;
+    w.progress.blueprints.push(...plans);
+    s.point=[610,303];
+    steer(w,s.heading);
+    // Fractions of the rig rating at seconds 1–7 for quadratic drag.
+    for(const fraction of [.163280,.321587,.470536,.606776,.728209,.833973,.924253]){
+      step(w,1000);close(s.speed,cruise*fraction);
+    }
+    step(w,999);assert.ok(s.speed<cruise-.001);
+    step(w,1);assert.ok(Math.abs(s.speed-cruise)<1e-10);
+    const [x,y]=s.point;
+    step(w,500);
+    close((s.point[0]-x)*2,7.5);
+    close(Math.hypot(s.point[0]-x,s.point[1]-y)*2,cruise);
+    const motion=windMotion(s,windFor(w));
+    close(motion.speed,cruise);close(motion.topSpeed,cruise);
+    steer(w,null);step(w,1000);
+    const at=s.point;
+    step(w,500);close((s.point[0]-at[0])*2,7.5);close(s.point[1],at[1]);
+  });
+}
+
+test('an equipped sailfish builds on the upgraded cruising speed and coasts back down at expiry',()=>{
+  const w=boat(39,Math.PI,'sailfish'),s=w.ship;
+  w.progress.blueprints.push('lightRigging');
+  steer(w,s.heading);step(w,8000);close(s.speed,36);
+  const before=s.point;
+  assert.ok(cast(w,0));
+  close(s.speed,36);assert.deepEqual(s.point,before);
+  step(w,1000);close(s.speed,90);
+  step(w,334);close(s.speed,108);
+  const x=s.point[0];step(w,500);
+  close((x-s.point[0])*2,98.5); // A storm headwind costs 9.5 units per second.
+  close(windMotion(s,windFor(w)).topSpeed,98.5);
+  step(w,2166);
+  close(s.speed,108);
+  close(windMotion(s,windFor(w)).topSpeed,26.5);
+  step(w,250);close(s.speed,90);
+  step(w,750);close(s.speed,36);
+});
+
+test('sailfish propulsion ends at the exact sailing millisecond inside a step',()=>{
+  const w=boat(30,0,'sailfish'),s=w.ship;
+  w.progress.blueprints.push('oceanSails');
+  assert.ok(cast(w,0));
+  steer(w,0);s.voyage.ms=3983;s.anchorUntil=5000;s.speed=108;
+  step(w,50);
+  close(s.speed,108-72*.033);
+  close(s.point[0]-800,108*.05-72*.033**2/2);
+});
+
+for(const [plans,cruise] of riggingTiers){
+  test('sailfish on a '+cruise+'-unit rig stays adrift until held helm builds to triple speed in two seconds',()=>{
+    const w=boat(30,0,'sailfish'),s=w.ship;
+    w.progress.blueprints.push(...plans);
+    assert.ok(cast(w,0));
+    step(w,500);
+    close(s.speed,0);close(s.point[0]-800,1);
+    steer(w,0);
+    step(w,1000);close(s.speed,cruise*1.5);
+    step(w,1000);close(s.speed,cruise*3);
+    steer(w,null);step(w,1500);close(s.speed,0);
+  });
+}
+
+test('reapplying the helm resumes from the propulsion remaining after a short release',()=>{
+  const w=boat(30,Math.PI),s=w.ship;
+  s.anchorUntil=5000;
+  steer(w,s.heading);step(w,2000);
+  close(s.speed,9.647605);close(800-s.point[0],9.746862);
+  steer(w,null);step(w,100);
+  close(s.speed,3.647605);
+  steer(w,s.heading);step(w,800);
+  close(s.speed,7.504374);
+});
+
+test('automatic cruise supplies the held helm for both ordinary and sailfish acceleration',()=>{
+  const w=boat(30,Math.PI,'sailfish'),s=w.ship;
+  s.anchorUntil=7000;
+  s.cruise=[{region:village,point:[400,480]}];
+  step(w,2000);close(s.speed,9.647605);
+  assert.ok(cast(w,0));close(s.speed,9.647605);
+  step(w,1000);close(s.speed,54.647605);
+  step(w,1000);close(s.speed,90);
+  assert.equal(s.helm,null);assert.ok(s.cruise);
+});
+
+test('manual frame size does not change the distance during the sailfish ramp and expiry',()=>{
+  const fine=boat(30,Math.PI,'sailfish'),coarse=structuredClone(fine);
+  for(const [w,frame] of [[fine,16],[coarse,1000]] as const){
+    w.ship.anchorUntil=10000;
+    steer(w,w.ship.heading);
+    const advance=(ms:number)=>{for(let t=0;t<ms;t+=frame)step(w,Math.min(frame,ms-t));};
+    advance(1793);
+    assert.ok(cast(w,0));
+    advance(4557);
+    // Area under the ordinary ramp, four-second fast sail and 557 ms of coasting.
+    close(800-w.ship.point[0],335.20129);close(w.ship.speed,56.58);
+  }
+  close(fine.ship.speed,coarse.ship.speed);
+  close(fine.ship.point[0],coarse.ship.point[0]);close(fine.ship.point[1],coarse.ship.point[1]);
+});
+
+for(const [effect,drive] of [['ordinary',45],['sailfish',135]] as const){
+  test(effect+' automatic cruise compensates the crosswind at the upgraded full speed',()=>{
+    const w=boat(39,0,effect==='sailfish'?effect:undefined),s=w.ship;
+    w.progress.blueprints.push('lightRigging','oceanSails','stormRig');
+    if(effect==='sailfish')assert.ok(cast(w,0));
+    s.speed=drive;
+    s.heading=cruiseHeading(s,windFor(w),-Math.PI/2);
+    s.cruise=[{region:village,point:[800,300]}];
+    const motion=windMotion(s,windFor(w));
+    close(motion.velocity[0],0);
+    close(motion.speed,motion.topSpeed);
+    step(w,1000);
+    close(s.point[0],800);close(480-s.point[1],motion.topSpeed);
+    close(s.speed,drive);
+  });
+}
+
+test('the moon current adds the same nine units to a boosted hull and is included in its cruise heading',()=>{
+  const w=boat(30,0,'sailfish'),s=w.ship;
+  s.region='月牙环礁';s.point=[1003,387];s.seed=3;
+  w.progress.lights['月轮灯']='lit';w.progress.blueprints.push('lightRigging','oceanSails','stormRig');
+  assert.ok(cast(w,0));
+  s.speed=135;
+  s.heading=cruiseHeading(s,windFor(w),-Math.PI/2);
+  steer(w,s.heading);
+  const withoutCurrent=structuredClone(w);
+  delete withoutCurrent.progress.lights['月轮灯'];
+  step(w,200);step(withoutCurrent,200);
+  close(s.point[0],1003);
+  close((s.point[0]-withoutCurrent.ship.point[0])*5,9/Math.SQRT2);
+  close((s.point[1]-withoutCurrent.ship.point[1])*5,9/Math.SQRT2);
+});

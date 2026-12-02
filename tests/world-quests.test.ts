@@ -1,0 +1,155 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { arrive, board, depart, fit, goAshore, mail, newWorld } from '../src/world/harbor.ts';
+import { portLocation, regions, village } from '../src/world/atlas.ts';
+import { flash, moor, step } from '../src/world/sailing.ts';
+import type { World } from '../src/world/types.ts';
+
+function dock(w:World,port:string) {
+  const {region,place}=portLocation(port);
+  Object.assign(w.ship,{phase:'sailing',region,point:[...place.point],latch:null});
+  assert.ok(arrive(w,port));
+}
+
+test('the tutorial hand-in opens the ocean and unexplored outer seas admit a ship without a chart',async()=>{
+  const {acceptQuest,claimQuest,missingChartQuest}=await import('../src/world/quests.ts');
+  const w=newWorld('normal');
+  function sailFrom(from:string,to:string){
+    const e=regions[from].exits.find(exit=>exit.to===to)!;
+    const [nx,ny]=e.normal,heading=Math.atan2(ny,nx);
+    Object.assign(w.ship,{phase:'sailing',region:from,point:[e.point[0]-nx,e.point[1]-ny],heading,helm:heading,speed:18,latch:null});
+    step(w,220);
+    return w.ship.region;
+  }
+  assert.ok(acceptQuest(w,'main-first'));dock(w,'引航港');
+  assert.equal(sailFrom(village,'潮门湾'),village);
+  assert.match(w.ship.message,/交付.*湾口试航/);
+  assert.equal(w.progress.visited.includes('潮门湾'),false);
+  assert.equal(w.progress.crossings.includes('引航水道'),false);
+  assert.equal(w.progress.charts['潮门湾'],undefined);
+  dock(w,'引航港');assert.ok(claimQuest(w,'main-first'));
+  assert.ok(acceptQuest(w,'route-south'));
+  assert.equal(sailFrom(village,'潮门湾'),'潮门湾');
+  assert.equal(missingChartQuest(w.progress,'潮门湾'),undefined);
+  assert.equal(sailFrom('潮门湾','北汊水道'),'北汊水道');
+  assert.equal(sailFrom('北汊水道','松门峡'),'松门峡');
+  assert.equal(missingChartQuest(w.progress,'松门峡')?.id,'route-north');
+});
+
+test('any one regional commission can be chosen and the other two stay locked after payout',async()=>{
+  const {acceptQuest,claimQuest,questJournal,missingChartQuest,normalizeQuestLog}=await import('../src/world/quests.ts');
+  for(const [id,lamp,sea] of [['route-south','红树灯','红树水巷'],['route-east','礁门灯','长礁海'],['route-north','松针灯','松门峡']]){
+    const w=newWorld('normal'),p=w.progress;
+    for(const r of Object.keys(regions))assert.equal(!!missingChartQuest(p,r),r!==village);
+    assert.equal(acceptQuest(w,id),false);
+    dock(w,'引航港');assert.ok(acceptQuest(w,'main-first'));assert.ok(claimQuest(w,'main-first'));
+    const offers=questJournal(w).filter(q=>q.kind==='route');
+    assert.equal(offers.length,3);assert.ok(offers.every(q=>q.canAccept));
+    assert.ok(acceptQuest(w,id));assert.equal(claimQuest(w,id),false);
+    const others=offers.filter(q=>q.id!==id);
+    for(const other of others)assert.equal(acceptQuest(w,other.id),false);
+    p.lights[lamp]='lit';assert.equal(missingChartQuest(p,sea)?.id,id);
+    for(const other of others)assert.equal(acceptQuest(w,other.id),false);
+    assert.ok(claimQuest(w,id));assert.equal(missingChartQuest(p,sea),undefined);
+    assert.equal(w.ship.coins,2);
+    for(const other of others){
+      assert.equal(questJournal(w).find(q=>q.id===other.id)?.state,'locked');
+      assert.equal(acceptQuest(w,other.id),false);
+      assert.equal(claimQuest(w,other.id),false);
+      assert.equal(missingChartQuest(p,other.charts[0])?.id,other.id);
+    }
+    assert.deepEqual(normalizeQuestLog(p.quests),p.quests);
+  }
+});
+
+test('a new captain must accept a chapter in port and return to claim its reward',async()=>{
+  const w=newWorld('normal');
+  assert.deepEqual(w.progress.quests,{});
+  const {questJournal,acceptQuest,claimQuest}=await import('../src/world/quests.ts');
+  const first=()=>questJournal(w).find(q=>q.id==='main-first');
+  assert.equal(first()?.state,'available');
+  assert.equal(acceptQuest(w,'main-inner'),false);
+  assert.equal(claimQuest(w,'main-first'),false);
+  assert.equal(acceptQuest(w,'main-first'),true);
+  assert.equal(acceptQuest(w,'main-first'),false);
+  assert.ok(depart(w));
+  assert.equal(first()?.state,'active');assert.equal(first()?.canClaim,false);
+  assert.equal(acceptQuest(w,'side-qingfan'),false);
+  dock(w,'引航港');
+  assert.equal(first()?.state,'ready');assert.equal(w.ship.coins,0);
+  assert.ok(depart(w));assert.equal(claimQuest(w,'main-first'),false);
+  dock(w,'西湾邮埠');assert.equal(claimQuest(w,'main-first'),true);
+  assert.equal(w.ship.coins,2);assert.equal(w.ship.inventory.turtle,1);
+  assert.equal(claimQuest(w,'main-first'),false);assert.equal(w.ship.coins,2);
+  assert.equal(first()?.state,'claimed');
+  assert.equal(questJournal(w).find(q=>q.id==='main-inner')?.state,'available');
+});
+
+test('the main story uses permanent discoveries, and guides an established captain to the last real strait light',async()=>{
+  const {questJournal,acceptQuest,claimQuest}=await import('../src/world/quests.ts');
+  const w=newWorld('normal');depart(w);dock(w,'引航港');
+  assert.ok(acceptQuest(w,'main-first'));assert.ok(claimQuest(w,'main-first'));
+  const ocean=Object.values(regions).filter(r=>r.id!==village);
+  w.progress.visited=[village,...ocean.map(r=>r.id)];
+  for(const r of ocean)for(const e of r.exits)if(e.to!==village&&e.id!=='北风灯')w.progress.lights[e.id]='lit';
+  assert.ok(acceptQuest(w,'main-inner'));assert.equal(claimQuest(w,'main-inner'),false);
+  w.progress.lights['北风灯']='lit';delete w.progress.lights['鲸背灯'];
+  assert.ok(claimQuest(w,'main-inner'));assert.ok(w.progress.aids.includes('survey'));
+  assert.ok(fit(w,0,'survey'));
+  assert.ok(acceptQuest(w,'main-four'));assert.ok(claimQuest(w,'main-four'));
+  assert.ok(w.progress.aids.includes('bearing'));assert.ok(fit(w,1,'bearing'));
+  assert.ok(acceptQuest(w,'main-far'));assert.ok(claimQuest(w,'main-far'));
+  assert.ok(acceptQuest(w,'main-world'));w.progress.lights['湾口灯']='perfect';
+  const finale=questJournal(w).find(q=>q.id==='main-world')!;
+  assert.equal(finale.state,'active');assert.match(finale.progress,/23\s*\/\s*24/);
+  assert.match(finale.hint,/鲸背灯/);assert.equal(claimQuest(w,'main-world'),false);
+  depart(w);const r=regions['白夜海'],lamp=r.places.find(p=>p.id==='鲸背灯')!;
+  Object.assign(w.ship,{region:r.id,point:[...lamp.point],latch:null});w.ship.voyage.ms=2000;
+  assert.ok(flash(w));assert.equal(w.progress.won,true);
+  assert.equal(questJournal(w).find(q=>q.id==='main-world')?.state,'ready');
+  dock(w,'极光港');assert.ok(claimQuest(w,'main-world'));
+  assert.equal(w.ship.inventory.sailfish,3);assert.equal(claimQuest(w,'main-world'),false);
+  assert.equal(questJournal(w).filter(q=>q.kind==='main'&&q.state==='claimed').length,5);
+});
+
+test('island and main quests can be active together and rewards are claimed only at their own counters',async()=>{
+  const {questJournal,acceptQuest,claimQuest}=await import('../src/world/quests.ts');
+  const w=newWorld('normal');assert.ok(acceptQuest(w,'main-first'));
+  assert.equal(questJournal(w).some(q=>q.kind==='side'),false);
+  depart(w);const r=regions['潮门湾'],island=r.places.find(p=>p.id==='青帆集')!;
+  Object.assign(w.ship,{region:r.id,point:[...island.point],latch:null});
+  assert.ok(moor(w));assert.equal(acceptQuest(w,'side-qingfan'),false);assert.ok(goAshore(w));
+  assert.ok(acceptQuest(w,'side-qingfan'));assert.equal(acceptQuest(w,'side-shanmu'),false);
+  assert.equal(claimQuest(w,'side-qingfan'),false);assert.ok(mail(w,'market'));
+  assert.equal(w.ship.coins,3);assert.ok(board(w));assert.equal(claimQuest(w,'side-qingfan'),false);
+  assert.ok(goAshore(w));assert.ok(claimQuest(w,'side-qingfan'));
+  assert.equal(w.ship.coins,5);assert.equal(w.ship.inventory.sailfish,3);
+  assert.equal(claimQuest(w,'side-qingfan'),false);assert.equal(w.progress.quests['main-first'],'active');
+});
+
+test('an aid already learned from a seal is kept once and its chapter still pays the full coin reward',async()=>{
+  const {acceptQuest,claimQuest}=await import('../src/world/quests.ts');
+  const w=newWorld('normal');assert.ok(acceptQuest(w,'main-first'));depart(w);
+  w.ship.aboard=2;
+  const lamp=regions[village].places.find(p=>p.id==='湾口灯')!;
+  w.ship.point=[...lamp.point];w.ship.voyage.ms=2000;assert.ok(flash(w));
+  dock(w,'引航港');assert.ok(w.progress.aids.includes('survey'));
+  assert.ok(claimQuest(w,'main-first'));assert.ok(acceptQuest(w,'main-inner'));
+  w.progress.visited.push('北汊水道','浮标群岛');w.progress.lights['北风灯']=w.progress.lights['双帆灯']='lit';
+  const before=w.ship.coins;assert.ok(claimQuest(w,'main-inner'));
+  assert.equal(w.ship.coins,before+3);assert.equal(w.progress.aids.filter(id=>id==='survey').length,1);
+  assert.ok(fit(w,0,'survey'));
+});
+
+test('the Far Star chapter leads from a known sea to an approach and uses the local entrance once there',async()=>{
+  const {questJournal,acceptQuest}=await import('../src/world/quests.ts');
+  const w=newWorld('normal'),p=w.progress;
+  Object.assign(p.quests,{'main-first':'claimed','main-inner':'claimed','main-four':'claimed'});
+  p.visited.push('潮门湾','北汊水道','浮标群岛','松门峡','长礁海','红树水巷');
+  depart(w);dock(w,'红树渡');w.ship.tier=1;
+  assert.ok(acceptQuest(w,'main-far'));
+  const hint=()=>questJournal(w).find(q=>q.id==='main-far')!.hint;
+  assert.match(hint(),/长礁海.*鲸骨灯.*鲸脊海沟/);
+  p.visited.push('断桅群礁');depart(w);dock(w,'避礁埠');
+  assert.match(hint(),/避礁埠.*归帆灯/);
+});
