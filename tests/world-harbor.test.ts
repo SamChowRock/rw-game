@@ -101,7 +101,6 @@ test('earlier checkpoint restores exact ship and credits missing reward once per
   for(const port of [startPort,'引航港']) {
     w.ship.voyage.approached=['1','2','3','4','5'];dock(w,port);
     assert.ok(canFit(w,0,'bearing'));assert.ok(canFit(w,0,'sailfish'));
-    depart(w);
   }
   w.progress.markers=[{id:'m',region:w.ship.region,point:[...w.ship.point],label:'入口'}];w.progress.destination='m';
   w.ship.coins=20;w.ship.used=.99;w.ship.inventory.sailfish=0;
@@ -143,8 +142,10 @@ test('refresh, migration and reset keep old keys intact while importing availabl
   st.setItem('fog-harbor-calm','125');st.setItem('fog-harbor-island-save','backup');
   const w=loadWorld(st);assert.equal(w.ship.coins,8);assert.equal(w.ship.inventory.turtle,2);
   assert.ok(w.progress.aids.includes('bearing'));assert.equal(w.progress.practice.calm,125);
-  assert.ok(startGame(w,'normal'));depart(w);w.ship.coins=1;saveWorld(st,w);const resumed=loadWorld(st);
-  assert.equal(resumed.ship.phase,'paused');assert.equal(resumed.ship.coins,1);
+  assert.ok(startGame(w,'normal'));assert.ok(saveWorld(st,w));
+  depart(w);w.ship.coins=1;assert.equal(saveWorld(st,w),false);
+  const resumed=loadWorld(st);
+  assert.equal(resumed.ship.phase,'port');assert.equal(resumed.ship.coins,8);
   ashore(resumed,'青帆集');saveWorld(st,resumed);assert.equal(loadWorld(st).ship.phase,'ashore');
   saveCheckpoint(st,resumed);const fresh=resetWorld(st);
   assert.equal(hasCheckpoint(st,fresh),false);assert.equal(loadWorld(st).ship.coins,0);assert.equal(fresh.progress.practice.calm,0);

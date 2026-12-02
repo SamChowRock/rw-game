@@ -1,9 +1,9 @@
 import { aids, gear, slots, skillIds, type Skill } from '../game/campaign.ts';
-import { isDifficulty } from '../game/game.ts';
+import { isDifficulty, type Difficulty } from '../game/game.ts';
 import { packedInventory, readIslandCheckpoint, decodeLogbook } from '../game/save.ts';
 import { regions } from './atlas.ts';
 import { lookoutRules } from './encounters.ts';
-import { creditAwards, fit, issueStarterSails, newWorld, settlePortVoyage, stockFastSails } from './harbor.ts';
+import { creditAwards, fit, issueStarterSails, newWorld, returnToLastPort, savePointName, settlePortVoyage, stockFastSails } from './harbor.ts';
 import { passageCatalog, passageFamilies, stockCargo, type PassageState, type Sighting } from './passage-events.ts';
 import { creditQuestRewards, normalizeQuestLog } from './quests.ts';
 import { blueprintIds, blueprints, collectFragment, isBlueprint, localBlueprints, shipLimit, syncFittings, upgradeTracks } from './ship-upgrades.ts';
@@ -152,6 +152,9 @@ function islandSnapshot(raw:string|null,worldId:string) {
   return w?.id===worldId&&w.ship.phase==='ashore'?w:null;
 }
 
+// Setup holds only the unstarted profile, including assets migrated from early versions.
+function canStoreWorld(w:World){return w.ship.phase==='setup'||savePointName(w)!==null;}
+
 function migrate(store:Storage,w:World) {
   const book=decodeLogbook(read(store,legacyKey))??readIslandCheckpoint(read(store,'fog-harbor-island-save'))?.book;
   if(book) {
@@ -180,6 +183,7 @@ const handoffPrefix='fog-harbor-world-exit/';
 const staged=new WeakMap<World,{key:string;raw:string}>();
 function matches(base:Baseline,latest:Baseline){return base.auto===latest.auto&&base.manual===latest.manual;}
 export function stageWorldOnExit(store:Storage,w:World) {
+  if(!canStoreWorld(w))return false;
   const base=baselines.get(w);
   if(!base||!base.auto||!matches(base,snapshots(store)))return false;
   const raw=JSON.stringify(w);
@@ -202,7 +206,7 @@ function settleHandoffs(store:Storage) {
       const entry=JSON.parse(read(store,key)??'null');
       if(entry?.base?.auto&&matches(entry.base,snapshots(store))){
         const ship=parseWorld(entry.raw);
-        if(ship&&ship.id===parseWorld(entry.base.auto)?.id&&!write(store,autoKey,entry.raw))continue;
+        if(ship&&canStoreWorld(ship)&&ship.id===parseWorld(entry.base.auto)?.id&&!write(store,autoKey,entry.raw))continue;
       }
     }catch{/* Discard an incomplete record. */}
     try {store.removeItem(key);}catch{/* A committed snapshot no longer matches its own baseline. */}
@@ -218,13 +222,21 @@ export function isCurrentWorld(store:Storage,w:World) {
 }
 export function loadWorld(store:Storage,onUnsaved?:()=>void):World {
   settleHandoffs(store);
-  const base=snapshots(store),saved=parseWorld(base.auto);
-  if(saved){
-    const island=islandSnapshot(base.manual,saved.id);
-    if(island)saved.progress.rescued=mergeRescues(saved.progress.rescued,island.progress.rescued);
+  const base=snapshots(store),automatic=parseWorld(base.auto);
+  if(automatic){
+    let saved=automatic;
+    const island=islandSnapshot(base.manual,automatic.id);
+    if(!canStoreWorld(saved)){
+      // A new seed is assigned at each departure. An island from an older voyage predates this port.
+      if(island&&island.ship.lastPort===automatic.ship.lastPort&&island.ship.seed===automatic.ship.seed){
+        saved=island;
+        saved.ship.difficulty=automatic.ship.difficulty;
+      }else returnToLastPort(saved);
+      saved.ship.message='旧版海上航程已迁至存档点「'+savePointName(saved)+'」。';
+    }
+    if(island&&saved!==island)saved.progress.rescued=mergeRescues(saved.progress.rescued,island.progress.rescued);
     restorePassage(saved);
     baselines.set(saved,base);
-    if(saved.ship.phase==='sailing'){saved.ship.phase='paused';saved.ship.resume='sailing';}
     saved.ship.helm=null;
     return saved;
   }
@@ -241,12 +253,12 @@ function commit(store:Storage,w:World,slot:keyof Baseline) {
   if(raw!==base[slot]&&!write(store,slot==='auto'?autoKey:islandKey,raw))return false;
   baselines.set(w,{...base,[slot]:raw});return true;
 }
-export function saveWorld(store:Storage,w:World){return commit(store,w,'auto');}
+export function saveWorld(store:Storage,w:World){return canStoreWorld(w)&&commit(store,w,'auto');}
 export function saveCheckpoint(store:Storage,w:World) {
   return w.ship.phase==='ashore'&&commit(store,w,'manual');
 }
 function checkpoint(store:Storage,current:World) {
-  if(current.ship.phase==='setup'||!isCurrentWorld(store,current))return null;
+  if(!savePointName(current)||!isCurrentWorld(store,current))return null;
   return islandSnapshot(read(store,islandKey),current.id);
 }
 export function hasCheckpoint(store:Storage,current:World){return !!checkpoint(store,current);}
@@ -270,10 +282,10 @@ export function loadCheckpoint(store:Storage,current:World):World|null {
   return w;
 }
 export function resetWorld(store:Storage):World;
-export function resetWorld(store:Storage,current:World):World|null;
-export function resetWorld(store:Storage,current?:World):World|null {
+export function resetWorld(store:Storage,current:World,difficulty?:Difficulty):World|null;
+export function resetWorld(store:Storage,current?:World,difficulty?:Difficulty):World|null {
   if(current&&!isCurrentWorld(store,current))return null;
-  const w=newWorld();
+  const w=newWorld(difficulty);
   baselines.set(w,snapshots(store));
   if(!saveWorld(store,w))return current?null:w;
   write(store,migratedKey,'1');

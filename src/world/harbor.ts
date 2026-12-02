@@ -44,6 +44,12 @@ export function startGame(w:World,difficulty:unknown) {
   w.ship.phase='port';
   return true;
 }
+export function savePointName(w:World):string|null {
+  const {phase,region,berth}=w.ship;
+  if(phase!=='port'&&phase!=='ashore')return null;
+  const kind=phase==='port'?'port':'island';
+  return regions[region].places.find(p=>p.id===berth&&p.kind===kind)?.name??null;
+}
 function resetTransient(s:Ship) {
   for(const [slot,remaining] of s.rounds.entries())if(remaining>0)s.loadout[slot]=null;
   s.rounds.fill(0);
@@ -81,11 +87,15 @@ function tieUp(w:World,id:string) {
 export function lose(w:World,reason:string) {
   Object.assign(w.ship,{phase:'lost',hp:0,helm:null,speed:0,yaw:0,cruise:null,message:reason});
 }
-export function recover(w:World) {
+export function returnToLastPort(w:World) {
   const s=w.ship;
-  if(s.phase!=='lost') return false;
   tieUp(w,s.lastPort);
-  Object.assign(s,{settlement:null,aboard:0,voyage:voyage(),message:'救援船已送你返回'+s.lastPort+'，船体和补给已补满。'});
+  Object.assign(s,{settlement:null,aboard:0,voyage:voyage()});
+}
+export function recover(w:World) {
+  if(w.ship.phase!=='lost') return false;
+  returnToLastPort(w);
+  w.ship.message='救援船已送你返回'+w.ship.lastPort+'，船体和补给已补满。';
   return true;
 }
 function earned(v:Voyage):Skill[] {

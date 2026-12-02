@@ -229,7 +229,7 @@ function berth(w:World,id:string,place?:Place) {
     if(!s.hp) {lose(w,'中立岸触岸');return true;}
   }
   s.phase='moored';s.speed=0;s.yaw=0;s.helm=null;s.cruise=null;s.berth=id;s.latch=id;
-  s.message=(place?.name??(id.includes('/岸/')?'中立岛岸':'中立外岸'))+(place?.kind==='island'?' · 已系泊，可以上岛':' · 靠岸损失 2 点船体');
+  s.message=(place?.name??(id.includes('/岸/')?'中立岛岸':'中立外岸'))+(place?.kind==='island'?' · 已系泊，按 E 上岛存档':' · 靠岸损失 2 点船体');
   return true;
 }
 export function moor(w:World) {

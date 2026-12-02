@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadWorld,saveWorld,hasCheckpoint,loadCheckpoint,saveCheckpoint,resetWorld } from '../src/world/storage.ts';
+import { loadWorld,saveWorld,hasCheckpoint,loadCheckpoint,saveCheckpoint,resetWorld,stageWorldOnExit } from '../src/world/storage.ts';
 import { arrive, board, castOff, depart, handoverAtIsland, lose, mail, newWorld, recover, startGame, upgrade } from '../src/world/harbor.ts';
 import { setDestination } from '../src/world/survey.ts';
 import { cruisingSpeed } from '../src/world/ship-upgrades.ts';
@@ -23,6 +23,53 @@ function ashore(w:World) {
   Object.assign(w.ship,{region:'潮门湾',phase:'ashore',berth:port.id,point:[...port.point]});
 }
 
+test('only a docked port or a landed island can replace the last playable save point',()=>{
+  const store=memory(),w=loadWorld(store);
+  assert.ok(startGame(w,'hard'));assert.ok(acceptQuest(w,'main-first'));assert.ok(saveWorld(store,w));
+  const port=store.getItem(auto);
+  assert.ok(depart(w));w.ship.point=[290,500];assert.ok(rescue(w));
+  w.ship.coins+=4;w.progress.lights['湾口灯']='perfect';w.ship.inventory.sailfish--;
+  for(const phase of ['sailing','moored','paused','away','lost'] as const){
+    w.ship.phase=phase;
+    assert.equal(saveWorld(store,w),false,phase);
+    assert.equal(stageWorldOnExit(store,w),false,phase);
+    assert.equal(saveCheckpoint(store,w),false,phase);
+    assert.equal(store.getItem(auto),port);
+  }
+  const back=loadWorld(store);
+  assert.equal(back.ship.berth,'西湾邮埠');assert.equal(back.progress.quests['main-first'],'active');
+  assert.deepEqual([back.ship.aboard,back.ship.coins,back.ship.inventory.sailfish],[0,0,2]);
+  assert.deepEqual(back.progress.rescued,[]);assert.deepEqual(back.progress.lights,{});
+
+  ashore(w);assert.ok(saveWorld(store,w));
+  assert.ok(board(w));w.ship.coins=90;
+  assert.equal(saveWorld(store,w),false);
+  const island=loadWorld(store);
+  assert.deepEqual([island.ship.berth,island.ship.aboard,island.ship.coins],['青帆集',1,4]);
+});
+
+test('automatic port saves need no manual slot and old offshore records resume at a real save point',()=>{
+  const store=memory(),w=loadWorld(store);
+  assert.ok(startGame(w,'hard'));assert.ok(saveWorld(store,w));
+  assert.equal(store.getItem(manual),null);
+  assert.equal(loadWorld(store).ship.berth,'西湾邮埠');
+  ashore(w);w.ship.coins=3;w.progress.rescued=['西湾救生圈0'];assert.ok(saveCheckpoint(store,w));
+  assert.ok(board(w));assert.ok(castOff(w));w.ship.coins=7;
+  store.setItem(auto,JSON.stringify(w));
+  const back=loadWorld(store);
+  assert.deepEqual([back.id,back.ship.phase,back.ship.berth,back.ship.coins],[w.id,'ashore','青帆集',3]);
+  w.ship.point=[...portLocation('潮门港').place.point];assert.ok(arrive(w,'潮门港'));assert.ok(depart(w));
+  w.progress.rescued=[]; // Older versions forgot the preceding voyage's rescues on departure.
+  store.setItem(auto,JSON.stringify(w));
+  const newerPort=loadWorld(store);
+  assert.deepEqual([newerPort.ship.phase,newerPort.ship.berth,newerPort.ship.coins],['port','潮门港',7]);
+  assert.deepEqual(newerPort.progress.rescued,['西湾救生圈0']);
+  store.removeItem(manual);
+  const migrant=loadWorld(store);
+  assert.deepEqual([migrant.id,migrant.ship.phase,migrant.ship.berth,migrant.ship.coins,migrant.ship.difficulty],
+    [w.id,'port','潮门港',7,'hard']);
+});
+
 test('autosave and an earlier island checkpoint remember every pickup, and a new game starts with all rafts',()=>{
   const store=memory(),w=loadWorld(store);
   assert.ok(startGame(w,'normal'));assert.ok(depart(w));
@@ -31,17 +78,17 @@ test('autosave and an earlier island checkpoint remember every pickup, and a new
   assert.ok(board(w));assert.ok(castOff(w));
   Object.assign(w.ship,{region:village,point:[640,500]});assert.ok(rescue(w));
   w.ship.point=[...portLocation('引航港').place.point];assert.ok(arrive(w,'引航港'));
-  assert.ok(depart(w));assert.ok(saveWorld(store,w));
+  assert.ok(saveWorld(store,w));
   const resumed=loadWorld(store);
-  resumed.ship.phase='sailing';resumed.ship.point=[640,500];
-  assert.equal(nearbyRaft(resumed),undefined);
   const back=loadCheckpoint(store,resumed)!;
+  assert.ok(depart(resumed));resumed.ship.point=[640,500];
+  assert.equal(nearbyRaft(resumed),undefined);
   assert.equal(back.ship.aboard,1);assert.ok(handoverAtIsland(back));
   assert.ok(board(back));assert.ok(castOff(back));back.ship.region=village;
   for(const x of [290,640]){
     back.ship.point=[x,500];assert.equal(rescue(back),false);
   }
-  back.ship.point=[1170,500];assert.ok(rescue(back));assert.ok(saveWorld(store,back));
+  back.ship.point=[1170,500];assert.ok(rescue(back));ashore(back);assert.ok(saveWorld(store,back));
   const fresh=resetWorld(store,back)!;
   assert.ok(startGame(fresh,'normal'));assert.ok(depart(fresh));
   fresh.ship.point=[290,500];assert.ok(rescue(fresh));
@@ -79,30 +126,25 @@ test('older saves recover known rescues from both slots of the same world and se
   again.ship.point=[2140,500];assert.ok(rescue(again));
 });
 
-test('reloading during the second lookout shot preserves its landing spot and the volley damage limit',()=>{
+test('a paused volley retains its target in play while reloading returns to the undamaged port',()=>{
   const store=memory(),w=loadWorld(store),fort=regions[village].places.find(p=>p.kind==='fort');
   assert.ok(fort);
-  assert.ok(startGame(w,'normal'));assert.ok(depart(w));
+  assert.ok(startGame(w,'normal'));assert.ok(saveWorld(store,w));assert.ok(depart(w));
   Object.assign(w.ship,{point:[fort.point[0],500],seed:22,anchorUntil:40000});
   step(w,7300);
   assert.equal(w.ship.hp,11);
   assert.equal(w.ship.contact?.phase,'warning');
-  assert.ok(saveWorld(store,w));
-  const back=loadWorld(store), held=structuredClone(w.ship.contact);
-  assert.equal(back.ship.phase,'paused');
-  step(back,6000);
-  assert.deepEqual(back.ship.contact,held);
-  assert.equal(back.ship.voyage.ms,7300);
-  back.ship.phase='sailing';
-  step(back,2200);
-  assert.equal(back.ship.contact?.phase,'impact');
-  assert.deepEqual(back.ship.contact?.target,held.target);
-  assert.equal(back.ship.hp,11);
-  step(back,1400);
-  assert.equal(back.ship.contact?.phase,'warning');
-  step(back,6000);
-  assert.equal(back.ship.contact,null);
-  assert.equal(back.ship.voyage.evadedShell,false);
+  const held=structuredClone(w.ship.contact);w.ship.phase='paused';
+  assert.equal(saveWorld(store,w),false);
+  const back=loadWorld(store);
+  assert.deepEqual([back.ship.phase,back.ship.hp,back.ship.contact,back.ship.voyage.ms],['port',12,null,0]);
+  step(w,6000);
+  assert.deepEqual(w.ship.contact,held);assert.equal(w.ship.voyage.ms,7300);
+  w.ship.phase='sailing';step(w,2200);
+  assert.equal(w.ship.contact?.phase,'impact');assert.deepEqual(w.ship.contact?.target,held.target);
+  assert.equal(w.ship.hp,11);
+  step(w,1400);assert.equal(w.ship.contact?.phase,'warning');
+  step(w,6000);assert.equal(w.ship.contact,null);assert.equal(w.ship.voyage.evadedShell,false);
 });
 
 test('a fresh game waits for a choice and locks its difficulty before the first departure',()=>{
@@ -147,6 +189,24 @@ test('reset opens a new choice while stale tabs cannot replace either chosen dif
   assert.equal(loadWorld(store).ship.difficulty,'easy');
 });
 
+test('confirming a new game replaces the voyage and island checkpoint together at the chosen difficulty',()=>{
+  const store=memory(), old=loadWorld(store);
+  assert.ok(startGame(old,'hard'));
+  ashore(old);
+  assert.ok(saveCheckpoint(store,old));
+  assert.ok(saveWorld(store,old));
+  const stale=loadWorld(store);
+  const fresh=resetWorld(store,old,'easy');
+  assert.ok(fresh);
+  const resumed=loadWorld(store);
+  assert.equal(resumed.ship.phase,'port');
+  assert.equal(resumed.ship.difficulty,'easy');
+  assert.equal(resumed.id,fresh.id);
+  assert.notEqual(resumed.id,old.id);
+  assert.equal(hasCheckpoint(store,resumed),false);
+  assert.equal(resetWorld(store,stale,'normal'),null);
+});
+
 test('a failed first autosave reports a session-only game, but an existing read-only save still resumes',()=>{
   const store=memory(),existing=newWorld('hard');
   const write=store.setItem;
@@ -165,22 +225,22 @@ test('a failed first autosave reports a session-only game, but an existing read-
   assert.equal(loadWorld(store).ship.difficulty,'hard');
 });
 
-test('an old captain receives the starting sails once and an active acceleration resumes at saved speed',()=>{
+test('a port save keeps the fitted sail and stock when a boosted voyage is abandoned',()=>{
   const store=memory(),old=newWorld('normal');
   old.ship.credited=[];old.ship.inventory.sailfish=0;
   store.setItem(auto,JSON.stringify(old));
   const w=loadWorld(store);
   assert.equal(w.ship.inventory.sailfish,2);
-  w.ship.loadout[0]='sailfish';assert.ok(depart(w));
+  w.ship.loadout[0]='sailfish';assert.ok(saveWorld(store,w));assert.ok(depart(w));
   w.ship.point=[820,500];w.ship.anchorUntil=10000;
   assert.ok(cast(w,0));steer(w,0);step(w,1000);
-  assert.equal(w.ship.speed,45);assert.ok(saveWorld(store,w));
+  assert.equal(w.ship.speed,45);assert.equal(saveWorld(store,w),false);
   const resumed=loadWorld(store);
-  assert.equal(resumed.ship.phase,'paused');step(resumed,5000);
-  assert.equal(resumed.ship.speed,45);assert.equal(resumed.ship.voyage.ms,1000);
-  assert.equal(resumed.ship.inventory.sailfish,1);assert.equal(resumed.ship.loadout[0],null);
-  resumed.ship.phase='sailing';steer(resumed,0);step(resumed,1000);
-  assert.ok(Math.abs(resumed.ship.speed-90)<1e-8);
+  assert.equal(resumed.ship.phase,'port');
+  assert.equal(resumed.ship.speed,0);assert.equal(resumed.ship.voyage.ms,0);
+  assert.equal(resumed.ship.inventory.sailfish,2);assert.equal(resumed.ship.loadout[0],'sailfish');
+  assert.equal(w.ship.inventory.sailfish,1);assert.equal(w.ship.loadout[0],null);
+  step(w,1000);assert.ok(Math.abs(w.ship.speed-90)<1e-8);
 });
 
 test('captains with both earlier sail designs resume at level three and can earn the fourth level',()=>{
@@ -262,9 +322,8 @@ test('unexpected and repeated sea names in a saved stack cannot complete a fitti
 
 test('old pending finds keep their rolled bonus on a missing local page across reloads',()=>{
   const store=memory(),w=newWorld('normal');
-  depart(w);
+  depart(w);ashore(w);
   const s=w.ship;
-  s.region='潮门湾';s.point=[820,500];
   s.voyage.passage={random:123,remaining:220,bag:[],recent:[],active:[
     {kind:'cargo',point:[820,500],expiresAt:40000,cargoItem:'turtle',fragment:'frames'},
     {kind:'fisher',point:[825,500],expiresAt:40000,fragment:'bracing'},
@@ -276,16 +335,16 @@ test('old pending finds keep their rolled bonus on a missing local page across r
   assert.deepEqual(loadWorld(store).ship.voyage.passage,passage);
   assert.ok(saveWorld(store,saved));
   const resumed=loadWorld(store);
-  resumed.ship.phase='sailing';
+  assert.ok(board(resumed));assert.ok(castOff(resumed));resumed.ship.point=[820,500];
   assert.ok(usePassageFind(resumed));assert.ok(usePassageFind(resumed));
   assert.deepEqual(resumed.ship.fragments,{dryLocker:['潮门湾'],bracing:['潮门湾']});
   assert.equal(resumed.ship.coins,1);assert.equal(resumed.ship.inventory.turtle,1);
 
-  s.region=village;
+  Object.assign(s,{phase:'port',region:village,berth:'西湾邮埠',point:[...portLocation('西湾邮埠').place.point]});
   store.setItem(auto,JSON.stringify(w));
   assert.deepEqual(loadWorld(store).ship.voyage.passage!.active.map(event=>event.fragment),['bracing','bracing']);
 
-  s.region='潮门湾';
+  ashore(w);
   w.progress.quests['main-first']='claimed';w.progress.quests['side-qingfan']='claimed';w.progress.ports.push('潮门港');
   s.voyage.passage.active=[{kind:'fisher',point:[820,500],expiresAt:40000,fragment:'frames'}];
   store.setItem(auto,JSON.stringify(w));
@@ -334,13 +393,12 @@ test('a saved find finishes its fitting, while an island rewind keeps quest-back
   w.ship.voyage.passage.active=[
     {kind:'fisher',point:[820,500],expiresAt:40000,fragment:'instrumentRack'},
   ];
+  assert.ok(usePassageFind(w));ashore(w);
   assert.ok(saveWorld(store,w));
   const loaded=loadWorld(store);
   assert.deepEqual(loaded.ship.voyage.passage,w.ship.voyage.passage);
-  loaded.ship.phase='sailing';assert.ok(usePassageFind(loaded));
   const guaranteed={bracing:['潮门湾'],dryLocker:['潮门湾']};
   assert.deepEqual(loaded.ship.fragments,{...guaranteed,frames:['松门峡','鸣钟群岛']});
-  assert.ok(saveWorld(store,loaded));
   const restored=loadCheckpoint(store,loaded)!;
   assert.deepEqual(restored.ship.fragments,{...guaranteed,frames:['松门峡']});
   assert.deepEqual(restored.ship.loadout,[null,null,null]);
@@ -355,29 +413,31 @@ test('a saved find finishes its fitting, while an island rewind keeps quest-back
 test('a supply barrel survives a reload and its rations can only be salvaged once',()=>{
   const store=memory(),w=newWorld('normal'),s=w.ship;
   depart(w);s.point=[820,500];s.anchorUntil=100000;s.supplies=34;s.used=.5;
-  step(w,50);
+  step(w,50);ashore(w);
   const barrel:PassageEvent={kind:'supplyBarrel',point:[...s.point],expiresAt:40000};
   s.voyage.passage!.active=[barrel];
   assert.ok(saveWorld(store,w));
   const resumed=loadWorld(store);
   assert.deepEqual(resumed.ship.voyage.passage?.active,[barrel]);
   assert.equal(usePassageFind(resumed),false);
-  resumed.ship.phase='sailing';assert.ok(usePassageFind(resumed));assert.ok(saveWorld(store,resumed));
-  const claimed=loadWorld(store);claimed.ship.phase='sailing';
+  assert.ok(board(resumed));assert.ok(castOff(resumed));assert.ok(usePassageFind(resumed));
+  ashore(resumed);assert.ok(saveWorld(store,resumed));
+  const claimed=loadWorld(store);assert.ok(board(claimed));assert.ok(castOff(claimed));
   assert.equal(usePassageFind(claimed),false);assert.equal(claimed.ship.supplies,36);
   assert.equal(claimed.ship.used,s.used);
-  assert.deepEqual(claimed.progress.sightings,[{kind:'supplyBarrel',region:village}]);
+  assert.deepEqual(claimed.progress.sightings,[{kind:'supplyBarrel',region:'潮门湾'}]);
 });
 
 test('old and damaged encounter records can resume, and a claimed find stays claimed after reload',()=>{
   const store=memory(),old=newWorld('normal');
-  depart(old);old.ship.point=[820,500];old.ship.coins=3;
+  depart(old);ashore(old);old.ship.coins=3;
   const legacy=JSON.parse(JSON.stringify(old));delete legacy.progress.sightings;
   store.setItem(auto,JSON.stringify(legacy)); // Voyage written before passage encounters existed.
   const w=loadWorld(store),s=w.ship;
-  assert.equal(w.id,old.id);assert.deepEqual(w.progress.sightings,[]);s.phase='sailing';s.anchorUntil=100000;
-  step(w,50);
-  s.voyage.passage!.active=[{kind:'cargo',point:[820,500],expiresAt:40000}];
+  assert.equal(w.id,old.id);assert.deepEqual(w.progress.sightings,[]);
+  assert.ok(board(w));assert.ok(castOff(w));s.point=[820,500];s.anchorUntil=100000;
+  step(w,50);ashore(w);
+  s.voyage.passage!.active=[{kind:'cargo',point:[...s.point],expiresAt:40000}];
   assert.ok(saveWorld(store,w));
   const resumed=loadWorld(store);
   const box=resumed.ship.voyage.passage!.active[0],item=box.cargoItem;
@@ -387,14 +447,16 @@ test('old and damaged encounter records can resume, and a claimed find stays cla
   assert.deepEqual(loadWorld(store).ship.voyage.passage,resumed.ship.voyage.passage);
   assert.ok(saveWorld(store,resumed));
   assert.deepEqual(loadWorld(store).ship.voyage.passage,resumed.ship.voyage.passage);
-  resumed.ship.phase='sailing';assert.ok(usePassageFind(resumed));assert.ok(saveWorld(store,resumed));
-  const claimed=loadWorld(store);claimed.ship.phase='sailing';
+  assert.ok(board(resumed));assert.ok(castOff(resumed));assert.ok(usePassageFind(resumed));
+  ashore(resumed);assert.ok(saveWorld(store,resumed));
+  const claimed=loadWorld(store);assert.ok(board(claimed));assert.ok(castOff(claimed));
   assert.equal(usePassageFind(claimed),false);assert.equal(claimed.ship.coins,4);
   assert.equal(claimed.ship.inventory[item],old.ship.inventory[item]+1);
   const damaged=JSON.parse(store.getItem(auto)!);
   damaged.ship.voyage.passage.active=[{kind:'unknown',point:[820,500],expiresAt:40000}];
   store.setItem(auto,JSON.stringify(damaged));
-  const recovered=loadWorld(store);recovered.ship.phase='sailing';step(recovered,50);
+  const recovered=loadWorld(store);assert.ok(board(recovered));assert.ok(castOff(recovered));
+  recovered.ship.point=[820,500];step(recovered,50);
   assert.equal(recovered.id,w.id);assert.equal(recovered.ship.coins,4);
   assert.equal(recovered.ship.voyage.passage!.active.length,0);
 });
@@ -438,14 +500,25 @@ test('pre-conflict-protection raw saves load, restore and remain writable',()=>{
   const restored=loadCheckpoint(store,current)!;assert.equal(restored.ship.coins,2);assert.equal(saveWorld(store,restored),true);
 });
 
-test('a synchronous unload handoff restores the final paused frame even if asynchronous writes never run',async()=>{
-  const { stageWorldOnExit }=await import('../src/world/storage.ts');
-  const store=memory(),departing=loadWorld(store);departing.ship.phase='paused';
+test('an unload handoff preserves the last island snapshot even if asynchronous writes never run',()=>{
+  const store=memory(),departing=loadWorld(store);ashore(departing);
   departing.ship.voyage.ms=1198;departing.ship.used=.1198;
   assert.equal(stageWorldOnExit(store,departing),true);
   const resumed=loadWorld(store);
-  assert.deepEqual([resumed.ship.phase,resumed.ship.voyage.ms,resumed.ship.used],['paused',1198,.1198]);
+  assert.deepEqual([resumed.ship.phase,resumed.ship.voyage.ms,resumed.ship.used],['ashore',1198,.1198]);
   assert.equal(saveWorld(store,departing),true);
+});
+
+test('a pending handoff from an older version cannot replace a save point with an offshore frame',()=>{
+  const store=memory(),w=loadWorld(store);
+  assert.ok(startGame(w,'normal'));assert.ok(saveWorld(store,w));
+  const base={auto:store.getItem(auto),manual:null};
+  assert.ok(depart(w));w.ship.coins=7;
+  store.setItem('fog-harbor-world-exit/older',JSON.stringify({base,raw:JSON.stringify(w)}));
+  const resumed=loadWorld(store);
+  assert.deepEqual([resumed.ship.phase,resumed.ship.coins],['port',0]);
+  assert.equal(store.getItem(auto),base.auto);
+  assert.equal(store.getItem('fog-harbor-world-exit/older'),null);
 });
 
 test('unload handoffs cannot overwrite a new world or a newer autosave or manual checkpoint',async()=>{
@@ -522,27 +595,28 @@ test('invalid saved markers are dropped independently while other world progress
 
 test('previously lit seas retain their star bearings across reloads and separate the world chart from each voyage’s water',()=>{
   const store=memory(),legacy=newWorld('normal');
-  depart(legacy);
   legacy.progress.visited.push('远星洋','潮门湾');
   legacy.progress.lights['望星灯']='lit';
-  Object.assign(legacy.ship,{region:'远星洋',point:[2095,235],supplies:12,anchorUntil:60000});
   store.setItem(auto,JSON.stringify(legacy));
   let w=loadWorld(store);
-  w.ship.phase='sailing';step(w,50);
+  assert.ok(depart(w));
+  Object.assign(w.ship,{region:'远星洋',point:[2095,235],supplies:12,anchorUntil:60000});
+  step(w,50);ashore(w);
   assert.ok(saveWorld(store,w));
   w=loadWorld(store);
-  assert.equal(w.ship.phase,'paused');
+  assert.equal(w.ship.phase,'ashore');
   assert.ok(w.progress.charts['远星洋'].places.includes('单闪星标'));
-  ashore(w);assert.ok(saveCheckpoint(store,w));
-  Object.assign(w.ship,{phase:'sailing',region:'远星洋',berth:null,point:[1977,256]});
+  assert.ok(saveCheckpoint(store,w));assert.ok(board(w));assert.ok(castOff(w));
+  Object.assign(w.ship,{region:'远星洋',point:[1977,256]});
   step(w,50);w.ship.point=[2033,352];step(w,50);
   assert.ok(flash(w));assert.equal(w.ship.supplies,20);
-  assert.ok(saveWorld(store,w));
-  w=loadWorld(store);w.ship.phase='sailing';
-  assert.equal(flash(w),false);assert.equal(w.ship.supplies,20);
+  ashore(w);assert.ok(saveWorld(store,w));
+  w=loadWorld(store);
   const back=loadCheckpoint(store,w)!;
   assert.ok(back.progress.charts['远星洋'].places.includes('守望水船'));
   assert.equal(back.ship.supplies,12);
+  assert.ok(board(w));assert.ok(castOff(w));w.ship.region='远星洋';w.ship.point=[2033,352];
+  assert.equal(flash(w),false);assert.equal(w.ship.supplies,20);
   // Returning to port provisions a new voyage. The plotted boat needs no new bearings.
   w.ship.point=[2300,1120];
   assert.ok(arrive(w,'观星港'));assert.ok(depart(w));
