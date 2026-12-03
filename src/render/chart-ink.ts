@@ -17,7 +17,31 @@ function polygon(points: Point[]) {
   return path;
 }
 
-export function paintWater(ctx: CanvasRenderingContext2D, chart: Chart, origin: Point, scale: number, progress: Progress, detailed: boolean) {
+export function paintReefWaters(ctx:CanvasRenderingContext2D,region:Region,progress:Progress,cleared:readonly string[],scale:number,atSea:boolean){
+  for(const site of region.places){
+    const reef=site.reef;
+    if(!reef||!progress.lights[reef.lamp]||cleared.includes(site.id))continue;
+    const shape=polygon(reef.polygon);
+    ctx.save();
+    ctx.fillStyle=atSea?'#bbae617a':'#b09456a8';
+    ctx.fill(shape);
+    ctx.strokeStyle=atSea?'#f0dc98':'#6b5636';ctx.lineWidth=1.3/scale;
+    ctx.setLineDash([5/scale,3/scale]);ctx.stroke(shape);
+    ctx.clip(shape);
+    const [x,y]=site.point,spacing=Math.max(10,5/scale);
+    ctx.strokeStyle=atSea?'#f1dfaaba':'#685934';
+    ctx.lineWidth=1.6/scale;ctx.lineCap='round';
+    ctx.setLineDash([1/scale,spacing]);ctx.beginPath();
+    for(let row=-Math.ceil(90/spacing);row<=Math.ceil(90/spacing);row++){
+      const py=y+row*spacing;
+      ctx.moveTo(x-100+(row%2)*spacing*.5,py);ctx.lineTo(x+100,py);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+export function paintWater(ctx: CanvasRenderingContext2D, chart: Chart, origin: Point, scale: number, progress: Progress, detailed: boolean, cleared:readonly string[]=[]) {
   ctx.save();
   ctx.translate(...origin);
   ctx.scale(scale, scale);
@@ -38,6 +62,7 @@ export function paintWater(ctx: CanvasRenderingContext2D, chart: Chart, origin: 
   }
   if(detailed){
     const region=chart.region,known=progress.charts[region.id]?.places??[];
+    paintReefWaters(ctx,region,progress,cleared,scale,false);
     const markedLane=(lane:Point[],color:string)=>{
       ctx.beginPath();ctx.moveTo(...lane[0]);
       for(const pt of lane.slice(1))ctx.lineTo(...pt);
@@ -104,7 +129,7 @@ export function placeGlyph(place: Place, progress: Progress) {
     case 'island': return place.services?.includes('repair') ? '🔧' : '●';
     case 'exit': return '◎';
     case 'seamark': return place.id==='红桩潮门'||place.id==='白桩水道'?'Ⅱ':place.id==='月弧流'?'☾':place.id==='守望水船'?'⚓':'✧';
-    case 'reef': return '×';
+    case 'reef': return '∷';
     case 'raft': return '○';
     case 'pirate':
     case 'fort': return '△';

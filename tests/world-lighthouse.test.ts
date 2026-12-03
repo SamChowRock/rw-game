@@ -74,8 +74,8 @@ test('a return voyage from North Fork to South Sail saves sailing time and suppl
     return {time:s.voyage.ms,supplies:s.settlement.supplies};
   }
   const ordinary=returnToSouthSail(false),shortcut=returnToSouthSail(true);
-  assert.ok(shortcut.time+30000<ordinary.time);
-  assert.ok(shortcut.supplies>=ordinary.supplies+3);
+  assert.ok(shortcut.time+18000<ordinary.time);
+  assert.ok(shortcut.supplies>=ordinary.supplies+2);
 });
 
 test('the full marked width of the white-pile waterway clears the cape on both shores',()=>{
@@ -209,16 +209,16 @@ test('linked lights assist full sail in following, beam and head winds, includin
   const w=sailing('潮门湾',[1000,600]),s=w.ship;
   Object.assign(w.progress.lights,{'北风灯':'lit','双帆灯':'lit'});
   s.anchorUntil=0;s.heading=0;
-  const calm={...windFor(w),type:'clear' as const,bearing:0};
+  const calm={...windFor(w),type:'clear' as const,speed:8,bearing:0};
   const drive=calm.cruiseSpeed;
   const near=(actual:number,expected:number)=>assert.ok(Math.abs(actual-expected)<.001,`${actual} vs ${expected}`);
-  near(openWaterMotion(s,calm,drive).speed,(drive+.2)*1.2);
+  near(openWaterMotion(s,calm,drive).speed,(drive+8)*1.2);
   near(openWaterMotion(s,calm,0).speed,2);
-  const storm={...calm,type:'storm' as const,bearing:Math.PI};
-  near(openWaterMotion(s,storm,drive).speed,drive-9.5*.75);
+  const storm={...calm,type:'storm' as const,speed:28,bearing:Math.PI};
+  near(openWaterMotion(s,storm,drive).speed,drive-28*.75);
   storm.bearing=Math.PI/2;
-  near(openWaterMotion(s,storm,drive).velocity[1],5);
-  near(openWaterMotion(s,storm,0).velocity[1],7.5);
+  near(openWaterMotion(s,storm,drive).velocity[1],7*2/3);
+  near(openWaterMotion(s,storm,0).velocity[1],7);
   s.heading=cruiseHeading(s,storm,0);
   near(openWaterMotion(s,storm,drive).velocity[1],0);
 });

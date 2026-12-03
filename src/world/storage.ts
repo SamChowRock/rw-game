@@ -96,6 +96,7 @@ function validShip(w:World) {
     s.cruise!==null&&(!Array.isArray(s.cruise)||!s.cruise.every(v=>region(v.region)&&point(v.point)))) return false;
   const v=s.voyage;
   if(!v||!finite(v.ms)||v.ms<0||![v.score,v.delivered,v.lights,v.groundings].every(n=>count(n))||
+    (v.stormPassages!==undefined&&!count(v.stormPassages))||
     ![v.doubleDelivery,v.paidRepair,v.escaped,v.evadedShell].every(b=>typeof b==='boolean')||
     ![v.approached,v.crossedLit,v.deliveredAt,v.cleared].every(strings)||!nullableString(v.struck)||
     !object(v.islandWork)||!Object.values(v.islandWork).every(work=>typeof work.mail==='boolean'&&count(work.signals))||
@@ -124,6 +125,7 @@ function parseWorld(raw:string|null):World|null {
     if(!validShip(w))return null;
     // Older snapshots only recorded pickups since their last departure.
     const voyage=w.ship.voyage as typeof w.ship.voyage & {rescued?:unknown};
+    delete voyage.reefImpact;
     // At a save point a monster can only be submerged. Keep its remaining respite.
     const monster=voyage.seaMonster;
     if(monster!==undefined&&(!monster||monster.phase!=='cooldown'||!finite(monster.until)||

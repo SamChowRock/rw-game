@@ -22,7 +22,7 @@ export const sealHints:Partial<Record<Skill,string>>={
   ray:'几位守灯人都在等下一批乘客。',
 };
 export const gearEffects:Record<Gear,string>={
-  breaker:'清除船头前方最近的一处已发现暗礁，本航次经过那里时可安全通行。',
+  breaker:'清除船头前方最近的一片已照明、已测到的暗礁水域，本航次可以安全通过。',
   sailfish:'每槽装一件，用后腾出该槽。发动后 '+fastSail.duration/1000+' 秒内，推进速度上限升为本船常速的 '+fastSail.multiplier+' 倍。持续掌舵或保持巡航会逐渐加速，从静止约需 2 秒加满。手动航行时松舵会减速。',
   turtle:'护住船底，抵挡下一次触礁的伤害。',
   dolphin:'把下一次救援范围扩大到整个视野。按 E 接起最近的一人。',

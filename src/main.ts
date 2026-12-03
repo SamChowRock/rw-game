@@ -7,7 +7,7 @@ import { bindGameKeyboard } from './platform/game-keyboard.ts';
 import { createMiniChart } from './render/mini-chart.ts';
 import { createWorldScene } from './render/world-scene.ts';
 import { createTitleMenu, type MenuPage, type Screen } from './title-menu.ts';
-import { distance, regions, routeDistance, routeRadius, startPort, village } from './world/atlas.ts';
+import { distance, regions, routeDistance, routeRadius, startPort, village, waterLamp } from './world/atlas.ts';
 import { createAchievementFeed } from './world/achievement-feed.ts';
 import { backpackControls } from './world/backpack.ts';
 import { lookoutShot } from './world/encounters.ts';
@@ -25,10 +25,11 @@ import { notebookControls } from './world/notebook.ts';
 import { createQuestJournal } from './world/quest-journal.ts';
 import { acceptQuest, missingChartHint, missingChartQuest, questJournal, westBayHint } from './world/quests.ts';
 import { createStationPanel } from './world/station-panel.ts';
-import { accelerationSeconds, activeBearing, beaconOffset, cast, discoveredBeacons, flash, gearCooldownSeconds, keeperRaft, moor, nearbyBeacon, nearbyRaft, nearbyShore, offRoute, rescue, steer, step, supplyRate } from './world/sailing.ts';
+import { accelerationSeconds, activeBearing, beaconOffset, cast, discoveredBeacons, flash, gearCooldownSeconds, keeperRaft, moor, nearbyBeacon, nearbyRaft, nearbyShore, offRoute, reefImpactTitle, rescue, steer, step, supplyRate } from './world/sailing.ts';
 import { hasCheckpoint, isCurrentWorld, loadCheckpoint, loadWorld, resetWorld, saveWorld, stageWorldOnExit, withSaveLock } from './world/storage.ts';
 import type { Phase, Place, Point, World } from './world/types.ts';
 import { windFor, windMotion } from './world/wind.ts';
+import { stormPassageWarning } from './world/storm-passage.ts';
 
 let storage:Storage|undefined;
 try { storage=window.localStorage; } catch { /* A browser can deny access to the storage object itself. */ }
@@ -360,12 +361,19 @@ function startSession(savePoint:World,checkpoint=false){
     const reading=sailing&&(station.isOpen()||backpack.open);
     write('phase',reading?'查阅中':phases[p]);
     scene.dataset.weather=p==='port'?'clear':wind.type;
+    const localLamp=waterLamp(r,s.point);
+    scene.dataset.waterLight=localLamp&&world.progress.lights[localLamp.id]?'lit':'dark';
+    const impact=v.reefImpact;
+    const showImpact=!!impact&&(sailing||p==='lost')&&v.ms-impact.at<3500;
+    el('reef-impact').hidden=!showImpact;
+    write('reef-impact-title',showImpact?reefImpactTitle(impact.lit):'');
+    write('reef-impact-damage',showImpact?'船体损失 '+impact.damage+' 点':'');
     scene.style.setProperty('--wind-bearing',wind.heading+'deg');
     scene.classList.toggle('weather-paused',!pageActive||atlas.isOpen()||backpack.open||confirmation.open||reading||!(sailing||moored));
     const compass=el('wind-compass');
     compass.hidden=p==='port'||p==='away';
     if(!compass.hidden){
-      write('weather-label',weather.name+' · '+weather.wind);
+      write('weather-label',weather.name+' · 风速 '+wind.speed);
       const degrees=Math.round(wind.heading)%360;
       write('wind-heading','风吹向'+compassName(degrees)+' '+degrees+'°');
       const windEffect=sailing?(anchored?'逆风锚已抵消风力':relativeWindLabel(wind.bearing-s.heading)):
@@ -486,6 +494,9 @@ function startSession(savePoint:World,checkpoint=false){
         warnings.unshift('海怪水迹 · 向'+back+'回舵，靠近航线 '+correction+' 单位（'+seconds+' 秒）');
       }else warnings.unshift('海怪追击 · 相距 '+Math.round(distance(s.point,monster.point))+' 单位 · 向'+back+'回线或开快帆');
     }
+    const stormWarning=stormPassageWarning(world);
+    if(stormWarning)warnings.unshift(stormWarning);
+    el('alert').classList.toggle('storm-warning',!!stormWarning);
     el('alert').dataset.monster=monster?.phase??'';
     el('alert').dataset.shell=shot?.phase??'';
     el('alert').hidden=!warnings.length;write('alert',warnings.join('　'));

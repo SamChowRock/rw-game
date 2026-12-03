@@ -8,19 +8,19 @@ import { passageCue } from '../src/world/passage-events.ts';
 import type { Point } from '../src/world/types.ts';
 import { steerAlong } from './world-pilot.ts';
 
-// Aim for open water on the charted flank. At 30 units/s the first two
-// approaches pass the pirates before they can close, even without turning.
+// Aim for open water on the charted flank. The last two columns give damage
+// for holding that heading in this voyage's easy/normal and hard forecasts.
 const passages = [
-  ['北汊口', 'pirate', -80, 0, 0],
-  ['浮标站', 'pirate', 0, -65, 0],
-  ['礁南站', 'pirate', 0, -80, 1],
-  ['松门港', 'fort', 80, 0, 2],
-  ['鹰嘴渡', 'fort', -80, 0, 2],
+  ['北汊口', 'pirate', -80, 0, 0, 1],
+  ['浮标站', 'pirate', 0, -65, 0, 0],
+  ['礁南站', 'pirate', 0, -80, 0, 0],
+  ['松门港', 'fort', 80, 0, 2, 2],
+  ['鹰嘴渡', 'fort', -80, 0, 2, 2],
 ] as const;
 
 const bearing = (from: Point, to: Point) => Math.atan2(to[1] - from[1], to[0] - from[0]);
 
-for (const [port, kind, offsetX, offsetY, straightDamage] of passages) {
+for (const [port, kind, offsetX, offsetY, ordinaryDamage, hardDamage] of passages) {
   const { region, place: quay } = portLocation(port);
   const site = regions[region].places.find(p => p.kind === kind)!;
   const waypoint: Point = [site.point[0] + offsetX, site.point[1] + offsetY];
@@ -37,8 +37,8 @@ for (const [port, kind, offsetX, offsetY, straightDamage] of passages) {
       ship.seed = 22;
 
       // Correct the approach for any sideways drift while the landmark is ahead.
-      while (ship.phase === 'sailing' && !ship.contact && ship.voyage.ms < 90000) {
-        steer(world, bearing(ship.point, waypoint));
+      while (ship.phase === 'sailing' && !ship.contact && ship.voyage.ms < 240000) {
+        steerAlong(world, quay.point, waypoint);
         step(world, 100);
       }
       assert.equal(ship.contact?.phase, alertPhase);
@@ -48,10 +48,11 @@ for (const [port, kind, offsetX, offsetY, straightDamage] of passages) {
       step(world, 400); // Allow time to notice the black sail or the marked impact.
       assert.ok(ship.contact && ship.contact.phase === alertPhase);
       // The shortest approach reaches this decision just before the rig is at full speed.
-      assert.ok(ship.speed >= .95 * baseSpeed && ship.speed <= baseSpeed);
+      assert.ok(ship.speed >= .9 * baseSpeed && ship.speed <= baseSpeed);
 
       const straight = structuredClone(world);
       step(straight, 4500);
+      const straightDamage = difficulty === 'hard' ? hardDamage : ordinaryDamage;
       assert.equal(straight.ship.phase, 'sailing');
       assert.equal(straight.ship.hp, 12 - straightDamage);
       assert.equal(straight.ship.voyage.escaped, kind === 'pirate' && straightDamage === 0);

@@ -1,6 +1,6 @@
 import { regions } from '../world/atlas.ts';
 import { placeName } from '../world/labels.ts';
-import { cellSize, isRescuedRaft, nextKnownExit } from '../world/survey.ts';
+import { cellSize, chartShowsPlace, nextKnownExit } from '../world/survey.ts';
 import type { Point, World } from '../world/types.ts';
 import { drawShip, paintWater, placeGlyph } from './chart-ink.ts';
 
@@ -36,7 +36,7 @@ export function createMiniChart(canvas: HTMLCanvasElement, button: HTMLButtonEle
         cells.rect(px, py, Math.min(cellSize, region.width - px), Math.min(cellSize, region.height - py));
       }
     }
-    paintWater(ctx, { region, cells, bounds: [left, top, right, bottom] }, project([0, 0]), scale, progress, true);
+    paintWater(ctx, { region, cells, bounds: [left, top, right, bottom] }, project([0, 0]), scale, progress, true,ship.voyage.cleared);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = 'bold 12px system-ui,sans-serif';
@@ -44,7 +44,7 @@ export function createMiniChart(canvas: HTMLCanvasElement, button: HTMLButtonEle
     ctx.strokeStyle = '#f4ecd7';
     const names = [];
     for (const place of region.places) {
-      if (!survey?.places.includes(place.id) || isRescuedRaft(progress, place)) continue;
+      if (!chartShowsPlace(progress,region.id,place) || ship.voyage.cleared.includes(place.id)) continue;
       const [px, py] = project(place.point);
       if (px < 2 || py < 2 || px > width - 2 || py > height - 2) continue;
       names.push(placeName(place, region, progress));

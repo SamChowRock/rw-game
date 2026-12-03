@@ -40,6 +40,22 @@ function place(region:string,kind:Kind,id:string,point:Point,extra:Partial<Place
   regions[region].places.push(site);
   return site;
 }
+export function waterLamp(r:Region,point:Point):Place|undefined{
+  let nearest:Place|undefined,gap=Infinity;
+  for(const site of r.places)if(site.kind==='beacon'){
+    const d=distance(site.point,point);
+    if(d<gap){nearest=site;gap=d;}
+  }
+  return nearest;
+}
+// The surveyed position is just inside the inner edge. The shoal extends out
+// along a submerged shelf, leaving open water down the middle of the fairway.
+function addReef(r:Region,id:string,point:Point,axis:Point,side:number){
+  const lamp=waterLamp(r,point)!;
+  const shape:Point[]=[[-76,8],[-52,-6],[-17,-10],[24,-6],[61,2],[80,19],[52,39],[9,49],[-38,43],[-68,29]];
+  const polygon=shape.map(([u,v]):Point=>[point[0]+u*axis[0]-v*side*axis[1],point[1]+u*axis[1]+v*side*axis[0]]);
+  place(r.id,'reef',id,point,{name:'暗礁水域',reef:{lamp:lamp.id,polygon}});
+}
 // The quay lies six units seaward of the beach; the back shore has an irregular, tapered silhouette.
 function dock(region:string,kind:Kind,id:string,point:Point,facing:Point,extra:Partial<Place>={}){
   place(region,kind,id,point,extra);
@@ -209,7 +225,10 @@ for(const [id,r] of Object.entries(regions)){
       const p:Point=[b[0]+(a[0]-b[0])*f-offset*(a[1]-b[1])/len,b[1]+(a[1]-b[1])*f+offset*(a[0]-b[0])/len];
       const kind=n%4===3?'reef':'raft'; n++;
       if(kind==='reef' && along<330)continue;
-      if(!landAt(r,p)&&!r.places.some(s=>distance(s.point,p)<90))place(id,kind,id+'/'+kind+'/'+n,p,{name:kind==='raft'?'遇险者':'暗礁'});
+      if(landAt(r,p)||r.places.some(s=>distance(s.point,p)<90))continue;
+      const siteId=id+'/'+kind+'/'+n;
+      if(kind==='reef')addReef(r,siteId,p,[(a[0]-b[0])/len,(a[1]-b[1])/len],offset<0?-1:1);
+      else place(id,kind,siteId,p,{name:'遇险者'});
     }
   }
 }
@@ -259,6 +278,9 @@ export function landAt(r:Region,p:Point){
   return r.land.find(l=>boxContains(p,bounds(l.polygon))&&inPolygon(p,l.polygon))?.id??null;
 }
 export function fogAt(r:Region,p:Point){return r.fog.find(f=>inPolygon(p,f.polygon))?.id??null;}
+export function reefAt(r:Region,p:Point){
+  return r.places.find(site=>site.reef&&boxContains(p,bounds(site.reef.polygon))&&inPolygon(p,site.reef.polygon));
+}
 export function withinLane(p:Point,lane:Point[],width:number){
   for(let i=1;i<lane.length;i++)if(squaredGap(p,lane[i-1],lane[i])<=width*width)return true;
   return false;
@@ -398,6 +420,10 @@ function sculptRegion(r:Region,index:number){
   }
 }
 Object.values(regions).forEach(sculptRegion);
+// Opposing shelves leave a sailable gap in the first bay and the outer narrows.
+addReef(regions[village],'西湾南礁',[1680,542],[1,0],1);
+addReef(regions[village],'西湾北礁',[1706,460],[1,0],-1);
+addReef(regions['断桅群礁'],'断桅对礁',[7600,1060],[1,0],-1);
 // This quay occupies open water south of the fairway. Keep previously surveyed banks and their IDs intact.
 dock(village,'fort',westBayLookout,[1415,560],normals.S);
 

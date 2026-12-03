@@ -1,9 +1,9 @@
 import type { Difficulty } from './game.ts';
 
 export const conditions={
-  clear:{name:'晴天',wind:'微风',force:.08},
-  overcast:{name:'阴天',wind:'强风',force:.53},
-  storm:{name:'暴雨',wind:'烈风',force:1}
+  clear:{name:'晴天',wind:'微风',force:.08,windSpeed:[2,10]},
+  overcast:{name:'阴天',wind:'强风',force:.53,windSpeed:[11,20]},
+  storm:{name:'暴雨',wind:'烈风',force:1,windSpeed:[28,28]}
 } as const;
 export type Weather=keyof typeof conditions;
 // Cumulative thresholds at each independent weather roll.

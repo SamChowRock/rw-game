@@ -128,6 +128,16 @@ button{cursor:pointer;font-weight:600;touch-action:manipulation}button:hover:ena
 #save-location{padding-left:12px;border-left:1px solid #9ab3a663;color:#d6e4d3;font-size:12px;white-space:nowrap}
 #display-message{position:absolute;top:60px;left:var(--gutter);max-width:90%;padding:6px 12px;color:var(--ink);background:var(--paper);border-radius:5px}
 #chart{touch-action:none}#chart:active{cursor:crosshair}
+#ocean,#chart{filter:brightness(var(--water-brightness,1));transition:filter 1.2s ease-in-out}
+.map[data-water-light=dark]{--water-brightness:.86}
+.map[data-water-light=lit]{--water-brightness:1.09}
+.reef-impact{position:absolute;z-index:3;left:50%;top:39%;transform:translate(-50%,-50%);pointer-events:none;
+  text-align:center;padding:10px 26px;border:2px solid #ffc198;border-radius:7px;background:#5a251fee;
+  color:#fff3da;box-shadow:0 3px 18px #301512a6}
+.reef-impact strong,.reef-impact span{display:block}
+.reef-impact strong{font:700 clamp(20px,2vw,29px)/1.3 var(--serif)}
+.reef-impact span{margin-top:3px;color:#ffd1ad;font-size:16px;font-weight:700}
+@media(prefers-reduced-motion:reduce){#ocean,#chart{transition:none}}
 .postcard{
   background-color:#346459;
   background-image:linear-gradient(0deg,#0c2b34eb,transparent 44%),var(--port-art,none);
@@ -322,7 +332,7 @@ button{cursor:pointer;font-weight:600;touch-action:manipulation}button:hover:ena
 #feedback{font-size:13px;color:#e1ecdf}#feedback:empty,#bearing-output:empty{display:none}
 #alert,#save-status{border-left:3px solid #b46d32;padding:5px 10px;color:#794320;background:#f2e8d7}
 #alert{padding:4px 8px;border-color:#ffb16b;background:#62351eee;color:#fff2d9;font-size:12px}
-#alert[data-shell=locked],#alert[data-monster=chase]{border-color:#ff9478;background:#702d28f2;color:#fff3e4}
+#alert[data-shell=locked],#alert[data-monster=chase],#alert.storm-warning{border-color:#ff9478;background:#702d28f2;color:#fff3e4}
 .primary{width:100%;background:#edbe77;color:#263931;border-color:#c39356;font-size:17px;font-weight:700;padding:11px}.primary:hover:enabled{background:#f3cc93}
 .stack{display:grid;gap:9px}.field{display:grid;gap:4px;font-size:13px;font-weight:600}.field select,.field input{width:100%;min-width:0}
 details{border-top:1px solid var(--line);padding:7px 0}summary{cursor:pointer;list-style-position:inside;color:var(--teal);font-weight:600}details[open]>:not(summary){margin-top:9px}

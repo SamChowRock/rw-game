@@ -10,6 +10,10 @@ export function worldCoverage(p:Progress){
 export function isRescuedRaft(progress:Progress,place:Place){
   return place.kind==='raft'&&progress.rescued.includes(place.id);
 }
+export function chartShowsPlace(progress:Progress,region:string,place:Place){
+  if(place.reef)return !!progress.lights?.[place.reef.lamp]&&isMapped(progress,region,place.point);
+  return !!progress.charts[region]?.places.includes(place.id)&&!isRescuedRaft(progress,place);
+}
 
 export const cellSize=48;
 export const cellKey=([x,y]:Point)=>Math.floor(x/cellSize)+','+Math.floor(y/cellSize);
@@ -35,6 +39,7 @@ export function observe(progress:Progress,id:string,p:Point,radius=sight){
   }
   chart.cells[chartKey(r,p)]=1;
   for(const place of r.places){
+    if(place.reef&&!progress.lights?.[place.reef.lamp])continue;
     if(place.kind!=='seamark'&&distance(place.point,p)<=radius&&!chart.places.includes(place.id)){
       chart.places.push(place.id);
       chart.cells[chartKey(r,place.point)]=1;
@@ -44,7 +49,7 @@ export function observe(progress:Progress,id:string,p:Point,radius=sight){
 function markerSiteName(progress:Progress,region:string,p:Point):string|null{
   const r=regions[region],chart=progress.charts[region];
   if(!Object.hasOwn(regions,region)||!chart||!progress.visited.includes(region)||!inside(r,p))return null;
-  const site=r.places.find(s=>chart.places.includes(s.id)&&distance(s.point,p)<1);
+  const site=r.places.find(s=>distance(s.point,p)<1&&chartShowsPlace(progress,region,s));
   if(!site&&(!isMapped(progress,region,p)||landAt(r,p)))return null;
   return site&&!isRescuedRaft(progress,site)?site.name:'海图标记';
 }

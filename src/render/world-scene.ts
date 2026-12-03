@@ -1,4 +1,5 @@
 import { createGPU } from './gpu.js';
+import { paintReefWaters } from './chart-ink.ts';
 import { Mesh } from './mesh.js';
 import { distance, regions, sight, westBayLamp, westBayLookout, withinLane } from '../world/atlas.ts';
 import { cellSize, isRescuedRaft, nextKnownExit } from '../world/survey.ts';
@@ -229,11 +230,6 @@ function site(c:Pen,w:World,r:Region,p:Place,scale:number,rescueTarget:Place|und
       }
       break;
     }
-    case 'reef':
-      if(s.voyage.cleared.includes(p.id)){c.restore();return;}
-      polygon(c,[[-10,5],[-5,-6],[0,-1],[4,-9],[11,5]],'#bbc1a5');
-      polygon(c,[[-5,-6],[-2,4],[3,5],[0,-1]],'#647773');
-      line(c,[[-11,8],[-6,9],[0,7],[6,9],[12,7]],'#e5d9bc',1.3);break;
     case 'exit':
       ring(c,0,0,8,'#e6d2a6',1.5);offset=33;break;
     case 'shore':break;
@@ -662,7 +658,9 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
     if(path){c.lineWidth=1.3;c.strokeStyle='#bdcdb393';c.setLineDash([5,7]);c.stroke(path);c.setLineDash([]);}
     c.save();c.clip(knownWater(w,r,v));
     if(path){c.lineWidth=1.8;c.strokeStyle='#b9dec6';c.stroke(path);}
-    coastline(c,r,v,w);c.restore();c.restore();
+    coastline(c,r,v,w);
+    paintReefWaters(c,r,w.progress,s.voyage.cleared,scale,true);
+    c.restore();c.restore();
     // Keep the actual outer bank distinct from the open navigable passages.
     c.save();c.clip(knownWater(w,r,v));
     const gate=litTideGate(r,w.progress.lights),mouths=gate?[...r.exits,gate.mouth]:r.exits;
@@ -689,7 +687,7 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
     c.setLineDash([2,6]);ring(c,...s.point,sight,'#d9ead78f',.9);c.setLineDash([]);
     const known=w.progress.charts[r.id]?.places??[],rescueTarget=nearbyRaft(w),keeper=keeperRaft(w);
     for(const p of r.places){
-      if(p.kind==='seamark'||isRescuedRaft(w.progress,p))continue;
+      if(p.kind==='reef'||p.kind==='seamark'||isRescuedRaft(w.progress,p))continue;
       const [x,y]=p.point;
       const remembered=known.includes(p.id)&&(guided||p.kind!=='beacon');
       if(intersects(v,x-100,y-100,x+100,y+100)&&(remembered||distance(s.point,p.point)<=sight))site(c,w,r,p,scale,rescueTarget,keeper);

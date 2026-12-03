@@ -1,20 +1,13 @@
 import { conditions, weatherAt } from '../game/weather.ts';
-import { windHeading, windSections } from '../game/wind.ts';
+import { windHeading, windSections, windSpeed } from '../game/wind.ts';
 import { regions } from './atlas.ts';
 import { moonCurrent, onLinkedLane } from './lighthouse.ts';
 import { cruisingSpeed, fastSail } from './ship-upgrades.ts';
 import type { Point, Ship, World } from './types.ts';
 
-// World units per second. Each rig keeps its rated speed in a beam wind.
-const sailingSpeeds={
-  clear:    {drift:2,   tailGain:.2,  headLoss:3},
-  overcast: {drift:4.5, tailGain:.5,  headLoss:6},
-  storm:    {drift:7.5, tailGain:.72, headLoss:9.5},
-} as const;
-
-export function windFor(w:World) {
-  const s=w.ship,r=regions[s.region],index=Object.keys(regions).indexOf(r.id)+1;
-  const fraction=Math.min(.999999,Math.max(0,(s.point[0]/r.width+s.point[1]/r.height)*.5));
+export function windAt(s:Ship,point:Point) {
+  const r=regions[s.region],index=Object.keys(regions).indexOf(r.id)+1;
+  const fraction=Math.min(.999999,Math.max(0,(point[0]/r.width+point[1]/r.height)*.5));
   const reach=Math.floor(s.berthMs/12000),edge=Math.round(fraction*windSections)/windSections;
   // Convert 12 chart units perpendicular to the front into sampling coordinates.
   const halfBand=12*Math.hypot(.5/r.width,.5/r.height),offset=fraction-edge;
@@ -29,22 +22,28 @@ export function windFor(w:World) {
     heading=(before+turn*t*t*(3-2*t)+360)%360;
   }else heading=windHeading(s.seed,index,reach,fraction);
   const type=weatherAt(s.seed,index,Math.floor(s.berthMs/20000),s.difficulty,fraction).type;
+  const speed=windSpeed(s.seed,index,reach,fraction,type);
+  return {heading,bearing:(heading-90)*Math.PI/180,type,speed,force:speed/conditions.storm.windSpeed[1]};
+}
+
+export function windFor(w:World) {
+  const s=w.ship;
   const cruiseSpeed=cruisingSpeed(w.progress);
   const fullDrive=cruiseSpeed*(s.boostUntil>s.voyage.ms?fastSail.multiplier:1);
-  return {heading,bearing:(heading-90)*Math.PI/180,type,force:conditions[type].force,current:moonCurrent(w),cruiseSpeed,fullDrive,linked:onLinkedLane(w)};
+  return {...windAt(s,s.point),current:moonCurrent(w),cruiseSpeed,fullDrive,linked:onLinkedLane(w)};
 }
 
 type Wind=ReturnType<typeof windFor>;
-const driftSpeed=(s:Ship,wind:Wind)=>s.anchorUntil>s.voyage.ms?0:sailingSpeeds[wind.type].drift;
+const driftSpeed=(s:Ship,wind:Wind)=>s.anchorUntil>s.voyage.ms?0:wind.speed/4;
 
 // Full ordinary propulsion along the bow, after removing the wind's own
 // movement. Wind and current continue to carry a hull with its helm released.
 function sailThrust(wind:Wind,heading:number,drift:number) {
   if(!drift)return wind.cruiseSpeed;
-  const relative=wind.bearing-heading,alignment=Math.cos(relative),profile=sailingSpeeds[wind.type];
+  const relative=wind.bearing-heading,alignment=Math.cos(relative);
   const following=Math.max(0,alignment);
-  const aided=wind.cruiseSpeed+profile.tailGain*following;
-  const headLoss=profile.headLoss*Math.min(0,alignment)**2;
+  const aided=wind.cruiseSpeed+wind.speed*following;
+  const headLoss=wind.speed*Math.min(0,alignment)**2;
   const speed=wind.linked?aided*(1+.2*following)-.75*headLoss:aided-headLoss;
   const across=drift*Math.sin(relative);
   return Math.sqrt(speed*speed-across*across)-drift*alignment;

@@ -74,7 +74,8 @@ test('a captain in uncharted open water encounters things ahead of their actual 
 test('a six-minute offshore leg keeps producing encounters in its last minute and uses local wildlife',()=>{
   const w=newWorld('normal'),s=w.ship,port=portLocation('深水渡');
   Object.assign(s,{region:port.region,point:[...port.place.point],lastPort:port.place.id,berth:port.place.id,tier:2,supplies:90});
-  w.progress.visited.push(s.region);depart(w);s.seed=1;
+  w.progress.lights['望星灯']='lit';
+  w.progress.visited.push(s.region);depart(w);s.seed=58; // A sustained headwind keeps this leg offshore for six minutes.
   const seen=new Set<number>(),sightings=new Set<PassageKind>();let last=0;
   while(s.phase==='sailing' && s.voyage.ms<360000){
     steerAlong(w,port.place.point,[9240,1100]);step(w,250);

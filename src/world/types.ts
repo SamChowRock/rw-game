@@ -12,6 +12,7 @@ export type Kind = 'port'|'island'|'beacon'|'exit'|'seamark'|'raft'|'reef'|'pira
 export type Service = 'trade'|'outfit'|'signal'|'repair';
 export interface Place {
   id:string; name:string; kind:Kind; point:Point;
+  reef?:{lamp:string; polygon:Point[]};
   landmark?:string;
   services?:Service[]; tier?:number; address?:'market'|'yard'|'tower'; signal?:string;
 }
@@ -49,6 +50,8 @@ export interface Progress {
 export interface Settlement { port:string; health:number; hullLimit?:number; supplies:number; score:number; delivered:number; lights:number; fresh:Skill[]; freshAids?:Gear[]; pendingItems?:Skill[] }
 export interface Voyage {
   ms:number; score:number; delivered:number; lights:number; groundings:number;
+  reefImpact?:{at:number; damage:number; lit:boolean};
+  stormPassages?:number;
   keeper?:{stage:'aboard'|'atLamp'; since:number};
   passage?:PassageState; seaMonster?:SeaMonsterState; starWaterTaken?:boolean;
   doubleDelivery:boolean; paidRepair:boolean; approached:string[]; crossedLit:string[]; deliveredAt:string[];

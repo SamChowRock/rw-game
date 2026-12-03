@@ -4,7 +4,7 @@ import { button, choices, el, select, write } from './dom.ts';
 import { lampHints } from './lighthouse.ts';
 import { counts, placeName, sailingTime } from './labels.ts';
 import { missingChartHint, missingChartQuest } from './quests.ts';
-import { addMarker, cellSize, isMapped, isRescuedRaft, knownRouteSeconds, removeMarker, setDestination } from './survey.ts';
+import { addMarker, cellSize, chartShowsPlace, isMapped, knownRouteSeconds, removeMarker, setDestination } from './survey.ts';
 import type { Marker, Place, Point, Progress, Region, Ship, World } from './types.ts';
 
 type Bounds = [left: number, top: number, right: number, bottom: number];
@@ -20,7 +20,7 @@ const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(h
 const middle = (a: Point, b: Point): Point => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 const center = ([left, top, right, bottom]: Bounds): Point => middle([left, top], [right, bottom]);
 
-function chartFor(region: Region, progress: Progress): Chart {
+function chartFor(region: Region, progress: Progress, cleared:readonly string[]): Chart {
   const survey = progress.charts[region.id];
   const cells = new Path2D();
   let bounds: Bounds = [Infinity, Infinity, -Infinity, -Infinity];
@@ -42,7 +42,7 @@ function chartFor(region: Region, progress: Progress): Chart {
   const guided=!missingChartQuest(progress,region.id);
   return {
     region, cells, bounds, scale,
-    places: region.places.filter(place => survey?.places.includes(place.id) && !isRescuedRaft(progress, place) && (guided || place.kind!=='beacon')),
+    places: region.places.filter(place => chartShowsPlace(progress,region.id,place) && !cleared.includes(place.id) && (guided || place.kind!=='beacon')),
     offset: [region.overview[0] * 304 - scale * region.width / 2, region.overview[1] * 250 - scale * region.height / 2],
   };
 }
@@ -89,7 +89,7 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
   let selection: Selection | undefined;
   let overviewHits: { id: string; bounds: Bounds }[] = [];
 
-  const legend = '➤ 船位　◇ 暗灯　◆ 亮灯　斜纹 雾带　□ 未停靠　■ 已停靠　🔧 修船　⚑ 标记';
+  const legend = '➤ 船位　◇ 暗灯　◆ 亮灯　斜纹 雾带　∷ 灯照礁区　□ 未停靠　■ 已停靠　🔧 修船　⚑ 标记';
   const prompt = '点选已测水面或地标。';
   const size = (): Point => [canvas.clientWidth, canvas.clientHeight];
   const cameraKey = () => overview ? '' : chartId;
@@ -124,7 +124,7 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
 
   function collectCharts(progress: Progress, ship: Ship) {
     const visible = [...new Set([ship.region, ...progress.visited])].filter(id => regions[id]);
-    charts = new Map(visible.map(id => [id, chartFor(regions[id], progress)]));
+    charts = new Map(visible.map(id => [id, chartFor(regions[id], progress,ship.voyage.cleared)]));
     worldBounds = [Infinity, Infinity, -Infinity, -Infinity];
     for (const chart of charts.values()) {
       const [left, top, right, bottom] = chart.bounds;
@@ -183,7 +183,7 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
 
   function drawLocal(context: CanvasRenderingContext2D, progress: Progress, ship: Ship, view: ReturnType<typeof projection>) {
     const chart = charts.get(chartId)!;
-    paintWater(context, chart, view.origin, view.scale, progress, true);
+    paintWater(context, chart, view.origin, view.scale, progress, true,ship.voyage.cleared);
     context.textBaseline = 'middle';
     context.textAlign = 'center';
     const positions = chart.places.map(place => ({ place, point: view.project(place.point) }));

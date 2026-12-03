@@ -1,13 +1,14 @@
 import { gear, isAid, surveyRadius, type Gear } from '../game/campaign.ts';
 import { difficulties } from '../game/game.ts';
 import { turnHull, wrapBearing } from '../game/helm.ts';
-import { actionRadius, bearing, coastDistance, distance, fogAt, landAt, regions, routeDistance, routeRadius, sight, village, westBayLamp, westBayLookout, withinLane } from './atlas.ts';
-import { followNearbyRoute, isRescuedRaft, knownRoute, nextKnownExit, observe, oceanLights, oceanRegions, worldCoverage } from './survey.ts';
+import { actionRadius, bearing, coastDistance, distance, fogAt, landAt, reefAt, regions, routeDistance, routeRadius, sight, village, westBayLamp, westBayLookout, withinLane } from './atlas.ts';
+import { chartShowsPlace, followNearbyRoute, isRescuedRaft, knownRoute, nextKnownExit, observe, oceanLights, oceanRegions, worldCoverage } from './survey.ts';
 import { arrive, deliveryRewardText, handover, lose } from './harbor.ts';
 import { fastSail, shipLimit, slotNames, type ShipSlot } from './ship-upgrades.ts';
 import { combat, quietWestBayLookout } from './encounters.ts';
 import { advancePassage } from './passage-events.ts';
 import { advanceSeaMonster, leaveMonsterWaters } from './sea-monster.ts';
+import { stormPassageRisk, stormWaveDamage } from './storm-passage.ts';
 import { answeringLights, gateTide, lampHints, litTideGate, moonWidth, observeLampWaters, recordTideGate, starWaterOffer, takeStarWater } from './lighthouse.ts';
 import { recordIslandQuest } from './island-quests.ts';
 import { missingChartHint, missingChartQuest } from './quests.ts';
@@ -215,8 +216,7 @@ export function cast(w:World,slot:ShipSlot) {
       break;
     }
     case 'breaker': {
-      const known=w.progress.charts[s.region]?.places??[];
-      const p=nearest(w,p=>p.kind==='reef' && known.includes(p.id) && !s.voyage.cleared.includes(p.id)
+      const p=nearest(w,p=>p.kind==='reef' && chartShowsPlace(w.progress,s.region,p) && !s.voyage.cleared.includes(p.id)
         && along(p.point,s.point,direction(s.heading))>=0);
       if (!p) {s.message='前方没有已发现的暗礁。';return false;}
       s.voyage.cleared.push(p.id);break;
@@ -315,24 +315,23 @@ function pilot(w:World):number|null {
   }
   s.cruise=null;return s.helm;
 }
+export function reefImpactTitle(lit:boolean){return lit?'撞到已照明暗礁':'撞到未知暗礁';}
 function encounters(w:World) {
-  const s=w.ship;
-  let struck:string|null=null;
-  for (const p of regionOf(w).places) {
-    const d=distance(s.point,p.point);
-    if (p.kind==='beacon' && d<=actionRadius && w.progress.lights[p.id]) approach(s,p.id);
-    if(p.kind==='reef' && d<=14 && !s.voyage.cleared.includes(p.id)) {
-      struck=p.id;
-      if(s.voyage.struck===p.id) continue;
-      if(s.shield) {s.shield=false;s.message='护板挡住暗礁。';}
-      else {
-        s.voyage.groundings++;
-        s.hp=Math.max(0,s.hp-12/difficulties[s.difficulty].damageLimit);
-        s.message='触礁，船体受损。';
-      }
-    }
+  const s=w.ship,r=regionOf(w),v=s.voyage;
+  for(const p of r.places){
+    if(p.kind==='beacon'&&w.progress.lights[p.id]&&distance(s.point,p.point)<=actionRadius)approach(s,p.id);
   }
-  s.voyage.struck=struck;
+  const reef=reefAt(r,s.point);
+  const entered=reef&&reef.id!==v.struck;
+  v.struck=reef?.id??null;
+  if(!entered||v.cleared.includes(reef.id)||s.hp<=0)return;
+  if(s.shield){s.shield=false;s.message='护板挡住暗礁。';return;}
+  const lit=!!w.progress.lights[reef.reef!.lamp];
+  const damage=Math.min(s.hp,12/difficulties[s.difficulty].damageLimit+(lit?0:2));
+  s.hp-=damage;v.groundings++;
+  v.reefImpact={at:v.ms,damage,lit};
+  s.message=reefImpactTitle(lit)+'，船体损失 '+damage+' 点。';
+  if(!s.hp)lose(w,s.message+'邮船迷航。');
 }
 function latchAt(w:World,r:Region) {
   const s=w.ship;
@@ -471,6 +470,7 @@ function sail(w:World,dt:number) {
   s.used=used-spent<1e-10?0:used-spent;s.supplies=Math.max(0,s.supplies-spent);
   applyFog(w,s.point);
   encounters(w);
+  if(s.phase==='lost')return;
   combat(w,r,previous,groundVelocity);
   if(s.supplies && s.hp)advancePassage(w,r,start);
   if(!s.supplies || !s.hp) {lose(w,!s.supplies?'补给耗尽，船只迷航。':'船体受损，船只迷航。');return;}
@@ -481,12 +481,18 @@ function sail(w:World,dt:number) {
       s.cruise=null;
       s.message='外海尚未开放。请在正式港交付主线「湾口试航」后再通航。';
     } else {
+      const risk=stormPassageRisk(w,exit);
+      const damage=Math.min(s.hp,stormWaveDamage(s,risk));
+      s.hp-=damage;
+      const wave=damage?'峡口巨浪击中邮船，船体损失 '+damage+' 点。':'平安穿过暴雨中的峡口。';
+      if(!s.hp){lose(w,wave+'邮船沉没。');return;}
       const other=regions[exit.to];
       const opposite=atGate?other.tideGate!.mouth:other.exits.find(e=>e.to===r.id&&e.id===exit.id)!;
       if(atGate)observe(w.progress,r.id,s.point);
       cross(w,exit,opposite);applyFog(w,s.point);
       observe(w.progress,s.region,s.point);
       if(atGate)recordTideGate(w,r.id,gate);
+      if(risk)s.message+=' '+wave;
       if(!s.hp) lose(w,'驶入未散的海峡浓雾。');
       return;
     }

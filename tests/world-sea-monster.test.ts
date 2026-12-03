@@ -56,8 +56,11 @@ test('a stock ship facing away in a storm has time to turn back from a drift',()
   assert.ok(depart(w));
   Object.assign(s,{region:'潮门湾',point:[535,655],heading:-Math.PI/2,seed:17});
   awaitWake(w);
-  step(w,500); // Read the warning before taking the south helm in the headwind.
-  steer(w,Math.PI/2);step(w,7500);
+  step(w,500);
+  const headwind=structuredClone(w);
+  steer(headwind,Math.PI/2);step(headwind,7500);
+  assert.equal(headwind.ship.voyage.seaMonster?.phase,'chase');
+  steer(w,Math.PI/4);step(w,7500); // Oblique to the gale, still moving toward the fairway.
   assert.equal(s.hp,12);
   assert.equal(s.voyage.seaMonster?.phase,'cooldown');
   assert.match(s.message,/水迹散开/);

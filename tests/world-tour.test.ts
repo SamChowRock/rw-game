@@ -1,8 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {distance,landAt,lampBranch,portLocation,regions,routeDistance,village} from '../src/world/atlas.ts';
+import {distance,landAt,lampBranch,portLocation,reefAt,regions,routeDistance,village} from '../src/world/atlas.ts';
 import {board,castOff,depart,goAshore,mail,newWorld,upgrade} from '../src/world/harbor.ts';
-import {flash as signalLamp,nearbyBeacon,steer,step as advance} from '../src/world/sailing.ts';
+import {flash as signalLamp,moor,nearbyBeacon,steer,step as advance} from '../src/world/sailing.ts';
+import {stormPassageRisk} from '../src/world/storm-passage.ts';
 import {acceptQuest,claimQuest,questJournal} from '../src/world/quests.ts';
 import type {Exit,Place,Point,Region} from '../src/world/types.ts';
 import {fairPassageWinds,steerAlong} from './world-pilot.ts';
@@ -10,11 +11,14 @@ import {fairPassageWinds,steerAlong} from './world-pilot.ts';
 // A chart-reading test pilot selects waypoints. All position, time, resources,
 // encounters, lighthouse ratings and world progress come from normal gameplay.
 function course(r:Region,from:Point,to:Point,allow:string[]){
-  const obstacles=r.places.filter(p=>!allow.includes(p.id)&&['island','port','shore','pirate','fort','reef'].includes(p.kind));
+  const obstacles=r.places.filter(p=>!allow.includes(p.id)&&['island','port','shore','pirate','fort'].includes(p.kind));
   function safe(p:Point){
     if(p[0]<4||p[1]<4||p[0]>r.width-4||p[1]>r.height-4)return false;
-    if(obstacles.some(s=>distance(p,s.point)<(s.kind==='reef'?27:s.kind==='pirate'||s.kind==='fort'?106:62)))return false;
-    return ![[0,0],[10,0],[-10,0],[0,10],[0,-10]].some(([x,y])=>landAt(r,[p[0]+x,p[1]+y]));
+    if(obstacles.some(s=>distance(p,s.point)<(s.kind==='pirate'||s.kind==='fort'?106:62)))return false;
+    return ![[0,0],[10,0],[-10,0],[0,10],[0,-10]].some(([x,y])=>{
+      const sample:Point=[p[0]+x,p[1]+y];
+      return landAt(r,sample)||reefAt(r,sample);
+    });
   }
   function clear(a:Point,b:Point){
     const count=Math.ceil(distance(a,b)/18);
@@ -114,6 +118,18 @@ test('a new captain sails all five main chapters, earns an expanded hold and lig
       for(const p of branch.slice(0,-1).reverse())navigate(p,[],()=>distance(s.point,p)<11,e.id);
     }
     navigate(approach,[s.latch??''],()=>distance(s.point,approach)<7,e.id);
+    if(stormPassageRisk(w,e)){
+      const [nx,ny]=e.normal;
+      const shore:Point=[e.point[0]-24*nx-125*ny,e.point[1]-24*ny+125*nx];
+      navigate(shore,[],()=>distance(s.point,shore)<7||s.phase==='moored',e.id+' · 避风');
+      if(s.phase==='sailing')assert.ok(moor(w));
+      assert.equal(s.phase,'moored');
+      for(let waits=0;waits<30&&stormPassageRisk(w,e);waits++)tick(20000);
+      assert.equal(stormPassageRisk(w,e),0);assert.ok(castOff(w));
+      const inland:Point=[e.point[0]-150*nx,e.point[1]-150*ny];
+      navigate(inland,[],()=>distance(s.point,inland)<10,e.id);
+      navigate(approach,[],()=>distance(s.point,approach)<7,e.id);
+    }
     drive([e.point[0]+50*e.normal[0],e.point[1]+50*e.normal[1]],()=>s.region!==r.id,e.id);
     assert.equal(s.region,e.to);passages++;
   }
