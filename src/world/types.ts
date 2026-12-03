@@ -4,6 +4,7 @@ import type { Difficulty } from '../game/game.ts';
 import type { Contact } from '../game/enemies.ts';
 import type { Shot } from '../game/fishing.ts';
 import type { PassageState, Sighting } from './passage-events.ts';
+import type { SeaMonsterState } from './sea-monster.ts';
 import type { Blueprint } from './ship-upgrades.ts';
 
 export type Point = [number, number];
@@ -45,7 +46,7 @@ export interface Progress {
 export interface Settlement { port:string; health:number; hullLimit?:number; supplies:number; score:number; delivered:number; lights:number; fresh:Skill[]; freshAids?:Gear[]; pendingItems?:Skill[] }
 export interface Voyage {
   ms:number; score:number; delivered:number; lights:number; groundings:number;
-  passage?:PassageState; starWaterTaken?:boolean;
+  passage?:PassageState; seaMonster?:SeaMonsterState; starWaterTaken?:boolean;
   doubleDelivery:boolean; paidRepair:boolean; approached:string[]; crossedLit:string[]; deliveredAt:string[];
   cleared:string[]; struck:string|null;
   islandWork:Record<string,{mail:boolean;signals:number}>;

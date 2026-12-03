@@ -1,32 +1,61 @@
 import { chaseDuration, chaseRange, enemyTick, enemyUpdate, type Contact, type EnemyState, type Site } from '../game/enemies.ts';
 import { fishTick } from '../game/fishing.ts';
 import { distance, westBayLookout } from './atlas.ts';
-import type { Region, Ship, Point } from './types.ts';
+import type { Region, Ship, Point, World } from './types.ts';
 
 export const shellFuseMs=1800;
 export const shellRadius=12;
-export const lookoutRules={rounds:3,range:150,trackingMs:1400,flightMs:2600,reloadMs:1400,splashMs:600,radius:11} as const;
-const lookoutFuse=lookoutRules.trackingMs+lookoutRules.flightMs;
+export const lookoutRules={
+  range:150,radius:11,splashMs:600,coverMs:1000,
+  dense:{name:'密集齐射',rounds:8,trackingMs:400,flightMs:900,reloadMs:600,offsets:[[-16,-10],[0,0],[16,10]]},
+  sparse:{name:'零星单发',rounds:3,trackingMs:1400,flightMs:2600,reloadMs:1400,offsets:[[0,0]]},
+} as const;
+type LookoutFire=typeof lookoutRules.dense|typeof lookoutRules.sparse;
 export const enemyRange=(id:string)=>id===westBayLookout?lookoutRules.range:90;
 const chaseSpeed=23.4;
 
-export function lookoutShot(s:Ship) {
+function lookoutRound(w:World,round:number) {
+  const fire=w.progress.lights['湾口灯']?lookoutRules.sparse:lookoutRules.dense;
+  const covering=fire===lookoutRules.dense&&round===1;
+  const fuse=covering?lookoutRules.coverMs:fire.trackingMs+fire.flightMs;
+  return {fire,covering,fuse};
+}
+function lookoutTargets([x,y]:Point,fire:LookoutFire):Point[] {
+  return fire.offsets.map(([dx,dy])=>[x+dx,y+dy]);
+}
+export function lookoutShot(w:World) {
+  const s=w.ship;
   const c=s.contact,volley=s.voyage.enemies[westBayLookout]?.volley;
   if(s.enemyId!==westBayLookout||!c||!volley)return;
+  const {fire,covering,fuse}=lookoutRound(w,volley.round);
   const elapsed=Math.max(0,s.voyage.ms-c.since);
-  const phase=c.phase==='impact'?'impact':elapsed<lookoutRules.trackingMs?'tracking':'locked';
-  return {phase,contact:c,round:volley.round,elapsedMs:elapsed,progress:Math.min(1,elapsed/lookoutFuse),
-    remainingMs:Math.max(0,lookoutFuse-elapsed)} as const;
+  const phase=c.phase==='impact'?'impact':covering?'covering':elapsed<fire.trackingMs?'tracking':'locked';
+  return {phase,fire,contact:c,round:volley.round,targets:lookoutTargets(c.target,fire),elapsedMs:elapsed,
+    progress:Math.min(1,elapsed/fuse),remainingMs:Math.max(0,fuse-elapsed)} as const;
 }
 
-function advanceLookout(s:Ship,site:Site,now:number):Contact|null {
+export function quietWestBayLookout(s:Ship) {
+  const c=s.contact,volley=s.voyage.enemies[westBayLookout]?.volley;
+  if(s.enemyId!==westBayLookout||!c||!volley)return;
+  const spent=c.phase==='impact'&&volley.round>=lookoutRules.dense.rounds;
+  if(spent||distance(s.point,c.position)>lookoutRules.range){
+    s.contact=null;s.enemyId=null;
+    return;
+  }
+  volley.round=1;
+  s.contact={phase:'warning',position:c.position,target:[...s.point],since:s.voyage.ms};
+}
+
+function advanceLookout(w:World,site:Site,now:number):Contact|null {
+  const s=w.ship;
   const record=s.voyage.enemies[westBayLookout]??={confronted:true,hits:0};
   const volley=record.volley??={round:0,grazed:false};
-  const c=s.contact;
+  record.confronted=true;
+  const c=s.contact,{fire,covering,fuse}=lookoutRound(w,volley.round);
   if(!c||c.phase==='impact') {
     if(c) {
-      const last=volley.round===lookoutRules.rounds;
-      if(now-c.since<(last?lookoutRules.splashMs:lookoutRules.reloadMs))return c;
+      const last=volley.round>=fire.rounds;
+      if(now-c.since<(last?lookoutRules.splashMs:fire.reloadMs))return c;
       if(last)return null;
       if(distance(s.point,site.home)>site.radius) {
         s.message='已驶离西湾哨岛，炮声渐远。';
@@ -37,19 +66,22 @@ function advanceLookout(s:Ship,site:Site,now:number):Contact|null {
     return {phase:'warning',position:site.home,target:[...s.point],since:now};
   }
   const elapsed=now-c.since;
-  if(elapsed<=lookoutRules.trackingMs)return {...c,target:[...s.point]};
-  if(elapsed<lookoutFuse)return c;
-  if(distance(s.point,c.target)>lookoutRules.radius) {
-    s.voyage.evadedShell=true;
-    s.message='已驶出红圈，炮弹落空。';
-  }else{
+  if(elapsed<fuse){
+    if(covering||elapsed<=fire.trackingMs)return {...c,target:[...s.point]};
+    return c;
+  }
+  const target:Point=covering?[...s.point]:c.target;
+  if(lookoutTargets(target,fire).some(p=>distance(s.point,p)<=lookoutRules.radius)) {
     const damage=!volley.grazed&&s.hp>1;
     if(damage)s.hp--;
     volley.grazed=true;
     s.message=damage?'炮弹擦中船侧，船体损失 1 点。':'炮弹擦过船舷，船体仍可航行。';
+  }else{
+    s.voyage.evadedShell=true;
+    s.message='已驶出红圈，炮弹落空。';
   }
-  if(volley.round===lookoutRules.rounds)s.message+='哨岛炮声停了。';
-  return {...c,phase:'impact',since:now};
+  if(volley.round>=fire.rounds)s.message+='哨岛炮声停了。';
+  return {...c,target,phase:'impact',since:now};
 }
 
 function openWaterUpdate(state:EnemyState,site:Site,now:number,ship:Point,projected:Point):EnemyState {
@@ -73,7 +105,8 @@ function openWaterUpdate(state:EnemyState,site:Site,now:number,ship:Point,projec
 
 // Enemy movement uses the original game's fixed 100 ms clock. Shot sweeps
 // and lock-on outcomes share that clock regardless of the render frame rate.
-export function combat(s:Ship, region:Region, previous:number, velocity:Point) {
+export function combat(w:World, region:Region, previous:number, velocity:Point) {
+  const s=w.ship;
   const now=Math.floor((s.voyage.ms+1e-8)/enemyTick)*enemyTick;
   if (now<=previous+1e-8) return;
   const place=region.places.find(p=>p.kind==='pirate'||p.kind==='fort');
@@ -83,7 +116,7 @@ export function combat(s:Ship, region:Region, previous:number, velocity:Point) {
   const active=site && (s.contact || !record?.confronted && distance(s.point,site.home)<=site.radius);
   let next=s.contact, damage=0;
   if (site && active && place?.id===westBayLookout) {
-    next=advanceLookout(s,site,now);
+    next=advanceLookout(w,site,now);
   } else if (site && active && s.snaredUntil<=now) {
     const projected:Point=[s.point[0]+velocity[0]*shellFuseMs/1000,s.point[1]+velocity[1]*shellFuseMs/1000];
     const moved=openWaterUpdate({contact:s.contact,confronted:!!record?.confronted,enemyDamage:0},site,now,s.point,projected);

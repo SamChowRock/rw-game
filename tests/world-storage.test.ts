@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadWorld,saveWorld,hasCheckpoint,loadCheckpoint,saveCheckpoint,resetWorld,stageWorldOnExit } from '../src/world/storage.ts';
-import { arrive, board, castOff, depart, handoverAtIsland, lose, mail, newWorld, recover, startGame, upgrade } from '../src/world/harbor.ts';
+import { arrive, board, castOff, depart, goAshore, handoverAtIsland, lose, mail, newWorld, recover, startGame, upgrade } from '../src/world/harbor.ts';
 import { setDestination } from '../src/world/survey.ts';
 import { cruisingSpeed } from '../src/world/ship-upgrades.ts';
 import { islandCheckpoint, newLogbook } from '../src/game/save.ts';
@@ -9,7 +9,7 @@ import { outposts } from '../src/game/factions.ts';
 import { portLocation, regions, village } from '../src/world/atlas.ts';
 import { usePassageFind, type PassageEvent } from '../src/world/passage-events.ts';
 import { acceptQuest, claimQuest } from '../src/world/quests.ts';
-import { cast, flash, nearbyRaft, rescue, steer, step } from '../src/world/sailing.ts';
+import { cast, flash, moor, nearbyRaft, rescue, steer, step } from '../src/world/sailing.ts';
 import type {World} from '../src/world/types.ts';
 
 const auto='fog-harbor-world-v1',manual='fog-harbor-world-island-v1';
@@ -22,6 +22,27 @@ function ashore(w:World) {
   const port=regions['潮门湾'].places.find(p=>p.id==='青帆集')!;
   Object.assign(w.ship,{region:'潮门湾',phase:'ashore',berth:port.id,point:[...port.point]});
 }
+
+test('an island saves the respite after a sea monster, and stale pursuit data cannot strand a save',()=>{
+  const store=memory(),w=loadWorld(store);
+  assert.ok(startGame(w,'normal'));assert.ok(depart(w));
+  w.progress.visited.push('潮门湾');
+  Object.assign(w.ship,{region:'潮门湾',point:[440,650],anchorUntil:90000,seed:17});
+  for(let i=0;i<150&&w.ship.voyage.seaMonster?.phase!=='wake';i++)step(w,100);
+  assert.equal(w.ship.voyage.seaMonster?.phase,'wake');
+  const quay=regions['潮门湾'].places.find(p=>p.id==='青帆集')!;
+  w.ship.point=[...quay.point];assert.ok(moor(w));assert.ok(goAshore(w));assert.ok(saveWorld(store,w));
+  const resumed=loadWorld(store);
+  assert.equal(resumed.ship.voyage.seaMonster?.phase,'cooldown');
+  assert.ok(board(resumed));assert.ok(castOff(resumed));
+  resumed.ship.point=[440,650];step(resumed,20000);
+  assert.equal(resumed.ship.hp,12);assert.equal(resumed.ship.voyage.seaMonster?.phase,'cooldown');
+  const raw=JSON.parse(store.getItem(auto)!);
+  raw.ship.voyage.seaMonster={phase:'chase',point:null,until:'bad'};
+  store.setItem(auto,JSON.stringify(raw));
+  const repaired=loadWorld(store);
+  assert.equal(repaired.ship.berth,'青帆集');assert.equal(repaired.ship.voyage.seaMonster,undefined);
+});
 
 test('only a docked port or a landed island can replace the last playable save point',()=>{
   const store=memory(),w=loadWorld(store);
@@ -126,10 +147,11 @@ test('older saves recover known rescues from both slots of the same world and se
   again.ship.point=[2140,500];assert.ok(rescue(again));
 });
 
-test('a paused volley retains its target in play while reloading returns to the undamaged port',()=>{
+test('a paused single shot retains its target while reloading restores the lit lamp and the undamaged port',()=>{
   const store=memory(),w=loadWorld(store),fort=regions[village].places.find(p=>p.kind==='fort');
   assert.ok(fort);
-  assert.ok(startGame(w,'normal'));assert.ok(saveWorld(store,w));assert.ok(depart(w));
+  assert.ok(startGame(w,'normal'));w.progress.lights['湾口灯']='lit';
+  assert.ok(saveWorld(store,w));assert.ok(depart(w));
   Object.assign(w.ship,{point:[fort.point[0],500],seed:22,anchorUntil:40000});
   step(w,7300);
   assert.equal(w.ship.hp,11);
@@ -138,6 +160,7 @@ test('a paused volley retains its target in play while reloading returns to the 
   assert.equal(saveWorld(store,w),false);
   const back=loadWorld(store);
   assert.deepEqual([back.ship.phase,back.ship.hp,back.ship.contact,back.ship.voyage.ms],['port',12,null,0]);
+  assert.equal(back.progress.lights['湾口灯'],'lit');
   step(w,6000);
   assert.deepEqual(w.ship.contact,held);assert.equal(w.ship.voyage.ms,7300);
   w.ship.phase='sailing';step(w,2200);

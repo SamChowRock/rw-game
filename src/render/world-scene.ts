@@ -7,11 +7,12 @@ import { linkedTrunks, moonWidth, redTide } from '../world/lighthouse.ts';
 import { shipLimit } from '../world/ship-upgrades.ts';
 import { missingChartQuest } from '../world/quests.ts';
 import { enemyRange, lookoutRules, lookoutShot, shellRadius } from '../world/encounters.ts';
+import { activeSeaMonster } from '../world/sea-monster.ts';
 import { hazardRadius, passageCatalog, type PassageEvent, type PassageKind } from '../world/passage-events.ts';
 import { placeName } from '../world/labels.ts';
 import { windFor, windMotion } from '../world/wind.ts';
 import { shotPoint } from '../game/fishing.ts';
-import type { Place, Point, Region, World } from '../world/types.ts';
+import type { Place, Point, Region, Ship, World } from '../world/types.ts';
 
 type Pen = CanvasRenderingContext2D;
 type View = {x:number; y:number; width:number; height:number};
@@ -455,8 +456,41 @@ function passageSite(c:Pen,event:PassageEvent,scale:number,seconds:number) {
   label(c,info.name,0,info.family==='hazard'?hazardRadius+12/scale:14+10/scale,scale);
   c.restore();
 }
-function drawLookoutShell(c:Pen,shot:NonNullable<ReturnType<typeof lookoutShot>>){
-  const {position:[ox,oy],target:[x,y]}=shot.contact;
+function drawSeaMonster(c:Pen,s:Ship,scale:number,seconds:number){
+  const monster=activeSeaMonster(s);
+  if(!monster)return;
+  const [x,y]=monster.point,chasing=monster.phase==='chase';
+  const swing=3*Math.sin(seconds*(chasing?7:4));
+  const angle=Math.atan2(s.point[1]-y,s.point[0]-x);
+  c.save();c.translate(x,y);c.rotate(angle);
+  c.fillStyle='#102e39a8';c.beginPath();c.ellipse(-10,0,19,6,0,0,tau);c.fill();
+  for(const side of [-1,1]){
+    const spread=side*(chasing?13:10);
+    line(c,[[3,side*2],[-6,side*5],[-18,spread],[-32,spread+swing]],'#a6ded5',2);
+    line(c,[[-10,side*8],[-20,spread+side*4],[-26,spread+side*5]],'#e4f2db',1.3);
+  }
+  if(chasing){
+    // The snout is the contact point. The swimming body trails away from the ship.
+    c.beginPath();c.moveTo(3,0);
+    c.bezierCurveTo(1,-7,-8,-8,-14,-4);
+    c.bezierCurveTo(-20,1+swing,-24,2+swing,-32,swing-2);
+    c.bezierCurveTo(-23,9+swing,-15,4,-11,4);
+    c.bezierCurveTo(-5,8,1,6,3,0);c.closePath();
+    c.fillStyle='#263e46';c.fill();c.strokeStyle='#8caea2';c.lineWidth=1;c.stroke();
+    for(const [at,size] of [[-8,6],[-14,5],[-20,3]]){
+      polygon(c,[[at+3,-2],[at-4,-2-size],[at-3,0]],'#d9ab70');
+    }
+    for(const side of [-1,1])ring(c,-1,side*2.4,1.3,'#ffe29a',1,true);
+  }else{
+    ring(c,-12,swing*.4,3.4,'#bedcd3',1);
+    ring(c,-23,swing,1.8,'#f2d8a1',1);
+  }
+  c.restore();
+  const belowWake=13+Math.max(0,-Math.sin(angle))*32;
+  label(c,chasing?'追击海怪':'逼近的水迹',x,y+belowWake+10/scale,scale);
+}
+function drawLookoutShell(c:Pen,shot:NonNullable<ReturnType<typeof lookoutShot>>,[x,y]:Point){
+  const [ox,oy]=shot.contact.position;
   const radius=lookoutRules.radius;
   c.save();
   if(shot.phase==='impact'){
@@ -466,9 +500,9 @@ function drawLookoutShell(c:Pen,shot:NonNullable<ReturnType<typeof lookoutShot>>
     ring(c,x,y,radius*(.25+spread),'#b1dcd6',1);
     for(const side of [-1,1])line(c,[[x+side*2,y-2],[x+side*(5+spread*5),y-8-spread*5]],'#f2f7dc',2);
   }else{
-    if(shot.phase==='tracking'){
+    if(shot.phase==='covering'||shot.phase==='tracking'){
       c.setLineDash([3,5]);line(c,[[ox,oy],[x,y]],'#ffc581b3',1);
-      const closing=22-5*shot.elapsedMs/lookoutRules.trackingMs;
+      const closing=shot.phase==='covering'?18-7*shot.progress:22-5*shot.elapsedMs/shot.fire.trackingMs;
       ring(c,x,y,closing,'#ffbe6c',2);c.setLineDash([]);
     }else{
       ring(c,x,y,radius,'#eb604d6e',1,true);ring(c,x,y,radius,'#ff9277',1.8);
@@ -485,8 +519,10 @@ function drawLookoutShell(c:Pen,shot:NonNullable<ReturnType<typeof lookoutShot>>
 function actionEffects(c:Pen,w:World,wind:Weather){
   const s=w.ship,[x,y]=s.point,now=s.voyage.ms,contact=s.contact;
   if(contact){
-    const incoming=lookoutShot(s);
-    if(incoming)drawLookoutShell(c,incoming);
+    const incoming=lookoutShot(w);
+    if(incoming){
+      for(const target of incoming.targets)drawLookoutShell(c,incoming,target);
+    }
     else if(contact.phase==='warning'||contact.phase==='impact'){
       const [tx,ty]=contact.target;
       ring(c,tx,ty,shellRadius,contact.phase==='impact'?'#ffbd6ca8':'#f06e594c',1,true);
@@ -642,6 +678,7 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
     for(const event of s.voyage.passage?.active??[]){
       if(distance(s.point,event.point)<=sight)passageSite(c,event,scale,seconds);
     }
+    drawSeaMonster(c,s,scale,seconds);
     guidance(c,w,scale);actionEffects(c,w,wind);
   }
   return draw;

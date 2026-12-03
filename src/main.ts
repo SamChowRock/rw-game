@@ -6,10 +6,11 @@ import { enableFullscreen } from './platform/fullscreen.ts';
 import { createMiniChart } from './render/mini-chart.ts';
 import { createWorldScene } from './render/world-scene.ts';
 import { createTitleMenu, type MenuPage, type Screen } from './title-menu.ts';
-import { regions, startPort, village } from './world/atlas.ts';
+import { distance, regions, routeDistance, routeRadius, startPort, village } from './world/atlas.ts';
 import { createAchievementFeed } from './world/achievement-feed.ts';
 import { backpackControls } from './world/backpack.ts';
-import { lookoutRules, lookoutShot } from './world/encounters.ts';
+import { lookoutShot } from './world/encounters.ts';
+import { activeSeaMonster, monsterRules } from './world/sea-monster.ts';
 import { createChartDialog } from './world/chart-dialog.ts';
 import { dockControls } from './world/dock-ui.ts';
 import { button, choices, el, select, write } from './world/dom.ts';
@@ -21,11 +22,11 @@ import { practiceStation } from './world/practice.ts';
 import { lowSupplies, passageCatalog, passageCue, usePassageFind } from './world/passage-events.ts';
 import { notebookControls } from './world/notebook.ts';
 import { createQuestJournal } from './world/quest-journal.ts';
-import { acceptQuest, missingChartHint, missingChartQuest, questJournal } from './world/quests.ts';
+import { acceptQuest, missingChartHint, missingChartQuest, questJournal, westBayHint } from './world/quests.ts';
 import { createStationPanel } from './world/station-panel.ts';
 import { accelerationSeconds, activeBearing, beaconOffset, cast, discoveredBeacons, flash, moor, nearbyBeacon, nearbyRaft, nearbyShore, offRoute, rescue, steer, step, supplyRate } from './world/sailing.ts';
 import { hasCheckpoint, isCurrentWorld, loadCheckpoint, loadWorld, resetWorld, saveWorld, stageWorldOnExit, withSaveLock } from './world/storage.ts';
-import type { Phase, Place, World } from './world/types.ts';
+import type { Phase, Place, Point, World } from './world/types.ts';
 import { windFor, windMotion } from './world/wind.ts';
 
 let storage:Storage|undefined;
@@ -274,14 +275,14 @@ function startSession(savePoint:World,checkpoint=false){
         }
         if(s.lastPort===startPort){
           const outfit=s.inventory.sailfish>0&&!s.loadout.includes('sailfish')?'出航前可打开「背包与装配」（B），在船上槽位选旗鱼快帆。':'';
-          return outfit+'沿航线向东，救生圈旁可按 R 接人。到湾口灯前松舵，在绿区发信。过灯后留意西湾哨岛的炮火，驶出红圈再进引航港。';
+          return outfit+'沿航线向东，救生圈旁可按 R 接人。'+westBayHint(world);
         }
         if(s.lastPort==='引航港')return world.progress.quests['main-first']==='claimed'?'向东穿过引航水道，进入潮门湾。也可以向西折返湾口灯。':'在港务所交付「湾口试航」，即可驶入外海，并取得潮门湾小地图。';
         if(s.lastPort==='潮门港')return '北去风口渡，东南去南帆港。向南到青帆集可交接乘客、投递邮件和购买补给。';
         return '可在本港整备，或沿航线驶往其他港池和海峡。';
       }
       case 'sailing':
-        if(s.region===village&&!world.progress.tutorial)return '向东驶往引航港。救生圈旁按 R 接人，或直接驶过。到湾口灯时松舵减速，在绿区按空格点灯。';
+        if(s.region===village&&!world.progress.tutorial)return '沿主航线向东，救生圈旁可按 R 接人。'+westBayHint(world);
         return '沿航线寻找港池和航口。靠近浮标可发信，靠近友岛可以停泊。';
       case 'ashore': return '登岛会自动存档。在这里可以交接乘客、投递邮务或补给。';
       case 'moored': return currentIsland()?'按 E 登上友岛即可存档，也可以留在船上等风。':'船已系稳，可以在这里等风。';
@@ -461,14 +462,26 @@ function startSession(savePoint:World,checkpoint=false){
     if(offCourse)warnings.push('偏航 · 补给 ×2');
     if(s.supplies<=lowSupplies)warnings.push('补给仅余 '+s.supplies+' 点，留意白带补给桶');
     if(s.fog)warnings.push('处于'+s.fog+'雾带');
-    const shot=lookoutShot(s);
+    const shot=lookoutShot(world);
     if(shot){
-      const count=shot.round+'/'+lookoutRules.rounds;
-      if(shot.phase==='tracking')warnings.unshift('哨岛炮击 '+count+' · 橙圈正在追船，保持航速');
-      if(shot.phase==='locked')warnings.unshift('哨岛炮击 '+count+' · 落点已定，掌舵驶出红圈（'+Math.ceil(shot.remainingMs/1000)+' 秒）');
-      if(shot.phase==='impact'&&shot.round<lookoutRules.rounds)warnings.unshift('哨岛正在装填 · 下一炮 '+(shot.round+1)+'/'+lookoutRules.rounds);
+      const volley='哨岛'+shot.fire.name+' '+shot.round+'/'+shot.fire.rounds;
+      if(shot.phase==='covering')warnings.unshift(volley+' · 首轮将擦中船舷，继续驶向湾口灯');
+      if(shot.phase==='tracking')warnings.unshift(volley+' · 橙圈正在追船');
+      if(shot.phase==='locked')warnings.unshift(volley+' · 驶出红圈（'+Math.ceil(shot.remainingMs/1000)+' 秒）');
+      if(shot.phase==='impact'&&shot.round<shot.fire.rounds)warnings.unshift(volley+' · 正在装填');
     }else if(s.contact?.phase==='warning')warnings.push('岸炮瞄准，驶离红圈');
     if(s.contact?.phase==='chase')warnings.push(s.snaredUntil>v.ms?'海盗已触网':'海盗追击，驶离泊地');
+    const monster=activeSeaMonster(s);
+    if(monster){
+      const nearest:Point=[...s.point],gap=routeDistance(r,s.point,nearest);
+      const back=compassName(bearingDegrees(s.point,nearest));
+      if(monster.phase==='wake'){
+        const correction=Math.max(1,Math.ceil(gap-Math.max(routeRadius,monster.initialRouteDistance-monsterRules.correction)));
+        const seconds=Math.max(1,Math.ceil((monster.until-v.ms)/1000));
+        warnings.unshift('海怪水迹 · 向'+back+'回舵，靠近航线 '+correction+' 单位（'+seconds+' 秒）');
+      }else warnings.unshift('海怪追击 · 相距 '+Math.round(distance(s.point,monster.point))+' 单位 · 向'+back+'回线或开快帆');
+    }
+    el('alert').dataset.monster=monster?.phase??'';
     el('alert').dataset.shell=shot?.phase??'';
     el('alert').hidden=!warnings.length;write('alert',warnings.join('　'));
     el('fitted-gear').hidden=!s.loadout.some(Boolean);

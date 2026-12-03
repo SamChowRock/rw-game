@@ -3,6 +3,7 @@ import { isDifficulty, type Difficulty } from '../game/game.ts';
 import { packedInventory, readIslandCheckpoint, decodeLogbook } from '../game/save.ts';
 import { regions } from './atlas.ts';
 import { lookoutRules } from './encounters.ts';
+import { monsterRules } from './sea-monster.ts';
 import { creditAwards, fit, issueStarterSails, newWorld, returnToLastPort, savePointName, settlePortVoyage, stockFastSails } from './harbor.ts';
 import { passageCatalog, passageFamilies, stockCargo, type PassageState, type Sighting } from './passage-events.ts';
 import { creditQuestRewards, normalizeQuestLog } from './quests.ts';
@@ -99,7 +100,7 @@ function validShip(w:World) {
     ![v.approached,v.crossedLit,v.deliveredAt,v.cleared].every(strings)||!nullableString(v.struck)||
     !object(v.islandWork)||!Object.values(v.islandWork).every(work=>typeof work.mail==='boolean'&&count(work.signals))||
     !object(v.enemies)||!Object.values(v.enemies).every(e=>object(e)&&typeof e.confronted==='boolean'&&count(e.hits)&&
-      (e.volley===undefined||object(e.volley)&&count(e.volley.round,lookoutRules.rounds)&&e.volley.round>=1&&typeof e.volley.grazed==='boolean'))) return false;
+      (e.volley===undefined||object(e.volley)&&count(e.volley.round,lookoutRules.dense.rounds)&&e.volley.round>=1&&typeof e.volley.grazed==='boolean'))) return false;
   const a=s.settlement;
   return a===null||(portIds.has(a.port)&&skills(a.fresh)&&[a.health,a.score,a.lights,a.supplies,a.delivered].every(n=>count(n))&&
     (a.pendingItems===undefined||skills(a.pendingItems)&&a.pendingItems.every(id=>a.fresh.includes(id)))&&
@@ -123,6 +124,10 @@ function parseWorld(raw:string|null):World|null {
     if(!validShip(w))return null;
     // Older snapshots only recorded pickups since their last departure.
     const voyage=w.ship.voyage as typeof w.ship.voyage & {rescued?:unknown};
+    // At a save point a monster can only be submerged. Keep its remaining respite.
+    const monster=voyage.seaMonster;
+    if(monster!==undefined&&(!monster||monster.phase!=='cooldown'||!finite(monster.until)||
+      monster.until<=voyage.ms||monster.until>voyage.ms+monsterRules.cooldownMs))delete voyage.seaMonster;
     p.rescued=mergeRescues(p.rescued,voyage.rescued);
     delete voyage.rescued;
     const fragments=w.ship.fragments;

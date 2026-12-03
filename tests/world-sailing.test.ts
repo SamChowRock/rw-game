@@ -238,7 +238,7 @@ test('a moving tutorial boat can reach the pilot port without lighting the lamp'
     step(w,1000);
   }
   assert.equal(s.lastPort,'引航港');
-  assert.equal(s.settlement?.health,8);
+  assert.equal(s.settlement?.health,7,'one lookout graze and one crossing of the dark fog');
   assert.equal(s.hp,12);
 });
 test('normal and off-route supply time accumulate across watches and freeze at berth',()=>{

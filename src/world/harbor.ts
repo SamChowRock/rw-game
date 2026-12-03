@@ -79,6 +79,7 @@ export function depart(w:World) {
 function tieUp(w:World,id:string) {
   const s=w.ship,{region,place}=portLocation(id);
   resetTransient(s);
+  delete s.voyage.seaMonster;
   Object.assign(s,{region,point:[...place.point],phase:'port',resume:'sailing',berth:id,lastPort:id,
     latch:null,hp:shipLimit(w,'hull'),supplies:shipLimit(w,'supplies'),used:0});
   stockFastSails(s);

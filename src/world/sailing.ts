@@ -5,8 +5,9 @@ import { bearing, coastDistance, distance, fogAt, landAt, regions, routeDistance
 import { followNearbyRoute, isRescuedRaft, knownRoute, nextKnownExit, observe, oceanLights, oceanRegions, worldCoverage } from './survey.ts';
 import { arrive, deliveryRewardText, handover, lose } from './harbor.ts';
 import { fastSail, shipLimit, type ShipSlot } from './ship-upgrades.ts';
-import { combat } from './encounters.ts';
+import { combat, quietWestBayLookout } from './encounters.ts';
 import { advancePassage } from './passage-events.ts';
+import { advanceSeaMonster, leaveMonsterWaters } from './sea-monster.ts';
 import { answeringLights, lampHints, moonWidth, observeLampWaters, recordRedPass, redTide, starWaterOffer, takeStarWater } from './lighthouse.ts';
 import { recordIslandQuest } from './island-quests.ts';
 import { missingChartHint, missingChartQuest } from './quests.ts';
@@ -147,6 +148,10 @@ export function flash(w:World) {
     s.message+=' · 已交接 '+delivered+' 人，获得 '+deliveryRewardText(delivered)+'。';
   }
   if(!already){
+    if(lamp.id==='湾口灯'){
+      quietWestBayLookout(s);
+      s.message+='　湾口灯已压制西湾哨岛，炮火转为零星单发。';
+    }
     const answers=answeringLights(w,lamp.id);
     if(answers.length)s.message+='　'+answers.join('、')+'回闪应灯，两灯之间的主航道已联动。';
   }
@@ -228,6 +233,7 @@ function berth(w:World,id:string,place?:Place) {
     s.hp=Math.max(0,s.hp-2);
     if(!s.hp) {lose(w,'中立岸触岸');return true;}
   }
+  leaveMonsterWaters(s);
   s.phase='moored';s.speed=0;s.yaw=0;s.helm=null;s.cruise=null;s.berth=id;s.latch=id;
   s.message=(place?.name??(id.includes('/岸/')?'中立岛岸':'中立外岸'))+(place?.kind==='island'?' · 已系泊，按 E 上岛存档':' · 靠岸损失 2 点船体');
   return true;
@@ -260,6 +266,7 @@ function cross(w:World,e:Exit,opposite:Exit) {
     if(s.cruise[0]?.region===e.to && distance(s.cruise[0].point,opposite.point)<1) s.cruise.shift();
     if(!s.cruise.length) s.cruise=null;
   }
+  leaveMonsterWaters(s);
   s.region=e.to;s.heading=wrapBearing(s.heading+rotate);
   if(s.voyage.passage)s.voyage.passage.active=[];
   // The bow follows the channel turn. A held compass command keeps its geographic bearing.
@@ -344,9 +351,9 @@ export function offRoute(r:Region,p:Point,lights?:Progress['lights']){
 }
 // Points of supplies used in ten seconds at sea.
 export const supplyRate=(aboard:number,offCourse:boolean)=>(1+aboard*.5)*(offCourse?2:1);
-function suppliesUsed(w:World,a:Point,b:Point,dt:number) {
+function suppliesUsed(w:World,a:Point,b:Point,dt:number,offEnd:boolean) {
   const r=regionOf(w),lights=w.progress.lights,aboard=w.ship.aboard;
-  const offStart=offRoute(r,a,lights),offEnd=offRoute(r,b,lights);
+  const offStart=offRoute(r,a,lights);
   const startRate=supplyRate(aboard,offStart);
   if(offStart===offEnd) return dt/10000*startRate;
   let lo=0,hi=1;
@@ -430,14 +437,17 @@ function sail(w:World,dt:number) {
   }
   const groundVelocity=land||boundary?recordCoastalMotion(start,s.point,dt):velocity;
   s.voyage.ms+=dt;
-  const used=s.used+suppliesUsed(w,start,s.point,dt);
+  const offCourse=offRoute(r,s.point,w.progress.lights);
+  const used=s.used+suppliesUsed(w,start,s.point,dt,offCourse);
   const spent=Math.floor(used+1e-10);
   s.used=used-spent<1e-10?0:used-spent;s.supplies=Math.max(0,s.supplies-spent);
   applyFog(w,s.point);
   encounters(w);
-  combat(s,r,previous,groundVelocity);
+  combat(w,r,previous,groundVelocity);
   if(s.supplies && s.hp)advancePassage(w,r,start);
   if(!s.supplies || !s.hp) {lose(w,!s.supplies?'补给耗尽，船只迷航。':'船体受损，船只迷航。');return;}
+  advanceSeaMonster(s,r,offCourse,previous);
+  if(!s.hp){lose(w,'海怪撞破船体，邮船迷航。');return;}
   if(exit) {
     if(r.id===village&&w.progress.quests['main-first']!=='claimed'){
       s.cruise=null;

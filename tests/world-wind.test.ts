@@ -112,7 +112,7 @@ test('a locked tutorial passage stops both drift and ground speed at the chart e
 });
 
 test('a released ship can drift into dark fog and suffers ordinary entry damage',()=>{
-  const w=newWorld('normal');depart(w);w.ship.point=[1490,500];w.ship.seed=71;
+  const w=newWorld('normal');depart(w);w.ship.point=[1490,340];w.ship.seed=71;
   step(w,1000);
   assert.equal(w.ship.fog,'湾口灯');assert.equal(w.ship.hp,8);
   step(w,1000);assert.equal(w.ship.hp,8);

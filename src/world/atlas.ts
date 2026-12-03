@@ -262,10 +262,17 @@ export function withinLane(p:Point,lane:Point[],width:number){
   for(let i=1;i<lane.length;i++)if(squaredGap(p,lane[i-1],lane[i])<=width*width)return true;
   return false;
 }
-export function routeDistance(r:Region,p:Point){
+export function routeDistance(r:Region,p:Point,nearest?:Point){
   let best=Infinity;
-  for(const line of r.routes)for(let i=1;i<line.length;i++)
-    best=Math.min(best,squaredGap(p,line[i-1],line[i]));
+  for(const line of r.routes)for(let i=1;i<line.length;i++){
+    const a=line[i-1],b=line[i],gap=squaredGap(p,a,b);
+    if(gap>=best)continue;
+    best=gap;
+    if(nearest){
+      const t=segmentFraction(p,a,b);
+      nearest[0]=a[0]+(b[0]-a[0])*t;nearest[1]=a[1]+(b[1]-a[1])*t;
+    }
+  }
   return Math.sqrt(best);
 }
 export function portLocation(id:string):{region:string;place:Place}{
@@ -391,7 +398,7 @@ function sculptRegion(r:Region,index:number){
 }
 Object.values(regions).forEach(sculptRegion);
 // This quay occupies open water south of the fairway. Keep previously surveyed banks and their IDs intact.
-dock(village,'fort',westBayLookout,[2440,570],normals.S);
+dock(village,'fort',westBayLookout,[1415,560],normals.S);
 
 // Lay each approach out relative to its own shore, keeping the old chart and coast IDs intact.
 for(const r of Object.values(regions))for(const e of r.exits){

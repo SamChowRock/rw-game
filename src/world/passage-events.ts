@@ -1,6 +1,7 @@
 import { basicItems, fish, itemGrade, skillIds, type Skill } from '../game/campaign.ts';
 import { coastDistance, distance, fogAt, landAt, sight, village, westBayLookout } from './atlas.ts';
 import { lookoutRules } from './encounters.ts';
+import { activeSeaMonster, monsterRules } from './sea-monster.ts';
 import { observe } from './survey.ts';
 import { collectFragment, localBlueprints, shipLimit, type Blueprint } from './ship-upgrades.ts';
 import type { Point, Region, World } from './types.ts';
@@ -139,7 +140,10 @@ export function advancePassage(w:World,r:Region,from:Point) {
   state.remaining-=moved;
   if(state.remaining>0 || !moved)return;
   state.remaining=45; // Try again a short way past a busy harbor or narrow approach.
-  if(s.fog || s.contact || state.active.length>=3)return;
+  // Let the player read the hit or escape before a new sighting replaces it.
+  const monster=v.seaMonster;
+  const justSubmerged=monster?.phase==='cooldown'&&monster.until-v.ms>monsterRules.cooldownMs-2000;
+  if(s.fog || s.contact || activeSeaMonster(s) || justSubmerged || state.active.length>=3)return;
   const point=findSite(state,r,s.point,(s.point[0]-from[0])/moved,(s.point[1]-from[1])/moved);
   if(!point)return;
   const event:PassageEvent={kind:drawKind(state,r,s.supplies),point,expiresAt:v.ms+45000};

@@ -33,6 +33,10 @@ function nextLead(w:World,explore:boolean) {
 }
 
 type Objective={label:string;value:number;target:number};
+export function westBayHint({progress}:World){
+  return progress.lights['湾口灯']?'湾口灯已亮，哨岛只发单炮。驶出红圈，向东进引航港。'
+    :'先过西湾哨岛，再到湾口灯。等指针进绿区按空格点灯，炮火就会转疏。';
+}
 interface Chapter extends QuestDefinition {
   objectives:(p:Progress)=>Objective[];
   hint:(w:World)=>string;
@@ -43,7 +47,7 @@ const chapters:Chapter[]=[
     id:'main-first',title:'湾口试航',goal:'从西湾邮埠驶入引航港，取得外海航行许可。',reward:{coins:2,item:'turtle'},
     charts:['潮门湾'],
     objectives:p=>[{label:'引航许可',value:Number(p.tutorial),target:1}],
-    hint:()=>'沿主航线向东过湾口灯。西湾哨岛开炮时保持航速，驶出红圈后继续向东进引航港。',
+    hint:westBayHint,
   },
   {
     id:'main-inner',title:'两路通邮',goal:'驶入北汊水道和浮标群岛，点亮北风灯、双帆灯。',reward:{coins:3,aid:'survey'},
