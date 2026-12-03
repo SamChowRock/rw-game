@@ -9,7 +9,7 @@ import { shipLimit } from '../world/ship-upgrades.ts';
 import { missingChartQuest } from '../world/quests.ts';
 import { enemyRange, lookoutRules, lookoutShot, shellRadius } from '../world/encounters.ts';
 import { activeSeaMonster } from '../world/sea-monster.ts';
-import { hazardRadius, passageCatalog, type PassageEvent, type PassageKind } from '../world/passage-events.ts';
+import { hazardRadius, passageCatalog, type DepartingFisher, type PassageKind } from '../world/passage-events.ts';
 import { placeName } from '../world/labels.ts';
 import { windFor, windMotion } from '../world/wind.ts';
 import { shotPoint } from '../game/fishing.ts';
@@ -366,7 +366,7 @@ function hull(c:Pen,x:number,y:number,angle:number,enemy:boolean){
   line(c,[[0,-7],[0,5]],'#705d43');c.restore();
 }
 
-function passageIcon(c:Pen,eventKind:PassageKind,seconds:number,wave:number) {
+function passageIcon(c:Pen,eventKind:PassageKind,seconds:number,wave:number,rowing?:DepartingFisher['direction']) {
   const info=passageCatalog[eventKind],kind=info.family==='wildlife'?info.illustration:eventKind;
   switch(kind){
     case 'mailbag':
@@ -388,11 +388,17 @@ function passageIcon(c:Pen,eventKind:PassageKind,seconds:number,wave:number) {
       line(c,[[-5,-5],[1,0],[1,8]],'#f5d88b',2);
       line(c,[[3,-7],[8,-3],[8,6]],'#f5d88b',2);break;
     case 'fisher':
+      if(rowing){
+        c.save();c.scale(rowing,1);
+        for(const side of [-1,1])line(c,[[-10,side*3],[-19,side*4],[-29,side*7]],'#c3e1c18c',1.2);
+        c.restore();
+      }
       polygon(c,[[-17,0],[-9,-5],[9,-4],[17,0],[8,6],[-9,6]],'#ebc991');
       polygon(c,[[-12,0],[-7,-3],[8,-2],[12,0],[7,3],[-7,3]],'#726953');
       line(c,[[1,1],[1,-17]],'#f1e6b9',1.8);
-      polygon(c,[[2,-17],[14,-14+wave],[2,-10]],'#6cdce2');
-      line(c,[[-11,-3],[-4,6]],'#dcc7a1',1.5);break;
+      if(rowing===undefined)polygon(c,[[2,-17],[14,-14+wave],[2,-10]],'#6cdce2');
+      else polygon(c,[[2,-7],[6,-6],[4,-2],[2,-3]],'#6cdce2');
+      line(c,[[-11,-3],[-4+(rowing??0)*wave*4,6]],'#dcc7a1',1.5);break;
     case 'terns':case 'puffins':case 'egrets':
       for(const [x,y] of [[-11,4],[1,-4],[12,3]]){
         const wing=3+Math.sin(seconds*3+x)*2,span=kind==='egrets'?8:6;
@@ -457,16 +463,16 @@ export function drawPassagePortrait(canvas:HTMLCanvasElement,kind:PassageKind,sc
   c.fillStyle=silhouette?'#e0e6d8':'#386568';c.fillRect(0,0,152,100);
   c.globalCompositeOperation='source-over';
 }
-function passageSite(c:Pen,event:PassageEvent,scale:number,seconds:number) {
-  const {kind,point}=event,info=passageCatalog[kind];
-  const wave=Math.sin(seconds*2+point[0]);
+function passageSite(c:Pen,kind:PassageKind,point:Point,scale:number,seconds:number,rowing?:DepartingFisher['direction']) {
+  const info=passageCatalog[kind];
+  const wave=Math.sin(seconds*2+(kind==='fisher'?point[1]:point[0]));
   c.save();c.translate(...point);
   if(info.family==='hazard'){
     ring(c,0,0,hazardRadius,'#e8995c28',1,true);
     c.setLineDash([3,3]);ring(c,0,0,hazardRadius,'#ffc083',1.4);c.setLineDash([]);
   }
   c.save();c.translate(0,wave*1.3);
-  passageIcon(c,kind,seconds,wave);
+  passageIcon(c,kind,seconds,wave,rowing);
   c.restore();
   label(c,info.name,0,info.family==='hazard'?hazardRadius+12/scale:14+10/scale,scale);
   c.restore();
@@ -693,7 +699,14 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
       if(intersects(v,x-100,y-100,x+100,y+100)&&(remembered||distance(s.point,p.point)<=sight))site(c,w,r,p,scale,rescueTarget,keeper);
     }
     for(const event of s.voyage.passage?.active??[]){
-      if(distance(s.point,event.point)<=sight)passageSite(c,event,scale,seconds);
+      if(distance(s.point,event.point)<=sight)passageSite(c,event.kind,event.point,scale,seconds);
+    }
+    for(const boat of s.voyage.passage?.departingFishers??[]){
+      const gap=distance(s.point,boat.point);
+      if(gap>=sight)continue;
+      c.save();c.globalAlpha*=Math.min(1,(sight-gap)/20);
+      passageSite(c,'fisher',boat.point,scale,seconds,boat.direction);
+      c.restore();
     }
     drawSeaMonster(c,s,scale,seconds);
     guidance(c,w,scale);actionEffects(c,w,wind);

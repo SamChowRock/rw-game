@@ -295,7 +295,10 @@ function cross(w:World,e:Exit,opposite:Exit) {
   }
   leaveMonsterWaters(s);
   s.region=e.to;s.heading=wrapBearing(s.heading+rotate);
-  if(s.voyage.passage)s.voyage.passage.active=[];
+  if(s.voyage.passage){
+    s.voyage.passage.active=[];
+    delete s.voyage.passage.departingFishers;
+  }
   // The bow follows the channel turn. A held compass command keeps its geographic bearing.
   s.contact=null;s.enemyId=null;s.shots=[];s.net=null;s.snaredUntil=0;s.latch=null;s.voyage.struck=null;s.berthMs=0;
   unique(w.progress.visited,e.to);unique(w.progress.crossings,e.id);
@@ -472,7 +475,7 @@ function sail(w:World,dt:number) {
   encounters(w);
   if(s.phase==='lost')return;
   combat(w,r,previous,groundVelocity);
-  if(s.supplies && s.hp)advancePassage(w,r,start);
+  if(s.supplies && s.hp)advancePassage(w,r,start,dt);
   if(!s.supplies || !s.hp) {lose(w,!s.supplies?'补给耗尽，船只迷航。':'船体受损，船只迷航。');return;}
   advanceSeaMonster(s,r,offCourse,previous,wind.bearing,groundVelocity);
   if(!s.hp){lose(w,'海怪撞破船体，邮船迷航。');return;}

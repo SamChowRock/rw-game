@@ -41,12 +41,15 @@ export interface Sighting {kind:PassageKind; region:string}
 export function isWildlife(entry:Sighting):entry is Sighting & {kind:Species} { return passageCatalog[entry.kind].family==='wildlife'; }
 type Family = (typeof passageCatalog)[PassageKind]['family'];
 export interface PassageEvent {kind:PassageKind; point:Point; expiresAt:number; cargoItem?:Skill; fragment?:Blueprint}
+export interface DepartingFisher {point:Point; direction:-1|0|1} // West, resting at the coast, or east.
 export interface PassageState {
   random:number; remaining:number;
   bag:Family[]; recent:PassageKind[]; active:PassageEvent[];
+  departingFishers?:DepartingFisher[];
 }
 
 export const findRadius=45, hazardRadius=19, lowSupplies=6;
+const rowingSpeed=14, fisherHullRadius=18;
 export const passageFamilies:readonly Family[]=['find','wildlife','hazard'];
 const finds:readonly PassageKind[]=['mailbag','cargo','fisher'];
 const advancedItems=skillIds.filter(id=>!basicItems.includes(id));
@@ -119,8 +122,23 @@ function findSite(state:PassageState,r:Region,here:Point,dx:number,dy:number):Po
   }
 }
 
-export function advancePassage(w:World,r:Region,from:Point) {
+function rowFishers(boats:DepartingFisher[],r:Region,ship:Point,dt:number) {
+  for(let i=boats.length-1;i>=0;i--){
+    const boat=boats[i];
+    if(boat.direction){
+      const x=boat.point[0]+boat.direction*rowingSpeed*dt/1000;
+      const next:Point=[x,boat.point[1]];
+      if(x<fisherHullRadius || x>r.width-fisherHullRadius ||
+        r.land.some(coast=>coastDistance(r,next,coast.id)<fisherHullRadius))boat.direction=0;
+      else boat.point=next;
+    }
+    if(distance(ship,boat.point)>sight)boats.splice(i,1);
+  }
+}
+
+export function advancePassage(w:World,r:Region,from:Point,dt=0) {
   const s=w.ship,v=s.voyage,state=v.passage??=newPassage(s.seed);
+  if(state.departingFishers)rowFishers(state.departingFishers,r,s.point,dt);
   for(let i=state.active.length-1;i>=0;i--){
     const event=state.active[i],gap=distance(s.point,event.point);
     if(event.expiresAt<=v.ms || gap>sight+75){state.active.splice(i,1);continue;}
@@ -191,7 +209,8 @@ export function usePassageFind(w:World) {
     case 'fisher':
       observe(w.progress,s.region,event.point,210);
       s.inventory.sailfish++;
-      s.message='渔舟送来旗鱼快帆 ×1，已补绘渔舟周围 210 单位的水面。';break;
+      (state.departingFishers??=[]).push({point:event.point,direction:event.point[0]<s.point[0]?-1:1});
+      s.message='收到旗鱼快帆 ×1，已补绘渔舟周围 210 单位的水面。渔人收起蓝旗，划桨道别。';break;
     default:return false;
   }
   if(event.fragment)s.message+=collectFragment(w,event.fragment);

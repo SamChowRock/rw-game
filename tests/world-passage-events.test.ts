@@ -121,6 +121,51 @@ test('finds can be passed, claimed in reach by an explicit action, and collected
   }
 });
 
+test('replying at the end of an offer leaves the fisher rowing away, with the reward already settled',()=>{
+  const w=openWater('fisher'),s=w.ship,state=s.voyage.passage!;
+  const offer=state.active[0],start:Point=[...offer.point],sails=s.inventory.sailfish;
+  offer.expiresAt=s.voyage.ms+1;
+  offer.fragment='bracing';
+  assert.ok(usePassageFind(w));
+  assert.deepEqual(state.departingFishers?.map(boat=>boat.point),[start]);
+  assert.equal(passageCue(w),undefined);
+  assert.equal(usePassageFind(w),false);
+  assert.equal(s.inventory.sailfish,sails+1);
+  assert.deepEqual(s.fragments.bracing,[village]);
+
+  step(w,1000);
+  const boat=state.departingFishers![0];
+  assert.ok(distance(s.point,boat.point)>distance(s.point,start));
+  assert.ok(distance(start,boat.point)<baseSpeed,'a rowing boat leaves slowly enough to watch');
+  const beforePause=[...boat.point];
+  s.phase='paused';step(w,60000);
+  assert.deepEqual(boat.point,beforePause);
+  s.phase='sailing';
+
+  state.active.push({kind:'mailbag',point:[...s.point],expiresAt:30000});
+  assert.equal(passageCue(w)?.event.kind,'mailbag');
+  assert.ok(usePassageFind(w));
+  assert.equal(usePassageFind(w),false);
+  step(w,20000);
+  assert.equal(state.departingFishers?.length??0,0,'the fisher has rowed beyond sight');
+  assert.equal(s.inventory.sailfish,sails+1);
+});
+
+test('a fisher reaching the coast stays on the water while the captain watches',()=>{
+  const w=openWater('fisher'),s=w.ship,state=s.voyage.passage!;
+  s.point=[75,700];
+  state.active[0].point=[55,700];
+  assert.ok(usePassageFind(w));
+  step(w,50000);
+  const boat=state.departingFishers?.[0];
+  assert.ok(boat,'passing the old offer timeout cannot remove a boat still in sight');
+  assert.ok(boat.point[0]>0&&boat.point[0]<55);
+  const resting=[...boat.point];
+  step(w,2000);
+  assert.deepEqual(boat.point,resting);
+  assert.equal(usePassageFind(w),false);
+});
+
 test('supply barrels appear in both the starter and offshore encounter pools',()=>{
   for(const [sea,point] of [[village,[820,500]],['远星洋',[1500,1400]]] as const){
     const w=openWater('mailbag'),s=w.ship,state=s.voyage.passage!;

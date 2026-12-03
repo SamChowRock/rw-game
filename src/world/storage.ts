@@ -9,7 +9,7 @@ import { passageCatalog, passageFamilies, stockCargo, type PassageState, type Si
 import { creditQuestRewards, normalizeQuestLog } from './quests.ts';
 import { blueprintIds, blueprints, collectFragment, isBlueprint, localBlueprints, shipLimit, syncFittings, upgradeTracks } from './ship-upgrades.ts';
 import { cleanMarkers } from './survey.ts';
-import type { World } from './types.ts';
+import type { Point, Region, World } from './types.ts';
 
 const autoKey='fog-harbor-world-v1', islandKey='fog-harbor-world-island-v1';
 const migratedKey='fog-harbor-world-migrated', legacyKey='fog-harbor-logbook-v1';
@@ -30,22 +30,29 @@ function write(store:Storage,key:string,value:string) {
   try {store.setItem(key,value);return true;} catch {return false;}
 }
 
-function validPassage(state:PassageState,area:string) {
-  const r=regions[area];
+function pointInRegion(p:Point,r:Region) {
+  return point(p)&&p[0]>=0&&p[0]<=r.width&&p[1]>=0&&p[1]<=r.height;
+}
+
+function validPassage(state:PassageState,r:Region) {
   return object(state)&&count(state.random,0xffffffff)&&finite(state.remaining)&&state.remaining>=0&&
     Array.isArray(state.bag)&&state.bag.length<=3&&new Set(state.bag).size===state.bag.length&&state.bag.every(f=>passageFamilies.includes(f))&&
     Array.isArray(state.recent)&&state.recent.length<=3&&state.recent.every(kind=>string(kind)&&Object.hasOwn(passageCatalog,kind))&&
     Array.isArray(state.active)&&state.active.length<=3&&state.active.every(event=>object(event)&&
-      string(event.kind)&&Object.hasOwn(passageCatalog,event.kind)&&finite(event.expiresAt)&&point(event.point)&&
+      string(event.kind)&&Object.hasOwn(passageCatalog,event.kind)&&finite(event.expiresAt)&&pointInRegion(event.point,r)&&
       (event.cargoItem===undefined||event.kind==='cargo'&&skillIds.includes(event.cargoItem))&&
-      (event.fragment===undefined||(event.kind==='cargo'||event.kind==='fisher')&&isBlueprint(event.fragment))&&
-      event.point[0]>=0&&event.point[0]<=r.width&&event.point[1]>=0&&event.point[1]<=r.height);
+      (event.fragment===undefined||(event.kind==='cargo'||event.kind==='fisher')&&isBlueprint(event.fragment)));
 }
 
 function restorePassage(w:World) {
   const {region,voyage}=w.ship,passage=voyage.passage;
   if(passage===undefined)return;
-  if(!validPassage(passage,region)){delete voyage.passage;return;}
+  const r=regions[region];
+  if(!validPassage(passage,r)){delete voyage.passage;return;}
+  if(Array.isArray(passage.departingFishers)){
+    passage.departingFishers=passage.departingFishers.filter(boat=>object(boat)&&pointInRegion(boat.point,r)&&
+      (boat.direction===-1||boat.direction===0||boat.direction===1));
+  }else delete passage.departingFishers;
   for(const event of passage.active){
     if(event.kind==='cargo')stockCargo(passage,event);
     if(event.fragment&&!blueprints[event.fragment].pages.some(page=>page.sea===region)){

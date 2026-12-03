@@ -455,6 +455,28 @@ test('a saved find finishes its fitting, while an island rewind keeps quest-back
   assert.deepEqual(fresh.ship.loadout,[null,null]);
 });
 
+test('a departing fisher resumes off the island after a reload without offering a second sail',()=>{
+  const store=memory(),w=newWorld('normal'),s=w.ship;
+  depart(w);ashore(w);
+  const [x,y]=s.point;
+  s.voyage.passage={random:123,remaining:250,bag:[],recent:['fisher'],active:[
+    {kind:'fisher',point:[x+35,y-40],expiresAt:45000},
+  ]};
+  assert.ok(board(w));assert.ok(castOff(w));
+  s.point=[x,y-40];s.anchorUntil=60000;
+  assert.ok(usePassageFind(w));
+  step(w,500);ashore(w);assert.ok(saveWorld(store,w));
+  const saved=loadWorld(store),boat=saved.ship.voyage.passage?.departingFishers?.[0];
+  assert.ok(boat);
+  const before=[...boat.point],sails=saved.ship.inventory.sailfish;
+  assert.ok(board(saved));assert.ok(castOff(saved));
+  saved.ship.point=[x,y-40];
+  assert.equal(usePassageFind(saved),false);
+  step(saved,500);
+  assert.ok(boat.point[0]>before[0]);
+  assert.equal(saved.ship.inventory.sailfish,sails);
+});
+
 test('a supply barrel survives a reload and its rations can only be salvaged once',()=>{
   const store=memory(),w=newWorld('normal'),s=w.ship;
   depart(w);s.point=[820,500];s.anchorUntil=100000;s.supplies=34;s.used=.5;
