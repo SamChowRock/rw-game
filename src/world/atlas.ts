@@ -1,4 +1,4 @@
-import type {Exit,Kind,Place,Point,Region,Service} from './types.ts';
+import type {Exit,Kind,Place,Point,Region,Service,TideGate} from './types.ts';
 
 export const village='西湾新手村',startPort='西湾邮埠',baseSpeed=30,sight=155;
 export const routeRadius=180;
@@ -401,15 +401,24 @@ Object.values(regions).forEach(sculptRegion);
 dock(village,'fort',westBayLookout,[1415,560],normals.S);
 
 // Lay each approach out relative to its own shore, keeping the old chart and coast IDs intact.
+function tideGate(r:Region,exit:Exit,name:string,posts:TideGate['posts'],normal:Point,halfWidth:number,lane:Point[]){
+  const mark=place(r.id,'seamark',name,lane.at(-1)!);
+  r.tideGate={mark,posts,lane,mouth:{...exit,point:mark.point,normal,halfWidth}};
+}
 for(const r of Object.values(regions))for(const e of r.exits){
-  if(!['归帆灯','望星灯','月轮灯'].includes(e.id))continue;
+  if(!['北风灯','归帆灯','望星灯','月轮灯'].includes(e.id))continue;
   const lamp=r.places.find(p=>p.kind==='beacon'&&p.id===e.id)!;
   const [x,y]=e.point,[nx,ny]=e.normal;
   const side=Math.sign((lamp.point[0]-x)*-ny+(lamp.point[1]-y)*nx);
   const at=(inland:number,across:number):Point=>[x-nx*inland-ny*across*side,y-ny*inland+nx*across*side];
-  if(e.id==='归帆灯'){
-    const mark=place(r.id,'seamark','红桩潮门',at(0,350));
-    r.redPass={mouth:{...e,point:mark.point,halfWidth:20},lane:[lamp.point,at(145,332),at(82,350),mark.point]};
+  if(e.id==='北风灯'){
+    // The return channel rounds the cape from the northern lamp bay to Tide Bay's eastern fairway.
+    if(r.id==='北汊水道')tideGate(r,e,'白桩水道','white',normals.S,28,
+      [lamp.point,[414,1703],[360,1718],[335,1865],[320,1950],[320,2000]]);
+    else tideGate(r,e,'白桩水道','white',normals.E,28,
+      [[2050,1650],[2155,1705],[2255,1780],[2340,1840],[2400,1840]]);
+  }else if(e.id==='归帆灯'){
+    tideGate(r,e,'红桩潮门','red',e.normal,20,[lamp.point,at(145,332),at(82,350),at(0,350)]);
   }else if(e.id==='望星灯'){
     r.starFix={buoys:[place(r.id,'seamark','单闪星标',at(235,205)),place(r.id,'seamark','双闪星标',at(256,323))],
       boat:place(r.id,'seamark','守望水船',at(352,267))};

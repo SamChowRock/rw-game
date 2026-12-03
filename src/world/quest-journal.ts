@@ -1,6 +1,6 @@
 import { button, el, write } from './dom.ts';
 import { acceptQuest, claimQuest, questJournal, type QuestEntry } from './quests.ts';
-import type { World } from './types.ts';
+import type { Ship, World } from './types.ts';
 
 const stateLabel:Record<QuestEntry['state'],string>={
   available:'可领取',active:'已领取',ready:'待交付',claimed:'已领奖',locked:'本局未选',
@@ -15,6 +15,20 @@ function payout(q:QuestEntry){
   if(!q.charts.length)return q.reward;
   const charts=q.charts.join('、')+'小地图';
   return [q.reward,charts].filter(Boolean).join('、');
+}
+
+export function featuredQuest(rows:QuestEntry[],ship:Ship){
+  const pending=rows.filter(q=>q.state!=='claimed'&&q.state!=='locked');
+  const underway=pending.filter(q=>q.state==='active'||q.state==='ready');
+  return pending.find(q=>ship.phase==='ashore'&&q.location===ship.berth)
+    ??underway.find(q=>q.kind==='main')
+    ??underway.find(q=>q.kind==='route')
+    ??pending.find(q=>q.kind!=='route'&&(q.canAccept||q.canClaim))
+    ??pending.find(q=>q.kind!=='route');
+}
+
+function actionLabel(q:QuestEntry){
+  return q.canClaim?'交付并领奖':q.kind==='side'?'领取支线':'领取主线';
 }
 
 function record(q:QuestEntry,chapters:QuestEntry[]){
@@ -60,13 +74,12 @@ export function createQuestJournal(
   journal.addEventListener('keydown',e=>{
     if(e.code==='Space'&&e.target instanceof HTMLElement&&e.target.closest('summary,button'))e.stopPropagation();
   });
-  action.onclick=()=>{
-    const q=current;
-    if(!q)return;
-    const focused=document.activeElement===action;
+  function submit(q:QuestEntry,trigger:HTMLButtonElement){
+    const focused=document.activeElement===trigger;
     act(w=>q.canClaim?claimQuest(w,q.id):acceptQuest(w,q.id));
     if(focused)(current?title:el('quest-history-label')).focus({preventScroll:true});
-  };
+  }
+  action.onclick=()=>{if(current)submit(current,action);};
 
   return (w:World)=>{
     const rows=questJournal(w),s=w.ship;
@@ -77,11 +90,10 @@ export function createQuestJournal(
     const pending=rows.filter(q=>q.kind!=='route'&&q.state!=='claimed');
     const routes=rows.filter(q=>q.kind==='route');
     const selected=routes.filter(q=>q.state!=='available'&&q.state!=='locked');
-    current=pending.find(q=>q.canAccept||q.canClaim)
-      ??pending.find(q=>s.phase==='ashore'&&q.location===s.berth)
-      ??pending.find(q=>q.kind==='main'&&q.state!=='available')
-      ??selected.find(q=>q.state!=='claimed')??pending[0];
-    const others=pending.filter(q=>q!==current),claimed=rows.filter(q=>q.state==='claimed');
+    current=featuredQuest(rows,s);
+    const secondary=pending.filter(q=>q!==current);
+    const local=secondary.filter(q=>q.canAccept||q.canClaim);
+    const others=secondary.filter(q=>!q.canAccept&&!q.canClaim),claimed=rows.filter(q=>q.state==='claimed');
     journal.hidden=!rows.length;
     feature.hidden=!current;
     track.hidden=!current;
@@ -92,16 +104,27 @@ export function createQuestJournal(
       track.dataset.state=q.state;
       write('quest-kind',kindLabel(q,chapters));write('quest-state',stateLabel[q.state]);
       write('quest-title',q.title);write('quest-goal',q.goal);write('quest-progress',q.progress);
-      write('quest-hint','下一步　'+q.hint);
+      write('quest-hint',q.nextStop?'下一站　'+q.nextStop+'。'+q.hint:'下一步　'+q.hint);
       write('quest-reward','奖励　'+payout(q));
       write('quest-desk','领奖地点　'+q.location);
       action.hidden=!q.canAccept&&!q.canClaim;
-      if(!action.hidden)write('quest-action',q.canClaim?'交付并领奖':q.kind==='side'?'领取支线':'领取主线');
+      if(!action.hidden)write('quest-action',actionLabel(q));
       if(!track.hidden){
         write('quest-track-title',(q.kind==='side'?'支线':'主线')+' · '+q.title);
-        write('quest-track-progress',q.state==='ready'?'待交付':q.state==='available'?'待领取':q.progress);
+        write('quest-track-progress',q.nextStop?'下一站 '+q.nextStop:q.state==='ready'?'待交付':q.state==='available'?'待领取':q.progress);
       }
     }
+    const localList=el('quest-local');
+    localList.hidden=!local.length;
+    localList.replaceChildren(...local.map(q=>{
+      const row=document.createElement('div'),detail=document.createElement('details');
+      const label=document.createElement('summary'),terms=document.createElement('p'),take=document.createElement('button');
+      label.textContent=q.title;terms.textContent=q.goal+' 奖励　'+payout(q);
+      detail.append(label,terms);
+      take.type='button';take.textContent=actionLabel(q);take.onclick=()=>submit(q,take);
+      row.append(detail,take);
+      return row;
+    }));
     const choices=routes.filter(q=>q!==current&&q.state!=='claimed');
     el('quest-routes').hidden=!choices.length;
     el('quest-route-note').hidden=selected.length>0;

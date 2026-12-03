@@ -1,14 +1,14 @@
-import { gear, isAid, surveyRadius } from '../game/campaign.ts';
+import { gear, isAid, surveyRadius, type Gear } from '../game/campaign.ts';
 import { difficulties } from '../game/game.ts';
 import { turnHull, wrapBearing } from '../game/helm.ts';
 import { bearing, coastDistance, distance, fogAt, landAt, regions, routeDistance, routeRadius, sight, village, westBayLookout, withinLane } from './atlas.ts';
 import { followNearbyRoute, isRescuedRaft, knownRoute, nextKnownExit, observe, oceanLights, oceanRegions, worldCoverage } from './survey.ts';
 import { arrive, deliveryRewardText, handover, lose } from './harbor.ts';
-import { fastSail, shipLimit, type ShipSlot } from './ship-upgrades.ts';
+import { fastSail, shipLimit, slotNames, type ShipSlot } from './ship-upgrades.ts';
 import { combat, quietWestBayLookout } from './encounters.ts';
 import { advancePassage } from './passage-events.ts';
 import { advanceSeaMonster, leaveMonsterWaters } from './sea-monster.ts';
-import { answeringLights, lampHints, moonWidth, observeLampWaters, recordRedPass, redTide, starWaterOffer, takeStarWater } from './lighthouse.ts';
+import { answeringLights, gateTide, lampHints, litTideGate, moonWidth, observeLampWaters, recordTideGate, starWaterOffer, takeStarWater } from './lighthouse.ts';
 import { recordIslandQuest } from './island-quests.ts';
 import { missingChartHint, missingChartQuest } from './quests.ts';
 import { cruiseHeading, openWaterMotion, recordCoastalMotion, windFor } from './wind.ts';
@@ -39,9 +39,11 @@ export function nearbyRaft(w:World) {
   return nearest(w,p=>p.kind==='raft',s.escort?sight:actionRadius);
 }
 export function rescue(w:World) {
-  const s=w.ship,raft=nearbyRaft(w);
-  const seats=shipLimit(w,'berths');
-  if(!raft||s.aboard>=seats)return false;
+  const s=w.ship;
+  if(s.phase!=='sailing')return false;
+  const raft=nearbyRaft(w),seats=shipLimit(w,'berths');
+  if(!raft){s.message='驶近橙色救生圈后可以救人。';return false;}
+  if(s.aboard>=seats){s.message='救援舱已满，交接乘客后可回来接人。';return false;}
   w.progress.rescued.push(raft.id);
   s.aboard++;
   s.escort=false;
@@ -57,9 +59,10 @@ export function nearbyShore(w:World):Place|undefined {
       return {id:shore.id,name:'中立岛岸',point:s.point,kind:'shore'};
   }
   const [x,y]=s.point;
+  const gate=litTideGate(r,w.progress.lights);
   if(s.latch!=='中立外岸' && Math.min(x,y,r.width-x,r.height-y)<=actionRadius &&
     !r.exits.some(e=>distance(e.point,s.point)<=e.halfWidth+actionRadius)&&
-    !(r.redPass&&w.progress.lights['归帆灯']&&distance(r.redPass.mouth.point,s.point)<=r.redPass.mouth.halfWidth+actionRadius))
+    !(gate&&distance(gate.mouth.point,s.point)<=gate.mouth.halfWidth+actionRadius))
     return {id:'中立外岸',name:'中立外岸',point:s.point,kind:'shore'};
   return undefined;
 }
@@ -160,9 +163,20 @@ export function flash(w:World) {
   return true;
 }
 
+export function gearCooldownSeconds(ship:Ship,id:Gear) {
+  return Math.max(0,Math.ceil(((ship.readyAt[id]??0)-ship.voyage.ms)/1000));
+}
+
 export function cast(w:World,slot:ShipSlot) {
   const s=w.ship, id=s.loadout[slot],now=s.voyage.ms;
-  if(s.phase!=='sailing' || !id || now<(s.readyAt[id]??0)) return false;
+  if(s.phase!=='sailing')return false;
+  if(!id){
+    s.message=slot>=s.loadout.length?'安装领航仪架后可使用槽三。':
+      slotNames[slot]+'是空槽。在正式港或登上友岛后，按 B 装配道具或技能。';
+    return false;
+  }
+  const wait=gearCooldownSeconds(s,id);
+  if(wait){s.message=gear[id].name+'冷却中，'+wait+' 秒后可用。';return false;}
   if (!isAid(id) && !s.inventory[id] && !(id==='flyingfish' && s.rounds[slot])) return false;
   let message=gear[id].name+' · 已发动';
   switch(id) {
@@ -196,7 +210,7 @@ export function cast(w:World,slot:ShipSlot) {
     }
     case 'dolphin':
       if (s.escort || s.aboard>=shipLimit(w,'berths') || !nearest(w,p=>p.kind==='raft')) return false;
-      s.escort=true;message='海豚已就位，可按 R 接应视野内的遇险者。';break;
+      s.escort=true;message='海豚已就位，按 E 接应视野内的遇险者。';break;
     case 'turtle': if(s.shield) return false;s.shield=true;break;
     case 'ray': if(s.charge) return false;s.charge=true;break;
     case 'windlass': if(s.anchorUntil>now) return false;s.anchorUntil=now+1500;break;
@@ -346,7 +360,8 @@ const interpolate=(a:Point,b:Point,t:number):Point=>[a[0]+(b[0]-a[0])*t,a[1]+(b[
 export function offRoute(r:Region,p:Point,lights?:Progress['lights']){
   if(routeDistance(r,p)<=routeRadius)return false;
   if(r.moonStream&&lights?.['月轮灯']&&withinLane(p,r.moonStream.lane,moonWidth))return false;
-  if(r.redPass&&lights?.['归帆灯']&&withinLane(p,r.redPass.lane,r.redPass.mouth.halfWidth))return false;
+  const gate=litTideGate(r,lights);
+  if(gate&&withinLane(p,gate.lane,gate.mouth.halfWidth))return false;
   return true;
 }
 // Points of supplies used in ten seconds at sea.
@@ -414,9 +429,9 @@ function sail(w:World,dt:number) {
   const boundary=next[0]<0 || next[0]>r.width || next[1]<0 || next[1]>r.height;
   const atMouth=(e:Exit)=>along(next,e.point,e.normal)>0&&
     Math.abs(along(next,e.point,[-e.normal[1],e.normal[0]]))<=e.halfWidth;
-  const tideMouth=r.redPass?.mouth;
-  const atRedPass=boundary&&tideMouth&&w.progress.lights[tideMouth.id]&&atMouth(tideMouth);
-  const exit=boundary?(atRedPass?(redTide(previous+dt).open?tideMouth:undefined):r.exits.find(atMouth)):undefined;
+  const gate=boundary?litTideGate(r,w.progress.lights):undefined;
+  const atGate=gate&&atMouth(gate.mouth);
+  const exit=atGate?(gateTide(previous+dt).open?gate.mouth:undefined):boundary?r.exits.find(atMouth):undefined;
   const bounded:Point=[clamp(next[0],r.width),clamp(next[1],r.height)];
   s.point=bounded;
   const land=landAt(r,bounded);
@@ -454,11 +469,11 @@ function sail(w:World,dt:number) {
       s.message='外海尚未开放。请在正式港交付主线「湾口试航」后再通航。';
     } else {
       const other=regions[exit.to];
-      const opposite=atRedPass?other.redPass!.mouth:other.exits.find(e=>e.to===r.id&&e.id===exit.id)!;
-      if(atRedPass)observe(w.progress,r.id,s.point);
+      const opposite=atGate?other.tideGate!.mouth:other.exits.find(e=>e.to===r.id&&e.id===exit.id)!;
+      if(atGate)observe(w.progress,r.id,s.point);
       cross(w,exit,opposite);applyFog(w,s.point);
       observe(w.progress,s.region,s.point);
-      if(atRedPass)recordRedPass(w,r.id);
+      if(atGate)recordTideGate(w,r.id,gate);
       if(!s.hp) lose(w,'驶入未散的海峡浓雾。');
       return;
     }
@@ -470,7 +485,7 @@ function sail(w:World,dt:number) {
   if(land) {
     const p=r.places.find(p=>p.id===land);
     if(p?.kind!=='port') berth(w,land,p);
-  } else if(boundary && !exit&&!atRedPass) berth(w,'中立外岸');
+  } else if(boundary && !exit&&!atGate) berth(w,'中立外岸');
 }
 export function step(w:World,ms:number) {
   if(!Number.isFinite(ms) || ms<=0) return;

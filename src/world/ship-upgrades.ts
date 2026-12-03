@@ -56,8 +56,13 @@ export const isBlueprint=(id:unknown):id is Blueprint=>typeof id==='string'&&Obj
 export const shipSlots=[0,1,2] as const;
 export type ShipSlot=typeof shipSlots[number];
 export const slotNames=['槽一','槽二','槽三'] as const;
-export function slotForKey(code:string){
-  return shipSlots.find(slot=>code==='Digit'+(slot+1)||code==='Numpad'+(slot+1));
+const shiftedDigitSymbols=['!','@','#'] as const;
+export function slotForKey(key:string,shiftKey:boolean){
+  if(!shiftKey)return;
+  return shipSlots.find(slot=>{
+    const digit=String(slot+1);
+    return key==='Digit'+digit||key==='Numpad'+digit||key===digit||key===shiftedDigitSymbols[slot];
+  });
 }
 
 // The original hold purchases are the first two fittings. Their cost and the

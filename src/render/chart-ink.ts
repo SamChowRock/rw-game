@@ -43,7 +43,8 @@ export function paintWater(ctx: CanvasRenderingContext2D, chart: Chart, origin: 
       for(const pt of lane.slice(1))ctx.lineTo(...pt);
       ctx.strokeStyle=color;ctx.lineWidth=1.6/scale;ctx.stroke();
     };
-    if(region.redPass&&known.includes('红桩潮门'))markedLane(region.redPass.lane,'#a14f38');
+    const gate=region.tideGate;
+    if(gate&&known.includes(gate.mark.id))markedLane(gate.lane,gate.posts==='white'?'#365b83':'#a14f38');
     if(region.moonStream&&known.includes('月弧流'))markedLane(region.moonStream.lane,'#28796f');
     if(region.starFix){
       const target=region.starFix.boat.point;
@@ -102,7 +103,7 @@ export function placeGlyph(place: Place, progress: Progress) {
     case 'port': return progress.ports.includes(place.id) ? '■' : '□';
     case 'island': return place.services?.includes('repair') ? '🔧' : '●';
     case 'exit': return '◎';
-    case 'seamark': return place.id==='红桩潮门'?'Ⅱ':place.id==='月弧流'?'☾':place.id==='守望水船'?'⚓':'✧';
+    case 'seamark': return place.id==='红桩潮门'||place.id==='白桩水道'?'Ⅱ':place.id==='月弧流'?'☾':place.id==='守望水船'?'⚓':'✧';
     case 'reef': return '×';
     case 'raft': return '○';
     case 'pirate':

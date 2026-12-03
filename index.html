@@ -40,7 +40,7 @@
 <main id="scene" class="map" aria-label="雾港引航游戏画面" hidden>
   <div id="postcard" class="postcard" aria-hidden="true"></div>
   <canvas id="ocean" aria-hidden="true" hidden></canvas>
-  <canvas id="chart" tabindex="-1" aria-label="船位与周围水域，持续按住方向键转舵并逐渐加速，R 救援，F 打捞或回旗，空格发信" hidden></canvas>
+  <canvas id="chart" tabindex="-1" aria-label="船位与周围水域，持续按住方向键转舵并逐渐加速，E 救援，F 打捞或回旗，空格发信" hidden></canvas>
   <div class="weather-sea" aria-hidden="true"><i></i></div>
   <div class="overlay" id="overlay" hidden><strong id="overlay-title"></strong><span id="overlay-text"></span></div>
   <div class="scene-hud">
@@ -75,9 +75,9 @@
           <div id="port-caption"><span id="port-context">西湾新手村</span><h2 id="port-name">西湾邮埠</h2><p id="port-landmark"></p></div>
           <div id="deck-tools" hidden>
             <div id="fitted-gear" hidden>
-              <button id="use-0" aria-keyshortcuts="1" hidden><span id="gear-name-0"></span> <kbd>1</kbd></button>
-              <button id="use-1" aria-keyshortcuts="2" hidden><span id="gear-name-1"></span> <kbd>2</kbd></button>
-              <button id="use-2" aria-keyshortcuts="3" hidden><span id="gear-name-2"></span> <kbd>3</kbd></button>
+              <button id="use-0" aria-keyshortcuts="Shift+1" hidden><span id="gear-name-0"></span> <kbd>Shift+1</kbd></button>
+              <button id="use-1" aria-keyshortcuts="Shift+2" hidden><span id="gear-name-1"></span> <kbd>Shift+2</kbd></button>
+              <button id="use-2" aria-keyshortcuts="Shift+3" hidden><span id="gear-name-2"></span> <kbd>Shift+3</kbd></button>
             </div>
             <details id="mini-map" open hidden>
               <summary>航行小图</summary>
@@ -92,7 +92,7 @@
                 <p id="passage-detail"></p>
               </div>
               <div id="rescue-offer" class="context-card" hidden>
-                <div class="rescue-head"><strong>遇险者求救</strong><button id="rescue" aria-keyshortcuts="R" aria-describedby="rescue-terms">救援 <kbd>R</kbd></button></div>
+                <div class="rescue-head"><strong>遇险者求救</strong><button id="rescue" aria-keyshortcuts="E" aria-describedby="rescue-terms">救援 <kbd>E</kbd></button></div>
                 <p id="rescue-terms"></p>
               </div>
               <p id="lamp-water" class="context-card" hidden></p>
@@ -139,6 +139,7 @@
                   <button id="quest-action" type="button" hidden></button>
                 </div>
               </article>
+              <div id="quest-local" role="group" aria-label="本地可办任务" hidden></div>
               <details id="quest-routes" hidden>
                 <summary id="quest-routes-label">分区绘图 · 本局三选一</summary>
                 <p id="quest-route-note">在任一正式港选定一份。其余两份本局锁定，对应海域仍可自由航行。</p>
@@ -220,9 +221,10 @@
             <div class="help">
               <section><h3>西湾哨岛与湾口灯</h3><p>从西湾邮埠向东航行，湾口灯以西的南侧红旗标出哨岛。暗灯时首轮齐射会擦中船舷，满血船从 12 点降至 11 点。继续向东，在湾口灯的绿区按空格。灯亮即散雾，哨岛也改为单发，每发红圈定住后有 2.6 秒驶离。以后再经过这里，仍然是单发。</p></section>
               <section><h3>偏航时的海怪</h3><p>外海持续偏航时，留意逼近船身的两道水迹。按提示的方向回舵，8 秒内向航线靠近 40 单位，海怪就会潜下。若它已经浮出，驶回航道或发动旗鱼快帆拉开距离。被追上会损失 2 点船体。</p></section>
-              <section><h3>自由掌舵</h3><p>按住方向键或圆舵转向并逐渐加速，在航行画面拖动也能掌舵。↑＋→ 让船头转向东北。普通帆从静止持续掌舵 8 秒达到本级全速。起步时提速快，随着船速提高，水阻逐渐增大。按住 2 秒约到全速的 32%，4 秒约到 61%，6 秒约到 83%。松舵后船会减速，随后沿风向漂航。重新掌舵会从剩下的速度继续加速。</p><p>开局背包里有 2 件旗鱼快帆。出港前点「背包与装配」（B），在船上槽位里选快帆，每槽一件。航行时点槽位按钮或按数字 1、2、3 发动对应装备。</p><p>在港口或友岛装上「自动巡航」后，距航线 180 单位以内按一次对应数字键，邮船会自动接入航线，沿船头方向通过弯道和岔口。已选目的地且航路已测通时，会优先驶向标记。按方向键可随时接管。</p><p>快帆将推进速度上限提高到常速的 3 倍，持续 4 秒。按住舵从静止加到这一上限约需 2 秒，从普通全速起约需 1.3 秒。自动巡航也会逐渐加速，手动航行时松舵会减速。发动后该槽腾空，同名快帆共用 8 秒冷却。</p><p>P 暂停，M 查海图，J 打开引航台。查阅期间航行暂停，Esc 收起当前窗口或面板。在本页取消暂停，可从原船位继续。</p></section>
+              <section><h3>自由掌舵</h3><p>按住方向键或圆舵转向并逐渐加速，在航行画面拖动也能掌舵。↑＋→ 让船头转向东北。普通帆从静止持续掌舵 8 秒达到本级全速。起步时提速快，随着船速提高，水阻逐渐增大。按住 2 秒约到全速的 32%，4 秒约到 61%，6 秒约到 83%。松舵后船会减速，随后沿风向漂航。重新掌舵会从剩下的速度继续加速。</p><p>开局背包里有 2 件旗鱼快帆。出港前点「背包与装配」（B），在船上槽位里选快帆，每槽一件。航行时按 Shift+1 发动槽一，按 Shift+2 发动槽二。安装领航仪架后，按 Shift+3 发动槽三。点击槽位按钮也能发动装备。空槽会提示到哪里装配，冷却中的装备会提示还要等几秒。</p><p>在港口或友岛装上「自动巡航」后，距航线 180 单位以内按住 Shift，再按巡航所在槽位的数字键，邮船会自动接入航线，沿船头方向通过弯道和岔口。已选目的地且航路已测通时，会优先驶向标记。按方向键可随时接管。</p><p>快帆将推进速度上限提高到常速的 3 倍，持续 4 秒。按住舵从静止加到这一上限约需 2 秒，从普通全速起约需 1.3 秒。自动巡航也会逐渐加速，手动航行时松舵会减速。发动后该槽腾空，同名快帆共用 8 秒冷却。</p><p>P 暂停，M 查海图，J 打开引航台。查阅期间航行暂停，Esc 收起当前窗口或面板。在本页取消暂停，可从原船位继续。游戏会拦截页面收到的刷新、查找和缩放等快捷键。点「全屏游玩」后，游戏会请求键盘锁定，以接收更多组合键。在 Chrome 中长按 Esc 可退出全屏。</p></section>
               <section><h3>港口与友岛存档点</h3><p>驶入正式港，或在友岛系泊后按 E 上岛，航程就会自动保存。在岸上办理岛务、领取任务或换装时，存档也会自动更新。</p><p>航行时，顶栏显示上次存档点。在海上确认返回主界面、刷新或关闭游戏，都会放弃离开存档点后的航程。选「继续游戏」即可从该港口或友岛重新出发。</p></section>
-              <section><h3>接人与交接</h3><p>靠近橙色救生圈，按 R 或点「救援」接一人。接上船后救生圈就从水面和海图上消失，到达下一处存档点时，这次救援就会记入本局。直接驶过或满舱时，可以稍后折返接人。救援舱初始可载 2 人，改装后最多 4 人。</p><p>在灯塔旁按空格发信交接。暗灯要等指针进入绿区，金区点亮得分更高。也可以在友岛上岸后点「交接」，或驶入任一正式港自动交接。每送到一人得 300 分和 1 金币。</p></section>
+              <section><h3>接人与交接</h3><p>靠近橙色救生圈，按 E 接一人。接上船后救生圈就从水面和海图上消失，到达下一处存档点时，这次救援就会记入本局。直接驶过或满舱时，可以稍后折返接人。救援舱初始可载 2 人，改装后最多 4 人。</p><p>在灯塔旁按空格发信交接。暗灯要等指针进入绿区，金区点亮得分更高。也可以在友岛上岸后点「交接」，或驶入任一正式港自动交接。每送到一人得 300 分和 1 金币。</p></section>
+              <section><h3>北风灯的返程近路</h3><p>点亮北风灯，从北汊水道一侧的灯湾沿白桩掌舵。白浪分开时穿过最外一对桩，就到南帆港以东，可接着去双帆灯。桩口通潮、封口各 8 秒，候潮时照常耗粮。首次通过就把白桩水道记入两岸海图。回风口渡可走全天开放的原航口。</p></section>
               <section><h3>远星洋的三盏灯</h3><p>归帆灯会照亮礁尖外的红桩。白浪分开时，从两桩间穿过就能抄近路。望星灯旁有一闪和双闪的星标，各驶近一次，循两线交点寻找守望水船。靠近按空格或点「接取淡水」，每航次最多补 8 点。月轮灯照出带箭纹的月弧流，驶进浪带会被水流推向本侧主航道，随时可以转舵离开。红桩之间和月弧流内都按沿线耗粮。</p></section>
               <section><h3>沿途遭遇</h3><p>漂流物、渔舟和生物会随机出现在船前。驶近漂流物或渔舟 45 单位内，按 F 或点提示打捞、回旗。漂流补给桶缠着白带，每桶最多补 4 点，画面会显示眼下能装多少。余粮低至 6 点时，原本可能漂来邮袋的地方会漂来补给桶。</p><p>铜扣货匣有 1 金币和 1 件随机道具，95% 为低级。向旗语渔舟回旗，每次可得 1 件旗鱼快帆，并补绘渔舟周围 210 单位的水面。只要当地还有缺页，开货匣有 15% 的机会多得一页，渔舟回旗有 25%。每次从当地尚缺的改装图页中等概率选一页。遇到渔网或漂木，转舵绕开橙色圈。</p></section>
               <section><h3>航船改装</h3><p>到正式港的「港口整备」查看每张图纸的海域和对应委托。交付本局可接的对应委托并在图页海域靠过正式港，可得该页，先后均可。本局未选委托的图页，可在当地开货匣或向渔舟回旗寻找。按 B 查看背包「道具」，点选图纸可查已收和尚缺的海域。每种未齐的图纸占一个道具格，装备槽仍可装船具。集齐来自 3 或 4 片不同海域的图页后会自动安装，腾出道具格。</p><p>每装成一件，同类上限升一级。船体为 12、16、20 点，补给为 36、60、90、120 点，救援舱为 2、3、4 人，装配槽从 2 个增至 3 个。船速共 4 级，1 至 4 级的常速依次为 30、36、42、45 单位/秒。轻帆索具、远洋翼帆、风暴桅索可以任意顺序安装，每集齐一种就升一级。</p><p>防潮粮柜和淡水桶架也可依次在正式港花 6、9 金币加装。购买前需在该图所列的 3 片海域各停靠过一座正式港。</p></section>
@@ -266,11 +268,11 @@
       <section id="outfit" aria-labelledby="outfit-title">
         <h3 id="outfit-title" tabindex="-1">船上装配</h3>
         <div class="equip-slots">
-          <label class="field"><span>槽一 <kbd>1</kbd></span><select id="equip-0"></select></label>
-          <label class="field"><span>槽二 <kbd>2</kbd></span><select id="equip-1"></select></label>
-          <label class="field" hidden><span>槽三 <kbd>3</kbd></span><select id="equip-2"></select></label>
+          <label class="field"><span>槽一 <kbd>Shift+1</kbd></span><select id="equip-0"></select></label>
+          <label class="field"><span>槽二 <kbd>Shift+2</kbd></span><select id="equip-1"></select></label>
+          <label class="field" hidden><span>槽三 <kbd>Shift+3</kbd></span><select id="equip-2"></select></label>
         </div>
-        <p class="bag-hint">在正式港或登上友岛后，刚获得的技能和道具即可装入槽位。航行时点装备或按对应数字键发动。</p>
+        <p class="bag-hint">在正式港或登上友岛后，刚获得的技能和道具即可装入槽位。航行时按住 Shift，再按槽位数字键发动装备。</p>
         <p id="outfit-note" hidden></p>
       </section>
       <section id="inventory" aria-labelledby="bag-items-title">

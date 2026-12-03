@@ -39,9 +39,31 @@ export function westBayHint({progress}:World){
 }
 interface Chapter extends QuestDefinition {
   objectives:(p:Progress)=>Objective[];
-  hint:(w:World)=>string;
+  hint:(w:World)=>string|{nextStop:string;hint:string};
   charts?:string[];
 }
+
+function innerBayCourse({progress:p,ship:s}:World){
+  const known=p.charts['潮门湾']?.places??[];
+  if(!p.visited.includes('潮门湾'))
+    return {nextStop:'潮门湾',hint:'从引航港向东穿过引航水道，驶入潮门湾。'};
+  if(!p.lights['北风灯']){
+    if(s.region==='北汊水道')return {nextStop:'北风灯',hint:'沿本区南航道驶向海峡，在雾前的岔口转进西侧灯湾。'};
+    if(s.region==='潮门湾'&&(s.lastPort==='风口渡'||known.includes('北风灯')))
+      return {nextStop:'北风灯',hint:'沿风口渡以北的航道驶到雾前岔口，向东转进灯湾发信。'};
+    return {nextStop:'风口渡',hint:'在潮门湾沿北航道到渡口，继续北上，在雾前的岔口转进北风灯湾。'};
+  }
+  if(!p.visited.includes('北汊水道'))
+    return {nextStop:'北汊水道',hint:'从北风灯湾回到主航道，向北穿过已经散雾的航口。'};
+  if(s.region==='北汊水道')
+    return {nextStop:'白桩水道',hint:'从本区南侧的北风灯湾循白桩候潮，可直达双帆灯所在的潮门湾东航道。也可从原航口折返。'};
+  if(p.lights['双帆灯'])return {nextStop:'浮标群岛',hint:'从潮门湾的东航口穿过双帆灯海峡。'};
+  if(s.region==='浮标群岛')return {nextStop:'双帆灯',hint:'向西驶近双帆灯航口，在雾前转进本侧灯湾。'};
+  if(s.region==='潮门湾'&&(s.lastPort==='南帆港'||known.includes('双帆灯')||known.includes('白桩水道')))
+    return {nextStop:'双帆灯',hint:'在潮门湾东航口的雾前岔口转进北侧灯湾，点灯后向东穿峡。'};
+  return {nextStop:'南帆港',hint:'从潮门湾向东南到港，再沿东航道找双帆灯。'};
+}
+
 const chapters:Chapter[]=[
   {
     id:'main-first',title:'湾口试航',goal:'从西湾邮埠驶入引航港，取得外海航行许可。',reward:{coins:2,item:'turtle'},
@@ -56,11 +78,7 @@ const chapters:Chapter[]=[
       {label:'内湾支线海区',value:innerSeas.filter(id=>p.visited.includes(id)).length,target:2},
       {label:'航标',value:innerLights.filter(id=>p.lights[id]).length,target:2},
     ],
-    hint:({progress:p})=>{
-      if(!p.visited.includes('潮门湾'))return '从引航港向东穿过引航水道，进入潮门湾。';
-      if(!p.visited.includes('北汊水道')||!p.lights['北风灯'])return '从潮门湾北上经风口渡，沿支线点亮北风灯，再穿峡驶入北汊水道。';
-      return '从潮门湾向东南经南帆港，沿支线点亮双帆灯，再向东穿峡驶入浮标群岛。';
-    },
+    hint:innerBayCourse,
   },
   {
     id:'main-four',title:'四海联灯',goal:'驶入四个分区，并累计点亮 8 座海峡航标。',reward:{coins:4,aid:'bearing'},
@@ -136,10 +154,10 @@ export function missingChartHint(p:Progress,quest:QuestDefinition) {
     : '交付「'+quest.title+'」可取得本区小地图。';
 }
 export interface QuestEntry {
-  id:string;title:string;kind:'main'|'route'|'side';location:string;goal:string;hint:string;progress:string;reward:string;charts:string[];
+  id:string;title:string;kind:'main'|'route'|'side';location:string;goal:string;hint:string;nextStop?:string;progress:string;reward:string;charts:string[];
   state:QuestStatus|'available'|'locked';canAccept:boolean;canClaim:boolean;
 }
-type Details=Pick<QuestEntry,'location'|'state'|'progress'|'hint'>;
+type Details=Pick<QuestEntry,'location'|'state'|'progress'|'hint'|'nextStop'>;
 
 function desk(w:World) {
   if(w.ship.phase==='port')return anyPort;
@@ -172,9 +190,11 @@ export function questJournal(w:World):QuestEntry[] {
     const ready=goals.every(g=>g.value>=g.target);
     const unaccepted=isChartCommissionLocked(w.progress,q.id)?'locked':'available';
     const state=status==='claimed'?'claimed':status?(ready?'ready':'active'):unaccepted;
+    const course=q.hint(w);
     const hint=state==='locked'?'该海域可自由航行。':state==='available'&&here!==anyPort?'回任一正式港领取「'+q.title+'」。':
-      state==='available'&&ready?'已有航海记录满足目标，领取后可在本港交付。':q.hint(w);
+      state==='available'&&ready?'已有航海记录满足目标，领取后可在本港交付。':typeof course==='string'?course:course.hint;
     rows.push(entry(w,q,kind,here,{location:anyPort,state,hint,
+      nextStop:state==='active'&&typeof course!=='string'?course.nextStop:undefined,
       progress:goals.map(g=>g.label+' '+g.value+'/'+g.target).join(' · ')},q.charts));
   }
   for(const q of chapters){portRow(q,'main');if(log[q.id]!=='claimed')break;}

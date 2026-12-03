@@ -16,10 +16,13 @@ export interface Place {
   services?:Service[]; tier?:number; address?:'market'|'yard'|'tower'; signal?:string;
 }
 export interface Exit { id:string; to:string; point:Point; normal:Point; halfWidth:number }
+export interface TideGate {
+  mark:Place; mouth:Exit; lane:Point[]; posts:'red'|'white';
+}
 export interface Region {
   id:string; group:string; width:number; height:number; overview:Point;
   places:Place[]; exits:Exit[]; routes:Point[][];
-  redPass?:{mouth:Exit; lane:Point[]};
+  tideGate?:TideGate;
   starFix?:{buoys:[Place,Place]; boat:Place};
   moonStream?:{lane:Point[]; bend:Place};
   fog:{id:string; polygon:Point[]}[];

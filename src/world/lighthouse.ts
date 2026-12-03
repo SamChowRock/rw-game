@@ -1,6 +1,6 @@
 import { distance, regions, segmentFraction, sight, withinLane } from './atlas.ts';
 import { shipLimit } from './ship-upgrades.ts';
-import type { Point, Progress, Region, World } from './types.ts';
+import type { Point, Progress, Region, TideGate, World } from './types.ts';
 
 // Each exit trunk runs from the shared junction to one mouth. Only lit
 // trunks in the same sea can form a through route.
@@ -31,6 +31,7 @@ export function answeringLights(w:World,id:string) {
 }
 
 export const lampHints:Readonly<Partial<Record<string,string>>>={
+  北风灯:'白桩水道亮了。从北汊水道一侧的灯湾循白桩出峡，通潮时可直达潮门湾东航道。',
   归帆灯:'礁尖后有红桩反光。沿桩绕过礁尖，留意桩间的白浪。',
   望星灯:'两只星标一只闪一下，一只闪两下。驶近各取一条方位线。',
   月轮灯:'灯下亮起一道弯月形的浪纹。顺着箭纹入流，船会随水绕弯。',
@@ -54,14 +55,19 @@ export function recordLampMark(w:World,region:string,id:string) {
   chart.places.push(id);
   return true;
 }
-export function redTide(ms:number) {
+export function litTideGate(region:Region,lights?:Progress['lights']){
+  const gate=region.tideGate;
+  return gate&&lights?.[gate.mouth.id]?gate:undefined;
+}
+export function gateTide(ms:number) {
   const phase=ms%16000;
   return {open:phase<8000,seconds:Math.ceil((phase<8000?8000-phase:16000-phase)/1000)};
 }
-export function recordRedPass(w:World,from:string) {
-  const fresh=recordLampMark(w,from,'红桩潮门');
-  recordLampMark(w,w.ship.region,'红桩潮门');
-  w.ship.message+=fresh?' 红桩潮门已记入两岸海图。'+nextLead(w.progress,'红桩潮门'):' 已从红桩近路穿过。';
+export function recordTideGate(w:World,from:string,gate:TideGate) {
+  const id=gate.mark.id,fresh=recordLampMark(w,from,id);
+  recordLampMark(w,w.ship.region,id);
+  w.ship.message+=' '+id+(fresh?'已记入两岸海图。':'已通过。');
+  if(fresh&&id==='红桩潮门')w.ship.message+=nextLead(w.progress,id);
 }
 export const moonWidth=22,moonSpeed=9;
 export function moonCurrent(w:World):Point|undefined {
@@ -119,10 +125,11 @@ export function observeLampWaters(w:World) {
 }
 
 export function lampWaterCue(w:World):string {
-  const s=w.ship,r=regions[s.region],p=w.progress,red=r.redPass;
-  if(red&&p.lights['归帆灯']&&red.lane.some(pt=>distance(s.point,pt)<=sight)){
-    const tide=redTide(s.voyage.ms);
-    return tide.open?'红桩潮门 · 白浪已分开，沿成对红桩穿过（余 '+tide.seconds+' 秒）':'红桩潮门 · 横浪封口，'+tide.seconds+' 秒后通潮。可在桩内等潮。';
+  const s=w.ship,r=regions[s.region],p=w.progress,gate=litTideGate(r,p.lights);
+  if(gate&&withinLane(s.point,gate.lane,sight)){
+    const tide=gateTide(s.voyage.ms);
+    return gate.mark.name+(tide.open?' · 白浪已分开，沿桩穿往'+gate.mouth.to+'（余 '+tide.seconds+' 秒）':
+      ' · 横浪封口，'+tide.seconds+' 秒后通潮。可在桩内等潮。');
   }
   const stars=r.starFix;
   if(stars&&p.lights['望星灯']&&[...stars.buoys,stars.boat].some(b=>distance(s.point,b.point)<=sight)){

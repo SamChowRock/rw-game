@@ -1,11 +1,12 @@
-import { regions } from "../src/world/atlas.ts";
+import { coastDistance, distance, portLocation, regions } from "../src/world/atlas.ts";
 import { cruiseHeading, openWaterMotion, windFor } from "../src/world/wind.ts";
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { newWorld, depart } from '../src/world/harbor.ts';
+import { arrive, newWorld, depart } from '../src/world/harbor.ts';
 import { flash, step } from '../src/world/sailing.ts';
 import { observe, worldCoverage } from '../src/world/survey.ts';
 import type { Point, World } from '../src/world/types.ts';
+import { steerAlong } from './world-pilot.ts';
 
 function sailing(region:string,point:Point) {
   const w=newWorld('normal');
@@ -21,6 +22,75 @@ function pass(w:World,point:Point) {
 function outward(w:World,angle:number) {
   Object.assign(w.ship,{heading:angle,helm:angle,speed:18});
 }
+
+test('the North Wind beacon reveals a two-way tidal passage back to the eastern fairway of Tide Bay',()=>{
+  const w=sailing('北汊水道',[320,1999]),s=w.ship;
+  observe(w.progress,s.region,s.point,620);
+  assert.ok(!w.progress.charts[s.region].places.includes('白桩水道'));
+  const dark=structuredClone(w);
+  outward(dark,Math.PI/2);step(dark,200);
+  assert.equal(dark.ship.region,'北汊水道');
+
+  s.point=regions[s.region].places.find(p=>p.id==='北风灯')!.point;s.voyage.ms=2000;
+  assert.ok(flash(w));assert.match(s.message,/白桩水道/);
+  assert.ok(!w.progress.charts[s.region].places.includes('白桩水道'));
+  s.point=[320,1999];s.voyage.ms=15000;outward(w,Math.PI/2);step(w,500);
+  assert.deepEqual([s.region,s.phase,s.hp],['北汊水道','sailing',12]);
+  step(w,600);
+  assert.equal(s.region,'潮门湾');
+  assert.ok(s.point[0]>2370 && Math.abs(s.point[1]-1840)<2,'arrived at the eastern mouth near South Sail Harbor');
+  assert.ok(w.progress.charts['潮门湾'].places.includes('白桩水道'));
+  assert.ok(w.progress.charts['北汊水道'].places.includes('白桩水道'));
+  outward(w,0);step(w,1000);
+  assert.equal(s.region,'北汊水道');assert.ok(Math.abs(s.point[0]-320)<2);
+  assert.deepEqual(w.progress.crossings,['北风灯']);assert.equal(worldCoverage(w.progress).lights,1);
+});
+
+test('a return voyage from North Fork to South Sail saves sailing time and supplies via the white piles',()=>{
+  function returnToSouthSail(shortcut:boolean){
+    const north=regions['北汊水道'],bay=regions['潮门湾'];
+    const w=sailing(north.id,portLocation('北汊口').place.point),s=w.ship;
+    w.progress.lights['北风灯']='lit';
+    assert.ok(arrive(w,'北汊口'));assert.ok(depart(w));s.seed=6;
+
+    const outward:Point[]=shortcut
+      ? [[744,1730],[630,1740],...north.tideGate!.lane,[320,2050]]
+      : [[744,1730],[695,1860],[625,1970],[620,2050]];
+    const homeward:Point[]=shortcut?bay.tideGate!.lane.slice(0,-1).reverse():[[1000,168],[1000,1000],[1550,1650]];
+    homeward.push(portLocation('南帆港').place.point);
+    function sailLeg(region:string,points:Point[]){
+      assert.equal(s.region,region);
+      for(const target of points){
+        const from=s.point;
+        while(distance(s.point,target)>9 && s.region===region && s.phase==='sailing'){
+          assert.ok(s.voyage.ms<150000,'return course must be navigable');
+          steerAlong(w,from,target);step(w,125);
+        }
+      }
+    }
+    sailLeg(north.id,outward);sailLeg(bay.id,homeward);
+    assert.equal(s.settlement?.port,'南帆港');
+    assert.equal(w.progress.charts[bay.id].places.includes('白桩水道'),shortcut);
+    return {time:s.voyage.ms,supplies:s.settlement.supplies};
+  }
+  const ordinary=returnToSouthSail(false),shortcut=returnToSouthSail(true);
+  assert.ok(shortcut.time+30000<ordinary.time);
+  assert.ok(shortcut.supplies>=ordinary.supplies+3);
+});
+
+test('the full marked width of the white-pile waterway clears the cape on both shores',()=>{
+  for(const region of [regions['北汊水道'],regions['潮门湾']]){
+    const {lane,mouth}=region.tideGate!;
+    for(let i=1;i<lane.length;i++){
+      const a=lane[i-1],b=lane[i],steps=Math.ceil(distance(a,b)/4);
+      for(let j=0;j<=steps;j++){
+        const t=j/steps,p:Point=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+        assert.ok(region.land.every(land=>coastDistance(region,p,land.id)>mouth.halfWidth),
+          region.id+' has land between the posts near '+p);
+      }
+    }
+  }
+});
 
 test('lighting the homeward beacon opens the red-pile crossing at a second mouth on both shores',()=>{
   const w=sailing('断桅群礁',[9653,849]),s=w.ship;

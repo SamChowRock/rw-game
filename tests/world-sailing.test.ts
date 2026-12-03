@@ -44,9 +44,49 @@ test('one cruise activation takes a new ship through the West Bay junctions to t
   assert.equal(s.lastPort,'引航港');
 });
 
-test('number row and keypad select each equipment slot directly while steering keys never cast',()=>{
-  const keys=['Digit2','Numpad3','Digit1','Numpad2','Digit3','Numpad1','ArrowDown','ArrowRight','KeyA'];
-  assert.deepEqual(keys.map(slotForKey),[1,2,0,1,2,0,undefined,undefined,undefined]);
+test('equipment shortcuts require Shift on both the number row and the keypad',()=>{
+  const slots=[['Digit1','Numpad1','1','!'],['Digit2','Numpad2','2','@'],['Digit3','Numpad3','3','#']];
+  for(const [slot,keys] of slots.entries()){
+    for(const key of keys){
+      assert.equal(slotForKey(key,false),undefined,key);
+      assert.equal(slotForKey(key,true),slot,'Shift+'+key);
+    }
+  }
+  for(const key of ['ArrowDown','ArrowRight','KeyE','KeyR','Digit4']){
+    assert.equal(slotForKey(key,true),undefined,key);
+  }
+});
+
+test('using an empty slot tells the player which slot to equip and where',()=>{
+  const w=atSea();
+  for(const [slot,name] of [[0,'槽一'],[1,'槽二']] as const){
+    assert.equal(cast(w,slot),false);
+    assert.ok(w.ship.message.includes(name),w.ship.message);
+    assert.match(w.ship.message,/空/);
+    assert.match(w.ship.message,/港.*B/);
+  }
+  assert.equal(w.ship.inventory.sailfish,2);
+});
+
+test('a second fitted sail reports the remaining shared cooldown and stays equipped',()=>{
+  const w=newWorld('normal');
+  assert.ok(fit(w,0,'sailfish'));assert.ok(fit(w,1,'sailfish'));assert.ok(depart(w));
+  assert.ok(cast(w,0));
+  w.ship.voyage.ms=2500;
+  assert.equal(cast(w,1),false);
+  assert.match(w.ship.message,/旗鱼快帆.*6 秒/);
+  assert.equal(w.ship.loadout[1],'sailfish');
+  assert.equal(w.ship.inventory.sailfish,1);
+});
+
+test('a rescue attempt explains when the ship is out of reach or the cabin is full',()=>{
+  const w=atSea();
+  assert.equal(rescue(w),false);
+  assert.match(w.ship.message,/救生圈/);
+  w.ship.point=[290,500];w.ship.aboard=2;
+  assert.equal(rescue(w),false);
+  assert.match(w.ship.message,/满/);
+  assert.deepEqual(w.progress.rescued,[]);
 });
 
 test('masthead lookout charts distant water and discovers a beacon at 620 units after its 15-second cooldown',()=>{

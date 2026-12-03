@@ -1,9 +1,9 @@
 import { createGPU } from './gpu.js';
 import { Mesh } from './mesh.js';
-import { distance, regions, sight, westBayLookout } from '../world/atlas.ts';
+import { distance, regions, sight, westBayLookout, withinLane } from '../world/atlas.ts';
 import { cellSize, isRescuedRaft, nextKnownExit } from '../world/survey.ts';
 import { activeBearing, nearbyRaft } from '../world/sailing.ts';
-import { linkedTrunks, moonWidth, redTide } from '../world/lighthouse.ts';
+import { gateTide, linkedTrunks, litTideGate, moonWidth } from '../world/lighthouse.ts';
 import { shipLimit } from '../world/ship-upgrades.ts';
 import { missingChartQuest } from '../world/quests.ts';
 import { enemyRange, lookoutRules, lookoutShot, shellRadius } from '../world/encounters.ts';
@@ -203,7 +203,7 @@ function site(c:Pen,w:World,r:Region,p:Place,scale:number,rescueTarget:Place|und
     case 'raft':{
       if(p===rescueTarget){
         ring(c,0,0,14,'#ffe7a1',1.5);
-        caption=s.aboard<shipLimit(w,'berths')?'R · 救援':'救援舱已满';
+        caption=s.aboard<shipLimit(w,'berths')?'E · 救援':'救援舱已满';
         offset=28;
       }
       ring(c,0,0,8,'#15434b',4);ring(c,0,0,6.5,'#fc9553',4.7);
@@ -225,12 +225,12 @@ function site(c:Pen,w:World,r:Region,p:Place,scale:number,rescueTarget:Place|und
   label(c,caption,0,offset/scale,scale);
   c.restore();
 }
-function redPost(c:Pen,p:Point) {
+function gatePost(c:Pen,p:Point,cap:string) {
   c.save();c.translate(...p);
   line(c,[[-4,1],[4,1]],'#e9d8b1',1.2);
   line(c,[[0,0],[0,-9]],'#582f28',3.7);
   line(c,[[0,-2],[0,-4]],'#ffeaca',2.8);
-  polygon(c,[[-3,-8],[0,-13],[3,-8]],'#ff7759');c.restore();
+  polygon(c,[[-3,-8],[0,-13],[3,-8]],cap);c.restore();
 }
 function drawLinkedLights(c:Pen,w:World,r:Region,seconds:number){
   const trunks=linkedTrunks(r,w.progress.lights);
@@ -264,34 +264,37 @@ function lampBeam(c:Pen,origin:Point,target:Point,seconds:number,color:string){
   c.fillStyle=glow;c.beginPath();c.moveTo(0,0);c.arc(0,0,reach,-.095,.095);c.closePath();c.fill();c.restore();
 }
 function drawLampWaters(c:Pen,w:World,r:Region,scale:number,seconds:number){
-  const {ship:s,progress:p}=w,red=r.redPass,stars=r.starFix,moon=r.moonStream;
-  const showRed=red&&p.lights['归帆灯']&&red.lane.some(q=>distance(s.point,q)<sight+50);
+  const {ship:s,progress:p}=w,gate=litTideGate(r,p.lights),stars=r.starFix,moon=r.moonStream;
+  const showGate=gate&&withinLane(s.point,gate.lane,sight+50);
   const showStars=stars&&p.lights['望星灯']&&[...stars.buoys,stars.boat].some(b=>distance(s.point,b.point)<sight+50);
   const showMoon=moon&&p.lights['月轮灯']&&moon.lane.some(q=>distance(s.point,q)<sight+50);
-  if(!showRed&&!showStars&&!showMoon)return;
+  if(!showGate&&!showStars&&!showMoon)return;
   c.save();c.beginPath();c.arc(...s.point,sight,0,tau);c.clip();
   // Keep labels fully inside sight. The surrounding water and light can fade at the edge.
   const canLabel=(p:Point)=>distance(s.point,p)<sight-45/scale;
-  if(showRed){
-    lampBeam(c,red.lane[0],red.lane[1],seconds,'#ffe7a2');
-    const tide=redTide(s.voyage.ms);
-    line(c,red.lane,'#e6b86f23',18);
+  if(showGate){
+    const {lane,mouth}=gate,cap=gate.posts==='white'?'#f7f9e6':'#ff7759';
+    const lamp=r.places.find(p=>p.kind==='beacon'&&p.id===mouth.id);
+    if(lamp?.point===lane[0])lampBeam(c,lamp.point,lane[1],seconds,'#ffe7a2');
+    const tide=gateTide(s.voyage.ms);
+    line(c,lane,'#e6b86f23',18);
     c.save();c.setLineDash([3,8]);c.lineDashOffset=-seconds*8;
-    line(c,red.lane,tide.open?'#fff2baad':'#dbba9868',1.6);c.restore();
-    for(let i=1;i<red.lane.length;i++){
-      const a=red.lane[i-1],b=red.lane[i],length=distance(a,b);
+    line(c,lane,tide.open?'#fff2baad':'#dbba9868',1.6);c.restore();
+    for(let i=1;i<lane.length;i++){
+      const a=lane[i-1],b=lane[i],length=distance(a,b);
       const dx=(b[0]-a[0])/length,dy=(b[1]-a[1])/length;
-      const inset=i===red.lane.length-1?4:0,center:Point=[b[0]-dx*inset,b[1]-dy*inset];
-      const width=red.mouth.halfWidth;
-      redPost(c,[center[0]-dy*width,center[1]+dx*width]);redPost(c,[center[0]+dy*width,center[1]-dx*width]);
-      if(i!==red.lane.length-1)continue;
+      const inset=i===lane.length-1?4:0,center:Point=[b[0]-dx*inset,b[1]-dy*inset];
+      const width=mouth.halfWidth;
+      gatePost(c,[center[0]-dy*width,center[1]+dx*width],cap);
+      gatePost(c,[center[0]+dy*width,center[1]-dx*width],cap);
+      if(i!==lane.length-1)continue;
       c.save();c.translate(...center);c.rotate(Math.atan2(dy,dx));
-      for(let v=-17;v<=17;v+=8){
+      for(let v=3-width;v<=width-3;v+=8){
         if(tide.open&&Math.abs(v)<10)continue;
         const crest=-4+Math.sin(seconds*2+v)*2;
         line(c,[[crest,v-3],[crest-2,v],[crest,v+4]],'#fff4d7',2);
       }
-      c.restore();if(canLabel(center))label(c,tide.open?'红桩潮门 · 通潮':'红桩潮门 · 等潮',center[0]-dx*21,center[1]+13/scale,scale);
+      c.restore();if(canLabel(center))label(c,gate.mark.name+(tide.open?' · 通潮':' · 等潮'),center[0]-dx*21,center[1]+13/scale,scale);
     }
   }
   if(showStars){
@@ -646,7 +649,7 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
     coastline(c,r,v,w);c.restore();c.restore();
     // Keep the actual outer bank distinct from the open navigable passages.
     c.save();c.clip(knownWater(w,r,v));
-    const mouths=r.redPass&&w.progress.lights['归帆灯']?[...r.exits,r.redPass.mouth]:r.exits;
+    const gate=litTideGate(r,w.progress.lights),mouths=gate?[...r.exits,gate.mouth]:r.exits;
     for(const [cx,cy,angle,span] of [[0,0,0,r.width],[r.width,0,Math.PI/2,r.height],
       [r.width,r.height,Math.PI,r.width],[0,r.height,-Math.PI/2,r.height]]){
       const dx=Math.cos(angle),dy=Math.sin(angle);

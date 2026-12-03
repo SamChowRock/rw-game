@@ -3,6 +3,7 @@ import { difficulties, type Difficulty } from './game/game.ts';
 import { conditions } from './game/weather.ts';
 import { relativeWindLabel } from './game/wind.ts';
 import { enableFullscreen } from './platform/fullscreen.ts';
+import { bindGameKeyboard } from './platform/game-keyboard.ts';
 import { createMiniChart } from './render/mini-chart.ts';
 import { createWorldScene } from './render/world-scene.ts';
 import { createTitleMenu, type MenuPage, type Screen } from './title-menu.ts';
@@ -24,7 +25,7 @@ import { notebookControls } from './world/notebook.ts';
 import { createQuestJournal } from './world/quest-journal.ts';
 import { acceptQuest, missingChartHint, missingChartQuest, questJournal, westBayHint } from './world/quests.ts';
 import { createStationPanel } from './world/station-panel.ts';
-import { accelerationSeconds, activeBearing, beaconOffset, cast, discoveredBeacons, flash, moor, nearbyBeacon, nearbyRaft, nearbyShore, offRoute, rescue, steer, step, supplyRate } from './world/sailing.ts';
+import { accelerationSeconds, activeBearing, beaconOffset, cast, discoveredBeacons, flash, gearCooldownSeconds, moor, nearbyBeacon, nearbyRaft, nearbyShore, offRoute, rescue, steer, step, supplyRate } from './world/sailing.ts';
 import { hasCheckpoint, isCurrentWorld, loadCheckpoint, loadWorld, resetWorld, saveWorld, stageWorldOnExit, withSaveLock } from './world/storage.ts';
 import type { Phase, Place, Point, World } from './world/types.ts';
 import { windFor, windMotion } from './world/wind.ts';
@@ -40,6 +41,7 @@ function startSession(savePoint:World,checkpoint=false){
   let pageActive=!document.hidden,previousTime=performance.now(),lastPaint=0,lastHud=0,lastSave=previousTime;
   const ocean=el<HTMLCanvasElement>('ocean'),canvas=el<HTMLCanvasElement>('chart');
   const scene=el('scene');
+  const setFullscreenPlaying=enableFullscreen(document.documentElement,button('fullscreen'),el('display-message'));
   let screen:Screen='title';
   const renderTitle=createTitleMenu(openMenu,continueGame,beginGame);
   let renderer:ReturnType<typeof createWorldScene>|undefined,frameId:number|undefined;
@@ -69,7 +71,6 @@ function startSession(savePoint:World,checkpoint=false){
   const atlas=createChartDialog(()=>world,()=>{persist();refresh();},resetClock);
   const mini=el<HTMLDetailsElement>('mini-map');
   const paintMini=createMiniChart(el<HTMLCanvasElement>('mini-chart'),button('mini-open'));
-  mini.addEventListener('keydown',e=>{if(e.code==='Space')e.stopPropagation();});
   mini.ontoggle=()=>{if(mini.open&&!mini.hidden)paintMini(world,true);};
   const training=practiceStation((mode,score)=>{
     world.progress.practice[mode]=Math.max(world.progress.practice[mode],score);
@@ -275,14 +276,15 @@ function startSession(savePoint:World,checkpoint=false){
         }
         if(s.lastPort===startPort){
           const outfit=s.inventory.sailfish>0&&!s.loadout.includes('sailfish')?'出航前可打开「背包与装配」（B），在船上槽位选旗鱼快帆。':'';
-          return outfit+'沿航线向东，救生圈旁可按 R 接人。'+westBayHint(world);
+          return outfit+'沿航线向东，救生圈旁按 E 接人。'+westBayHint(world);
         }
         if(s.lastPort==='引航港')return world.progress.quests['main-first']==='claimed'?'向东穿过引航水道，进入潮门湾。也可以向西折返湾口灯。':'在港务所交付「湾口试航」，即可驶入外海，并取得潮门湾小地图。';
         if(s.lastPort==='潮门港')return '北去风口渡，东南去南帆港。向南到青帆集可交接乘客、投递邮件和购买补给。';
+        if(s.lastPort==='北汊口'&&world.progress.lights['北风灯'])return '去潮门湾东航道可走白桩水道。先向南驶离石堤，再向西找北风灯。循白桩到浪口，通潮时穿过。';
         return '可在本港整备，或沿航线驶往其他港池和海峡。';
       }
       case 'sailing':
-        if(s.region===village&&!world.progress.tutorial)return '沿主航线向东，救生圈旁可按 R 接人。'+westBayHint(world);
+        if(s.region===village&&!world.progress.tutorial)return '沿主航线向东，救生圈旁按 E 接人。'+westBayHint(world);
         return '沿航线寻找港池和航口。靠近浮标可发信，靠近友岛可以停泊。';
       case 'ashore': return '登岛会自动存档。在这里可以交接乘客、投递邮务或补给。';
       case 'moored': return currentIsland()?'按 E 登上友岛即可存档，也可以留在船上等风。':'船已系稳，可以在这里等风。';
@@ -294,6 +296,7 @@ function startSession(savePoint:World,checkpoint=false){
     const s=world.ship,p=s.phase,port=p==='port',ashore=p==='ashore',sailing=p==='sailing',moored=p==='moored';
     const wasAtStart=scene.hidden;
     scene.hidden=screen!=='game';
+    setFullscreenPlaying(!scene.hidden);
     renderTitle(screen,savePoint);
     if(scene.hidden){
       if(frameId!==undefined)cancelAnimationFrame(frameId);
@@ -486,7 +489,7 @@ function startSession(savePoint:World,checkpoint=false){
     el('alert').hidden=!warnings.length;write('alert',warnings.join('　'));
     el('fitted-gear').hidden=!s.loadout.some(Boolean);
     for(const slot of shipSlots){
-      const id=s.loadout[slot],wait=id?Math.max(0,Math.ceil(((s.readyAt[id]??0)-v.ms)/1000)):0;
+      const id=s.loadout[slot],wait=id?gearCooldownSeconds(s,id):0;
       const b=button('use-'+slot);
       b.hidden=!id;
       if(!id)continue;
@@ -573,55 +576,39 @@ function startSession(savePoint:World,checkpoint=false){
     steer(world,pointerAngle??(x||y?Math.atan2(y,x):null));
   }
   const arrows=['ArrowLeft','ArrowRight','ArrowDown','ArrowUp'];
-  window.addEventListener('keydown',e=>{
-    if(screen!=='game'||e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||confirmation.open||departure.open)return;
-    const target=e.target;
-    if(target instanceof HTMLTextAreaElement||target instanceof HTMLInputElement&&target.name!=='notebook-species-choice')return;
-    if(e.code==='KeyB'&&!atlas.isOpen()&&!training.isOpen()){
-      e.preventDefault();if(!e.repeat)toggleBackpack();return;
-    }
-    if(backpack.open)return;
-    if(e.code==='KeyM'&&!e.repeat&&!training.isOpen()){e.preventDefault();showAtlas();return;}
-    if(atlas.isOpen())return;
+  bindGameKeyboard(()=>screen==='game',(code,target,shiftKey)=>{
+    if(confirmation.open||departure.open||el<HTMLDialogElement>('discard-dialog').open)return false;
+    if(code==='KeyB'&&!atlas.isOpen()&&!training.isOpen()){toggleBackpack();return true;}
+    if(backpack.open)return false;
+    if(code==='KeyM'&&!training.isOpen()){showAtlas();return true;}
+    if(atlas.isOpen())return false;
     if(training.isOpen()){
-      if(e.code==='Space'&&!e.repeat&&target!==button('training-close')){
-        e.preventDefault();tick(performance.now());training.transmit();
-      }
-      return;
+      if(code!=='Space'||target===button('training-close'))return false;
+      tick(performance.now());training.transmit();return true;
     }
-    if(e.code==='KeyJ'&&!e.repeat){e.preventDefault();toggleStation();return;}
-    if(e.code==='Escape'){
-      e.preventDefault();
-      if(!e.repeat){
-        if(station.isOpen())closeStation();
-        else openMenu('title');
-      }
-      return;
+    if(code==='KeyJ'){toggleStation();return true;}
+    if(code==='Escape'){
+      if(station.isOpen())closeStation();
+      else openMenu('title');
+      return true;
     }
-    if(target instanceof HTMLSelectElement)return;
-    if(e.code==='KeyP'&&!e.repeat){e.preventDefault();act(pause);return;}
-    if(station.isOpen()&&(world.ship.phase==='sailing'||el('station-panel').contains(target as Node)))return;
-    if(e.code==='KeyE'&&!e.repeat&&world.ship.phase==='moored'){e.preventDefault();act(goAshore);return;}
-    if(world.ship.phase!=='sailing')return;
-    const slot=slotForKey(e.code);
-    if(slot!==undefined&&world.ship.loadout[slot]){
-      e.preventDefault();if(!e.repeat)act(w=>cast(w,slot));
-    }else if(e.code==='KeyR'){
-      e.preventDefault();
-      if(!e.repeat)act(rescue);
-    }else if(e.code==='KeyF'){
-      e.preventDefault();
-      if(!e.repeat)act(usePassageFind);
-    }else if(arrows.includes(e.code)){
-      e.preventDefault();
+    if(target instanceof HTMLSelectElement)return false;
+    if(code==='KeyP'){act(pause);return true;}
+    if(station.isOpen()&&(world.ship.phase==='sailing'||el('station-panel').contains(target)))return false;
+    if(code==='KeyE'&&!shiftKey&&world.ship.phase==='moored'){act(goAshore);return true;}
+    if(world.ship.phase!=='sailing')return false;
+    const slot=slotForKey(code,shiftKey);
+    if(slot!==undefined)act(w=>cast(w,slot));
+    else if(code==='KeyE'&&!shiftKey)act(rescue);
+    else if(code==='KeyF')act(usePassageFind);
+    else if(arrows.includes(code)){
       if(target instanceof HTMLButtonElement)canvas.focus({preventScroll:true});
-      if(!keys.has(e.code)){tick(performance.now());keys.add(e.code);applyHelm();}
-    }else if(e.code==='Space'&&!e.repeat&&(!(target instanceof HTMLButtonElement)||target===button('action'))){
-      e.preventDefault();act(w=>flash(w));
-    }
-  });
-  window.addEventListener('keyup',e=>{
-    if(keys.delete(e.code)){tick(performance.now());applyHelm();}
+      tick(performance.now());keys.add(code);applyHelm();
+    }else if(code==='Space'&&(!target?.closest('button, summary, input, a[href]')||target===button('action')))act(flash);
+    else return false;
+    return true;
+  },code=>{
+    if(keys.delete(code)){tick(performance.now());applyHelm();}
   });
   function dragControl(node:HTMLElement,centered:boolean){
     let pointer:number|null=null,x=0,y=0,moved=false;
@@ -666,7 +653,6 @@ function startSession(savePoint:World,checkpoint=false){
     }
     foreground();
   });
-  enableFullscreen(document.documentElement,button('fullscreen'),el('display-message'));
   function frame(now:number){
     if(screen!=='game'){frameId=undefined;return;}
     frameId=requestAnimationFrame(frame);

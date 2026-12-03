@@ -85,6 +85,32 @@ test('a new captain must accept a chapter in port and return to claim its reward
   assert.equal(questJournal(w).find(q=>q.id==='main-inner')?.state,'available');
 });
 
+test('the accepted chapter keeps its next stop when a port can also issue or pay a side quest',async()=>{
+  const {acceptQuest,claimQuest,questJournal}=await import('../src/world/quests.ts');
+  const {featuredQuest}=await import('../src/world/quest-journal.ts');
+  const w=newWorld('normal');
+  assert.ok(acceptQuest(w,'main-first'));dock(w,'引航港');assert.ok(claimQuest(w,'main-first'));
+  assert.ok(acceptQuest(w,'main-inner'));
+  w.progress.visited.push('潮门湾');
+  w.progress.sightings.push({kind:'terns',region:village});
+  dock(w,'潮门港');
+  const current=()=>featuredQuest(questJournal(w),w.ship);
+  assert.equal(current()?.title,'两路通邮');
+  assert.equal(current()?.nextStop,'风口渡');
+  assert.ok(acceptQuest(w,'side-wildlife'));
+  const {wildlifeCatalog}=await import('../src/world/passage-events.ts');
+  w.progress.sightings=Object.keys(wildlifeCatalog).map(kind=>({kind:kind as keyof typeof wildlifeCatalog,region:village}));
+  assert.ok(questJournal(w).find(q=>q.id==='side-wildlife')?.canClaim);
+  assert.equal(current()?.id,'main-inner');
+  depart(w);assert.equal(current()?.nextStop,'风口渡');
+  w.progress.visited.push('北汊水道','浮标群岛');
+  Object.assign(w.progress.lights,{'北风灯':'lit','双帆灯':'lit'});
+  dock(w,'浮标站');
+  assert.ok(current()?.canClaim);assert.equal(current()?.id,'main-inner');
+  assert.ok(claimQuest(w,'side-wildlife'));assert.ok(claimQuest(w,'main-inner'));
+  assert.equal(current()?.id,'main-four');
+});
+
 test('the main story uses permanent discoveries, and guides an established captain to the last real strait light',async()=>{
   const {questJournal,acceptQuest,claimQuest}=await import('../src/world/quests.ts');
   const w=newWorld('normal');depart(w);dock(w,'引航港');

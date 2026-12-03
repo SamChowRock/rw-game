@@ -263,7 +263,8 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
     let detail = message ?? (overview ? '点选海区查看局部海图。' : label || (selection ? '已测绘水面' : prompt));
     const berth = overview ? undefined : selection?.place;
     if(!message&&berth?.kind==='seamark'){
-      const note=berth.id==='红桩潮门'?'白浪分开时，掌舵穿过两桩。每 16 秒通潮 8 秒。':
+      const gate=chart.region.tideGate;
+      const note=gate&&berth.id===gate.mark.id?'通往'+gate.mouth.to+'。白浪分开时从两桩之间穿过，每 16 秒通潮 8 秒。':
         berth.id==='守望水船'?'驶近后发信，每航次最多取 8 点补给。':
         berth.id==='月弧流'?'顺着弯流每秒可借 9 单位水速，横切浪带即可离开。':'已从此处取到方位。两条方位线相交处有船。';
       detail+=' · '+note;
