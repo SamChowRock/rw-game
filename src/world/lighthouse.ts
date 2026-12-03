@@ -1,4 +1,5 @@
-import { distance, regions, segmentFraction, sight, withinLane } from './atlas.ts';
+import { actionRadius, distance, regions, segmentFraction, sight, village, westBayLamp, withinLane } from './atlas.ts';
+import { bearingDegrees, compassName } from './labels.ts';
 import { shipLimit } from './ship-upgrades.ts';
 import type { Point, Progress, Region, TideGate, World } from './types.ts';
 
@@ -126,6 +127,20 @@ export function observeLampWaters(w:World) {
 
 export function lampWaterCue(w:World):string {
   const s=w.ship,r=regions[s.region],p=w.progress,gate=litTideGate(r,p.lights);
+  const keeper=s.voyage.keeper;
+  if(s.phase==='sailing'&&s.region===village&&keeper){
+    const elapsed=s.voyage.ms-keeper.since;
+    if(keeper.stage==='atLamp')return elapsed<6000?'守灯人登上灯台，朝你的船回了两闪。「一路顺风！」':'';
+    const lit=p.lights[westBayLamp.id],gap=distance(s.point,westBayLamp.point);
+    if(gap<=actionRadius)return lit?'守灯人放下绳梯。「按空格交接，我到家了。」':
+      '守灯人扶住灯钩。「稳住，等指针进绿区就按空格！」';
+    if(gap<=sight)return s.cruise?'守灯人指向浮标。轻按方向键接管巡航，靠近浮标再松舵。':
+      '守灯人指向浮标。「湾口灯就在那儿，进了浮标圈就松舵。」';
+    const direction=compassName(bearingDegrees(s.point,westBayLamp.point));
+    if(elapsed<8000)return lit?'守灯人指向'+direction+'方。「湾口灯还亮着，捎我回去接班吧。」':
+      '守灯人指向'+direction+'方。「捎我到湾口灯吧。灯一亮，哨岛就会收住齐射。」';
+    return '守灯人指路 · 湾口灯在'+direction+'方';
+  }
   if(gate&&withinLane(s.point,gate.lane,sight)){
     const tide=gateTide(s.voyage.ms);
     return gate.mark.name+(tide.open?' · 白浪已分开，沿桩穿往'+gate.mouth.to+'（余 '+tide.seconds+' 秒）':

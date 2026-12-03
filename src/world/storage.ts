@@ -130,6 +130,9 @@ function parseWorld(raw:string|null):World|null {
       monster.until<=voyage.ms||monster.until>voyage.ms+monsterRules.cooldownMs))delete voyage.seaMonster;
     p.rescued=mergeRescues(p.rescued,voyage.rescued);
     delete voyage.rescued;
+    const keeper=voyage.keeper;
+    if(keeper!==undefined&&(!keeper||!finite(keeper.since)||keeper.since<0||keeper.since>voyage.ms||
+      !(keeper.stage==='aboard'&&w.ship.aboard>0||keeper.stage==='atLamp'&&p.lights['湾口灯'])))delete voyage.keeper;
     const fragments=w.ship.fragments;
     w.ship.fragments={};
     if(object(fragments))for(const id of blueprintIds){

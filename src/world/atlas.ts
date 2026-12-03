@@ -1,6 +1,7 @@
 import type {Exit,Kind,Place,Point,Region,Service,TideGate} from './types.ts';
 
 export const village='西湾新手村',startPort='西湾邮埠',baseSpeed=30,sight=155;
+export const actionRadius=45;
 export const routeRadius=180;
 export const westBayLookout='西湾哨岛';
 export const regions:Record<string,Region>={};
@@ -173,7 +174,7 @@ for(const [id,quays] of Object.entries(ports)){
     route(id,hubs[id],[x,y]);
   }
 }
-place(village,'beacon','湾口灯',[1503,482]);
+export const westBayLamp=place(village,'beacon','湾口灯',[1503,482]);
 regions[village].fog.push({id:'湾口灯',polygon:[[1496,0],[1510,0],[1510,1000],[1496,1000]]});
 function island(id:string,name:string,p:Point,services:Service[],address:Place['address'],landmark:string){
   dock(id,'island',name,p,normals.S,{landmark,services:['outfit',...services],address,signal:services.includes('signal')?'短长短':undefined});

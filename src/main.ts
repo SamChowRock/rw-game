@@ -25,7 +25,7 @@ import { notebookControls } from './world/notebook.ts';
 import { createQuestJournal } from './world/quest-journal.ts';
 import { acceptQuest, missingChartHint, missingChartQuest, questJournal, westBayHint } from './world/quests.ts';
 import { createStationPanel } from './world/station-panel.ts';
-import { accelerationSeconds, activeBearing, beaconOffset, cast, discoveredBeacons, flash, gearCooldownSeconds, moor, nearbyBeacon, nearbyRaft, nearbyShore, offRoute, rescue, steer, step, supplyRate } from './world/sailing.ts';
+import { accelerationSeconds, activeBearing, beaconOffset, cast, discoveredBeacons, flash, gearCooldownSeconds, keeperRaft, moor, nearbyBeacon, nearbyRaft, nearbyShore, offRoute, rescue, steer, step, supplyRate } from './world/sailing.ts';
 import { hasCheckpoint, isCurrentWorld, loadCheckpoint, loadWorld, resetWorld, saveWorld, stageWorldOnExit, withSaveLock } from './world/storage.ts';
 import type { Phase, Place, Point, World } from './world/types.ts';
 import { windFor, windMotion } from './world/wind.ts';
@@ -380,7 +380,7 @@ function startSession(savePoint:World,checkpoint=false){
     write('counts',counts(world.progress));el('victory').hidden=!world.progress.won;
     write('feedback',s.message);
     const track=destinationBearing(world.progress,s.region,s.point);
-    const guide=track||(sailing&&s.region===village&&!world.progress.tutorial?'引航港在东面 →':'');
+    const guide=track||(sailing&&s.region===village&&!world.progress.tutorial&&v.keeper?.stage!=='aboard'?'引航港在东面 →':'');
     el('destination-compass').hidden=!guide||!['sailing','moored','paused'].includes(p);
     write('destination-compass',guide);
     if(!sailing){
@@ -396,6 +396,7 @@ function startSession(savePoint:World,checkpoint=false){
     el('rescue-offer').hidden=!raft;
     if(raft){
       const full=s.aboard>=seats;
+      write('rescue-title',raft===keeperRaft(world)?'有人举灯求救':'遇险者求救');
       button('rescue').disabled=full;
       write('rescue-terms',full?'救援舱已满。交接后可回来接人。':
         '也可稍后回来。接人后每 10 秒耗 '+supplyRate(s.aboard+1,offCourse)+' 点补给。送到灯塔、友岛或正式港可得 '+deliveryRewardText(1)+'。');
@@ -421,6 +422,7 @@ function startSession(savePoint:World,checkpoint=false){
     }
     const lamp=nearbyBeacon(world),already=lamp&&world.progress.lights[lamp.id],rules=difficulties[s.difficulty];
     const waterCue=lampWaterCue(world);
+    el('lamp-water').ariaLive=s.region===village?'polite':'off';
     el('lamp-water').hidden=!waterCue;write('lamp-water',waterCue);
     const motion=windMotion(s,wind);
     write('heading','船头 '+String(compassDegrees(s.heading)).padStart(3,'0')+'°');

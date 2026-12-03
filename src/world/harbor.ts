@@ -117,6 +117,7 @@ export function creditAwards(w:World) {
 }
 export function settlePortVoyage(w:World,id:string,previous:Settlement|null=null) {
   const {ship:s,progress:p}=w;
+  const keeper=s.voyage.keeper?.stage==='aboard';
   const passengers=handover(w);
   const v=s.voyage,seals=p.seals[id]??=[],fresh=earned(v).filter(seal=>!seals.includes(seal));
   seals.push(...fresh);creditAwards(w);
@@ -129,7 +130,8 @@ export function settlePortVoyage(w:World,id:string,previous:Settlement|null=null
     fresh:[...(previous?.fresh??[]),...fresh],freshAids:[...(previous?.freshAids??[]),...freshAids]};
   if(previous?.pendingItems)s.settlement.pendingItems=[...previous.pendingItems,...fresh];
   p.best[id]=Math.max(p.best[id]??0,v.score);
-  return passengers?'已交接 '+passengers+' 人，获得 '+deliveryRewardText(passengers)+'。':'';
+  if(!passengers)return '';
+  return '已交接 '+passengers+' 人，获得 '+deliveryRewardText(passengers)+'。'+(keeper?'守灯人踏上码头，回身向你挥手。':'');
 }
 export function arrive(w:World,id:string) {
   const {ship:s,progress:p}=w;
@@ -164,6 +166,7 @@ export function castOff(w:World) {
 export function handover(w:World,alreadyLitBeacon?:string) {
   const {ship:s}=w, passengers=s.aboard;
   if(!passengers)return 0;
+  if(s.voyage.keeper?.stage==='aboard')delete s.voyage.keeper;
   s.voyage.score+=passengers*pointsPerPassenger;
   s.coins+=passengers*coinsPerPassenger;
   s.voyage.delivered+=passengers;s.aboard=0;

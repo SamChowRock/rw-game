@@ -8,6 +8,7 @@ import { islandCheckpoint, newLogbook } from '../src/game/save.ts';
 import { outposts } from '../src/game/factions.ts';
 import { portLocation, regions, village } from '../src/world/atlas.ts';
 import { usePassageFind, type PassageEvent } from '../src/world/passage-events.ts';
+import { lampWaterCue } from '../src/world/lighthouse.ts';
 import { acceptQuest, claimQuest } from '../src/world/quests.ts';
 import { cast, flash, moor, nearbyRaft, rescue, steer, step } from '../src/world/sailing.ts';
 import type {World} from '../src/world/types.ts';
@@ -22,6 +23,27 @@ function ashore(w:World) {
   const port=regions['潮门湾'].places.find(p=>p.id==='青帆集')!;
   Object.assign(w.ship,{region:'潮门湾',phase:'ashore',berth:port.id,point:[...port.point]});
 }
+
+test('a saved keeper travels with his passenger seat, including across an island stop',()=>{
+  const store=memory(),w=loadWorld(store);
+  assert.ok(startGame(w,'normal'));assert.ok(depart(w));
+  w.ship.point=[290,500];assert.ok(rescue(w));ashore(w);assert.ok(saveWorld(store,w));
+  const raw=JSON.parse(store.getItem(auto)!);
+  function backAtLamp(){
+    const loaded=loadWorld(store);
+    assert.ok(board(loaded));assert.ok(castOff(loaded));
+    Object.assign(loaded.ship,{region:village,point:[1475,482]});
+    return loaded;
+  }
+  assert.match(lampWaterCue(backAtLamp()),/守灯人.*绿区/);
+  raw.ship.aboard=0;
+  store.setItem(auto,JSON.stringify(raw));
+  assert.equal(lampWaterCue(backAtLamp()),'');
+  delete raw.ship.voyage.keeper;raw.ship.aboard=1;
+  store.setItem(auto,JSON.stringify(raw));
+  const legacy=backAtLamp();legacy.ship.point=[640,500];assert.ok(rescue(legacy));
+  assert.doesNotMatch(legacy.ship.message,/守灯人/);
+});
 
 test('an island saves the respite after a sea monster, and stale pursuit data cannot strand a save',()=>{
   const store=memory(),w=loadWorld(store);

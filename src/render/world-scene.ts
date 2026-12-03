@@ -1,8 +1,8 @@
 import { createGPU } from './gpu.js';
 import { Mesh } from './mesh.js';
-import { distance, regions, sight, westBayLookout, withinLane } from '../world/atlas.ts';
+import { distance, regions, sight, westBayLamp, westBayLookout, withinLane } from '../world/atlas.ts';
 import { cellSize, isRescuedRaft, nextKnownExit } from '../world/survey.ts';
-import { activeBearing, nearbyRaft } from '../world/sailing.ts';
+import { activeBearing, keeperRaft, nearbyRaft } from '../world/sailing.ts';
 import { gateTide, linkedTrunks, litTideGate, moonWidth } from '../world/lighthouse.ts';
 import { shipLimit } from '../world/ship-upgrades.ts';
 import { missingChartQuest } from '../world/quests.ts';
@@ -168,7 +168,7 @@ function label(c:Pen,text:string,x:number,y:number,scale:number){
   c.fillStyle='#143d42e8';c.beginPath();c.roundRect(-half,-9,half*2,18,3);c.fill();
   c.fillStyle='#f1edd4';c.fillText(text,0,0);c.restore();
 }
-function site(c:Pen,w:World,r:Region,p:Place,scale:number,rescueTarget:Place|undefined){
+function site(c:Pen,w:World,r:Region,p:Place,scale:number,rescueTarget:Place|undefined,keeper:Place|undefined){
   const s=w.ship;
   c.save();c.translate(...p.point);
   let offset=19,caption=placeName(p,r,w.progress);
@@ -198,9 +198,25 @@ function site(c:Pen,w:World,r:Region,p:Place,scale:number,rescueTarget:Place|und
       const diamond=outline([[0,-10],[8,0],[0,10],[-8,0]]);
       if(lit){ring(c,0,0,15,'#ffe6a126',1,true);c.fillStyle=col;c.fill(diamond);}
       else{c.fillStyle='#204e59';c.fill(diamond);}
-      c.lineWidth=2;c.strokeStyle=col;c.stroke(diamond);break;
+      c.lineWidth=2;c.strokeStyle=col;c.stroke(diamond);
+      if(p===westBayLamp&&s.voyage.keeper?.stage==='atLamp'){
+        const seconds=(s.voyage.ms-s.voyage.keeper.since)/1000;
+        if(seconds>=0&&seconds<2){
+          const pulse=seconds%1;
+          ring(c,0,0,13+24*pulse,`rgba(255,229,151,${1-pulse})`,2.4);
+          ring(c,0,0,12,`rgba(255,239,182,${.7*(1-pulse)})`,1,true);
+        }
+      }
+      break;
     }
     case 'raft':{
+      if(p===keeper){
+        c.save();c.translate(2+2*Math.sin(s.voyage.ms/330),-13);
+        ring(c,0,0,9,'#ffda792b',1,true);
+        line(c,[[-3,-2],[-2,-6],[2,-6],[3,-2]],'#55482d',1.6);
+        polygon(c,[[-3.5,-3],[3.5,-3],[3,3],[-3,3]],'#ffda79');
+        c.restore();caption='有人举灯求救';
+      }
       if(p===rescueTarget){
         ring(c,0,0,14,'#ffe7a1',1.5);
         caption=s.aboard<shipLimit(w,'berths')?'E · 救援':'救援舱已满';
@@ -671,12 +687,12 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
     drawLinkedLights(c,w,r,seconds);
     drawLampWaters(c,w,r,scale,seconds);
     c.setLineDash([2,6]);ring(c,...s.point,sight,'#d9ead78f',.9);c.setLineDash([]);
-    const known=w.progress.charts[r.id]?.places??[],rescueTarget=nearbyRaft(w);
+    const known=w.progress.charts[r.id]?.places??[],rescueTarget=nearbyRaft(w),keeper=keeperRaft(w);
     for(const p of r.places){
       if(p.kind==='seamark'||isRescuedRaft(w.progress,p))continue;
       const [x,y]=p.point;
       const remembered=known.includes(p.id)&&(guided||p.kind!=='beacon');
-      if(intersects(v,x-100,y-100,x+100,y+100)&&(remembered||distance(s.point,p.point)<=sight))site(c,w,r,p,scale,rescueTarget);
+      if(intersects(v,x-100,y-100,x+100,y+100)&&(remembered||distance(s.point,p.point)<=sight))site(c,w,r,p,scale,rescueTarget,keeper);
     }
     for(const event of s.voyage.passage?.active??[]){
       if(distance(s.point,event.point)<=sight)passageSite(c,event,scale,seconds);

@@ -49,6 +49,7 @@ export interface Progress {
 export interface Settlement { port:string; health:number; hullLimit?:number; supplies:number; score:number; delivered:number; lights:number; fresh:Skill[]; freshAids?:Gear[]; pendingItems?:Skill[] }
 export interface Voyage {
   ms:number; score:number; delivered:number; lights:number; groundings:number;
+  keeper?:{stage:'aboard'|'atLamp'; since:number};
   passage?:PassageState; seaMonster?:SeaMonsterState; starWaterTaken?:boolean;
   doubleDelivery:boolean; paidRepair:boolean; approached:string[]; crossedLit:string[]; deliveredAt:string[];
   cleared:string[]; struck:string|null;

@@ -1,7 +1,7 @@
 import { gear, isAid, surveyRadius, type Gear } from '../game/campaign.ts';
 import { difficulties } from '../game/game.ts';
 import { turnHull, wrapBearing } from '../game/helm.ts';
-import { bearing, coastDistance, distance, fogAt, landAt, regions, routeDistance, routeRadius, sight, village, westBayLookout, withinLane } from './atlas.ts';
+import { actionRadius, bearing, coastDistance, distance, fogAt, landAt, regions, routeDistance, routeRadius, sight, village, westBayLamp, westBayLookout, withinLane } from './atlas.ts';
 import { followNearbyRoute, isRescuedRaft, knownRoute, nextKnownExit, observe, oceanLights, oceanRegions, worldCoverage } from './survey.ts';
 import { arrive, deliveryRewardText, handover, lose } from './harbor.ts';
 import { fastSail, shipLimit, slotNames, type ShipSlot } from './ship-upgrades.ts';
@@ -15,7 +15,8 @@ import { cruiseHeading, openWaterMotion, recordCoastalMotion, windFor } from './
 export { windFor } from './wind.ts';
 import type { Exit, Place, Point, Progress, Region, Ship, World } from './types.ts';
 
-const dockRadius=32, actionRadius=45;
+const dockRadius=32;
+const westBayRafts=regions[village].places.filter(place=>place.kind==='raft');
 const unique=(ids:string[],id:string)=>{if(!ids.includes(id)) ids.push(id);};
 const regionOf=(w:World)=>regions[w.ship.region];
 const along=(p:Point,origin:Point,normal:Point)=>(p[0]-origin[0])*normal[0]+(p[1]-origin[1])*normal[1];
@@ -38,16 +39,26 @@ export function nearbyRaft(w:World) {
   if(s.phase!=='sailing')return;
   return nearest(w,p=>p.kind==='raft',s.escort?sight:actionRadius);
 }
+export function keeperRaft(w:World) {
+  if(w.ship.phase!=='sailing'||w.ship.region!==village||
+    westBayRafts.some(raft=>w.progress.rescued.includes(raft.id)))return;
+  return nearest(w,p=>p.kind==='raft',sight);
+}
 export function rescue(w:World) {
   const s=w.ship;
   if(s.phase!=='sailing')return false;
   const raft=nearbyRaft(w),seats=shipLimit(w,'berths');
   if(!raft){s.message='驶近橙色救生圈后可以救人。';return false;}
   if(s.aboard>=seats){s.message='救援舱已满，交接乘客后可回来接人。';return false;}
+  const keeper=raft===keeperRaft(w);
   w.progress.rescued.push(raft.id);
   s.aboard++;
   s.escort=false;
-  s.message='已接起 1 人，救援舱 '+s.aboard+'/'+seats+'。可在灯塔发信、到友岛上岸交接，或驶入正式港自动交接。';
+  const cabin='救援舱 '+s.aboard+'/'+seats+'。';
+  if(keeper){
+    s.voyage.keeper={stage:'aboard',since:s.voyage.ms};
+    s.message='提灯的人攀上甲板，是湾口灯的守灯人。'+cabin;
+  }else s.message='已接起 1 人，'+cabin+'可在灯塔发信、到友岛上岸交接，或驶入正式港自动交接。';
   return true;
 }
 export function nearbyShore(w:World):Place|undefined {
@@ -147,7 +158,9 @@ export function flash(w:World) {
   } else s.message=lamp.name;
   approach(s,lamp.id);
   if(s.aboard) {
+    const returningKeeper=lamp===westBayLamp&&s.voyage.keeper?.stage==='aboard';
     const delivered=handover(w,already?lamp.id:undefined);
+    if(returningKeeper)s.voyage.keeper={stage:'atLamp',since:s.voyage.ms};
     s.message+=' · 已交接 '+delivered+' 人，获得 '+deliveryRewardText(delivered)+'。';
   }
   if(!already){

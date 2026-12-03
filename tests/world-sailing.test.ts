@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { newWorld, depart, arrive, fit, lose, recover } from '../src/world/harbor.ts';
 import { baseSpeed, distance, lampBranch, portLocation, regions, routeDistance, village } from '../src/world/atlas.ts';
 import { activeBearing, bearingTarget, cast, flash, nearbyBeacon, nearbyRaft, rescue, step, steer } from '../src/world/sailing.ts';
+import { lampWaterCue } from '../src/world/lighthouse.ts';
+import { lookoutShot } from '../src/world/encounters.ts';
 import { isMapped, observe } from '../src/world/survey.ts';
 import { slotForKey } from '../src/world/ship-upgrades.ts';
 import type {Point} from '../src/world/types.ts';
@@ -87,6 +89,57 @@ test('a rescue attempt explains when the ship is out of reach or the cabin is fu
   assert.equal(rescue(w),false);
   assert.match(w.ship.message,/满/);
   assert.deepEqual(w.progress.rescued,[]);
+});
+
+test('the first person actually rescued in West Bay guides the ship to the lamp and answers its signal',()=>{
+  const w=atSea(),s=w.ship;
+  s.point=[640,500]; // Sail past the first ring and pick up the second.
+  assert.ok(rescue(w));
+  assert.match(s.message,/守灯人/);
+  assert.match(lampWaterCue(w),/湾口灯.*齐射/);
+  assert.equal(w.progress.destination,null);
+
+  s.point=[1375,500];
+  assert.match(lampWaterCue(w),/浮标/);
+  s.point=[1475,482];s.anchorUntil=60000;
+  assert.match(lampWaterCue(w),/绿区.*空格/);
+  assert.equal(flash(w),false);
+  assert.equal(s.aboard,1);
+  step(w,2000);
+  assert.equal(lookoutShot(w)?.targets.length,3);
+  assert.ok(flash(w));
+  assert.equal(lookoutShot(w)?.targets.length,1);
+  assert.match(lampWaterCue(w),/守灯人.*两闪/);
+  assert.deepEqual([s.aboard,s.coins,s.voyage.score,s.voyage.delivered],[0,1,450,1]);
+  assert.equal(flash(w),false);
+  step(w,7000);
+  assert.equal(lampWaterCue(w),'');
+});
+
+test('the keeper asks for a ride home when the captain already lit the Bay Lamp',()=>{
+  const w=atSea(),s=w.ship;
+  s.point=[1503,482];s.voyage.ms=2000;assert.ok(flash(w));
+  s.point=[1170,500];assert.ok(rescue(w));
+  assert.match(lampWaterCue(w),/湾口灯.*亮.*接班/);
+  s.point=[1503,482];s.voyage.ms=4000;
+  assert.match(lampWaterCue(w),/空格.*交接/);
+  assert.ok(flash(w));
+  assert.match(lampWaterCue(w),/两闪/);
+  assert.deepEqual([s.voyage.lights,s.coins,s.voyage.score],[1,1,450]);
+});
+
+test('landing the keeper at a port ends his directions without lighting the lamp or recasting another passenger',()=>{
+  const w=atSea(),s=w.ship;
+  s.point=[290,500];assert.ok(rescue(w));assert.match(s.message,/守灯人/);
+  s.point=[...portLocation('引航港').place.point];assert.ok(arrive(w,'引航港'));
+  assert.match(s.message,/守灯人.*码头/);
+  assert.equal(w.progress.tutorial,true);
+  assert.equal(w.progress.lights['湾口灯'],undefined);
+  assert.deepEqual([s.aboard,s.coins,s.voyage.delivered],[0,1,1]);
+  assert.ok(depart(w));
+  s.point=[640,500];assert.ok(rescue(w));
+  assert.doesNotMatch(s.message,/守灯人/);
+  s.point=[1503,482];assert.equal(lampWaterCue(w),'');
 });
 
 test('masthead lookout charts distant water and discovers a beacon at 620 units after its 15-second cooldown',()=>{
