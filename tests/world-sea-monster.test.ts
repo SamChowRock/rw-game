@@ -5,6 +5,7 @@ import { depart, fit, newWorld } from '../src/world/harbor.ts';
 import { cast, offRoute, steer, step } from '../src/world/sailing.ts';
 import { activeSeaMonster } from '../src/world/sea-monster.ts';
 import type { Point, World } from '../src/world/types.ts';
+import { windFor } from '../src/world/wind.ts';
 
 // Open water south of the eastbound fairway in Whale Ridge Trench.
 function offshore(seed=17) {
@@ -20,6 +21,63 @@ function awaitWake(w:World) {
   assert.ok(wake?.phase==='wake','sustained deviation brings a visible wake');
   return wake;
 }
+
+for(const [weather,seed,strength] of [['clear',234,2],['overcast',10,19],['storm',79,28]] as const){
+  for(const phase of ['wake','chase'] as const){
+    test(weather+' downwind sailing makes a '+phase+' retreat even on the starter rig',()=>{
+      const w=offshore(seed),s=w.ship;
+      awaitWake(w);
+      if(phase==='chase')step(w,8000);
+      const monster=activeSeaMonster(s)!;
+      assert.equal(monster.phase,phase);
+      const wind=windFor(w);
+      assert.deepEqual([wind.type,wind.speed,wind.heading],[weather,strength,90]);
+      s.anchorUntil=0;steer(w,0);
+      const start=monster.point;
+      step(w,500);
+      if(phase==='chase')assert.ok(Math.abs(distance(monster.point,start)-12)<.01);
+      step(w,1400);
+      assert.equal(s.voyage.seaMonster?.phase,phase);
+      step(w,100);
+      assert.equal(s.voyage.seaMonster?.phase,'cooldown');
+      assert.match(s.message,/顺风.*海怪/);
+      assert.equal(s.hp,12);assert.equal(s.voyage.escaped,false);
+      assert.equal(routeDistance(regions[s.region],s.point),400);
+    });
+  }
+}
+
+test('a brief helm release resets the wind run even between two enemy ticks',()=>{
+  const w=offshore(234),s=w.ship;
+  awaitWake(w);s.anchorUntil=0;steer(w,0);step(w,1000);
+  steer(w,null);step(w,40);
+  steer(w,0);step(w,1960);
+  assert.equal(s.voyage.seaMonster?.phase,'wake');
+  step(w,100);assert.equal(s.voyage.seaMonster?.phase,'cooldown');
+  assert.match(s.message,/顺风.*海怪/);
+});
+
+test('automatic cruise can hold the same downwind run as the wake turns into a chase',()=>{
+  const w=offshore(234),s=w.ship;
+  awaitWake(w);step(w,7200);s.anchorUntil=0;
+  s.cruise=[{region:s.region,point:[4500,1500]}];
+  step(w,800);assert.equal(s.voyage.seaMonster?.phase,'chase');
+  step(w,1100);assert.equal(s.voyage.seaMonster?.phase,'chase');
+  step(w,100);assert.equal(s.voyage.seaMonster?.phase,'cooldown');
+  assert.match(s.message,/顺风.*海怪/);
+});
+
+test('wind escape requires sailing within 45 degrees of downwind under active wind',()=>{
+  for(const [angle,helm,anchored,escapes] of [
+    [45,true,false,true],[46,true,false,false],[90,true,false,false],[180,true,false,false],
+    [0,false,false,false],[0,true,true,false],
+  ] as const){
+    const w=offshore(234),s=w.ship;
+    awaitWake(w);if(!anchored)s.anchorUntil=0;
+    s.heading=angle*Math.PI/180;steer(w,helm?s.heading:null);step(w,2100);
+    assert.equal(s.voyage.seaMonster?.phase,escapes?'cooldown':'wake',String([angle,helm,anchored]));
+  }
+});
 
 test('offshore warnings vary by voyage and leave a grace period on every sustained deviation',()=>{
   const times=new Set<number>();

@@ -5,13 +5,15 @@ import type { Point, Region, Ship } from './types.ts';
 export const monsterRules={
   minWaitMs:6000,maxWaitMs:14000,wakeMs:8000,chaseMs:8000,cooldownMs:30000,
   correction:40,wakeSpeed:40,chaseSpeed:48,escapeRange:140,hitRange:12,damage:2,
+  downwindMs:2000,downwindSpeedFactor:.5,
 } as const;
+const downwindEscape='邮船借顺风甩开了海怪，水迹散去。';
 
 export type SeaMonsterState=
   | {phase:'waiting';until:number}
   | {phase:'cooldown';until:number}
-  | {phase:'wake';until:number;point:Point;initialRouteDistance:number}
-  | {phase:'chase';until:number;point:Point};
+  | {phase:'wake';until:number;point:Point;initialRouteDistance:number;downwindSince?:number}
+  | {phase:'chase';until:number;point:Point;downwindSince?:number};
 
 export function activeSeaMonster(s:Ship){
   const state=s.voyage.seaMonster;
@@ -41,10 +43,24 @@ function wakeOrigin(r:Region,s:Ship):Point|undefined {
   }
 }
 
-export function advanceSeaMonster(s:Ship,r:Region,offCourse:boolean,previous:number){
+function sailingDownwind(s:Ship,bearing:number,velocity:Point,at:number){
+  if((s.helm===null&&!s.cruise)||s.anchorUntil>at)return false;
+  const limit=Math.SQRT1_2-1e-10; // Include both edges of the 45-degree cone.
+  if(Math.cos(s.heading-bearing)<limit)return false;
+  const speed=Math.hypot(...velocity);
+  const along=velocity[0]*Math.cos(bearing)+velocity[1]*Math.sin(bearing);
+  return speed>1e-6&&along>=speed*limit;
+}
+
+export function advanceSeaMonster(s:Ship,r:Region,offCourse:boolean,previous:number,windBearing:number,velocity:Point){
+  const state=s.voyage.seaMonster;
+  if(state?.phase==='wake'||state?.phase==='chase'){
+    // Even a short helm release between enemy ticks interrupts the maneuver.
+    if(sailingDownwind(s,windBearing,velocity,previous))state.downwindSince??=previous;
+    else delete state.downwindSince;
+  }
   const now=Math.floor((s.voyage.ms+1e-8)/enemyTick)*enemyTick;
   if(now<=previous+1e-8)return;
-  const state=s.voyage.seaMonster;
   if(state?.phase==='cooldown'){
     if(now>=state.until)delete s.voyage.seaMonster;
     return;
@@ -66,7 +82,7 @@ export function advanceSeaMonster(s:Ship,r:Region,offCourse:boolean,previous:num
     const point=wakeOrigin(r,s);
     if(!point){state.until=now+2000;return;}
     s.voyage.seaMonster={phase:'wake',point,until:now+monsterRules.wakeMs,initialRouteDistance:routeDistance(r,s.point)};
-    s.message='两道水迹朝船逼近，向航线回舵可以摆脱海怪。';
+    s.message='两道水迹朝船逼近！可以回舵靠近航线，或顺风航行甩开海怪。';
     return;
   }
   const wake=state.phase==='wake',gap=distance(state.point,s.point);
@@ -74,9 +90,11 @@ export function advanceSeaMonster(s:Ship,r:Region,offCourse:boolean,previous:num
     leaveMonsterWaters(s);s.message='邮船转向航线，逼近的水迹散开了。';return;
   }
   if(gap>=monsterRules.escapeRange||(!wake&&now>=state.until)){
-    leaveMonsterWaters(s);s.message='海怪放弃追击，身后的水面平静下来。';return;
+    leaveMonsterWaters(s);
+    s.message=gap>=monsterRules.escapeRange&&state.downwindSince!==undefined?downwindEscape:'海怪放弃追击，身后的水面平静下来。';
+    return;
   }
-  const speed=wake?monsterRules.wakeSpeed:monsterRules.chaseSpeed;
+  const speed=(wake?monsterRules.wakeSpeed:monsterRules.chaseSpeed)*(state.downwindSince===undefined?1:monsterRules.downwindSpeedFactor);
   const travel=Math.min(speed*enemyTick/1000,Math.max(0,gap-(wake?66:0)));
   if(travel>0){
     const t=travel/gap;
@@ -86,11 +104,13 @@ export function advanceSeaMonster(s:Ship,r:Region,offCourse:boolean,previous:num
     }
     state.point=next;
   }
-  if(wake&&now>=state.until){
-    s.voyage.seaMonster={phase:'chase',point:state.point,until:now+monsterRules.chaseMs};
-    s.message='海怪破水追来！驶回航道，或用快帆拉开距离。';
-  }else if(!wake&&gap-travel<=monsterRules.hitRange){
+  if(!wake&&gap-travel<=monsterRules.hitRange){
     s.hp=Math.max(0,s.hp-monsterRules.damage);
     leaveMonsterWaters(s);s.message='海怪撞中船舷，船体损失 '+monsterRules.damage+' 点，随即下潜。';
+  }else if(state.downwindSince!==undefined&&now>=state.downwindSince+monsterRules.downwindMs){
+    leaveMonsterWaters(s);s.message=downwindEscape;
+  }else if(wake&&now>=state.until){
+    s.voyage.seaMonster={phase:'chase',point:state.point,until:now+monsterRules.chaseMs,downwindSince:state.downwindSince};
+    s.message='海怪破水追来！可顺风逃离、驶回航道或发动快帆。';
   }
 }

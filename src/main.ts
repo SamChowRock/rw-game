@@ -488,11 +488,14 @@ function startSession(savePoint:World,checkpoint=false){
     if(monster){
       const nearest:Point=[...s.point],gap=routeDistance(r,s.point,nearest);
       const back=compassName(bearingDegrees(s.point,nearest));
+      const downwind=compassName(wind.heading);
+      const windCue=monster.downwindSince===undefined?'向'+downwind+'顺风掌舵 '+monsterRules.downwindMs/1000+' 秒可脱身':
+        '顺风向'+downwind+' · 再保持 '+Math.max(.1,Math.ceil((monster.downwindSince+monsterRules.downwindMs-v.ms)/100)/10)+' 秒';
       if(monster.phase==='wake'){
         const correction=Math.max(1,Math.ceil(gap-Math.max(routeRadius,monster.initialRouteDistance-monsterRules.correction)));
         const seconds=Math.max(1,Math.ceil((monster.until-v.ms)/1000));
-        warnings.unshift('海怪水迹 · 向'+back+'回舵，靠近航线 '+correction+' 单位（'+seconds+' 秒）');
-      }else warnings.unshift('海怪追击 · 相距 '+Math.round(distance(s.point,monster.point))+' 单位 · 向'+back+'回线或开快帆');
+        warnings.unshift('海怪水迹 · '+windCue+' · 或向'+back+'靠近航线 '+correction+' 单位（'+seconds+' 秒）');
+      }else warnings.unshift('海怪追击 · 相距 '+Math.round(distance(s.point,monster.point))+' 单位 · '+windCue+' · 或向'+back+'回线、开快帆');
     }
     const stormWarning=stormPassageWarning(world);
     if(stormWarning)warnings.unshift(stormWarning);

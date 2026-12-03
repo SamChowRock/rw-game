@@ -474,7 +474,7 @@ function sail(w:World,dt:number) {
   combat(w,r,previous,groundVelocity);
   if(s.supplies && s.hp)advancePassage(w,r,start);
   if(!s.supplies || !s.hp) {lose(w,!s.supplies?'补给耗尽，船只迷航。':'船体受损，船只迷航。');return;}
-  advanceSeaMonster(s,r,offCourse,previous);
+  advanceSeaMonster(s,r,offCourse,previous,wind.bearing,groundVelocity);
   if(!s.hp){lose(w,'海怪撞破船体，邮船迷航。');return;}
   if(exit) {
     if(r.id===village&&w.progress.quests['main-first']!=='claimed'){
