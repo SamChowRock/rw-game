@@ -6,6 +6,7 @@ import { chartShowsPlace, followNearbyRoute, isRescuedRaft, knownRoute, nextKnow
 import { arrive, deliveryRewardText, handover, lose } from './harbor.ts';
 import { fastSail, shipLimit, slotNames, type ShipSlot } from './ship-upgrades.ts';
 import { combat, quietWestBayLookout } from './encounters.ts';
+import { hostileShore } from './pirates.ts';
 import { advancePassage } from './passage-events.ts';
 import { advanceSeaMonster, leaveMonsterWaters } from './sea-monster.ts';
 import { stormPassageRisk, stormWaveDamage } from './storm-passage.ts';
@@ -254,8 +255,7 @@ function berth(w:World,id:string,place?:Place) {
     s.message='哨岛岸边封锁。朝开阔水面转舵即可驶离。';
     return false;
   }
-  const enemy=place?.kind==='fort' || place?.kind==='pirate' && (s.voyage.enemies[id]?.hits??0)<(place.tier??1);
-  if(enemy) {lose(w,'驶上敌占岛');return true;}
+  if(place && hostileShore(s,place)) {lose(w,'驶上敌占岛');return true;}
   if (place?.kind!=='island') {
     s.hp=Math.max(0,s.hp-2);
     if(!s.hp) {lose(w,'中立岸触岸');return true;}
@@ -300,7 +300,7 @@ function cross(w:World,e:Exit,opposite:Exit) {
     delete s.voyage.passage.departingFishers;
   }
   // The bow follows the channel turn. A held compass command keeps its geographic bearing.
-  s.contact=null;s.enemyId=null;s.shots=[];s.net=null;s.snaredUntil=0;s.latch=null;s.voyage.struck=null;s.berthMs=0;
+  s.contact=null;s.pirates=[];s.enemyId=null;s.shots=[];s.net=null;s.latch=null;s.voyage.struck=null;s.berthMs=0;
   unique(w.progress.visited,e.to);unique(w.progress.crossings,e.id);
   if(w.progress.lights[e.id]) unique(s.voyage.crossedLit,e.id);
   recordIslandQuest(w,'cross',e.id);

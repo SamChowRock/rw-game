@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { arrive, board, depart, fit, goAshore, mail, newWorld } from '../src/world/harbor.ts';
 import { portLocation, regions, village } from '../src/world/atlas.ts';
 import { flash, moor, step } from '../src/world/sailing.ts';
+import { choosePostRoute } from '../src/world/post.ts';
 import type { World } from '../src/world/types.ts';
 
 function dock(w:World,port:string) {
@@ -14,6 +15,7 @@ function dock(w:World,port:string) {
 test('the tutorial hand-in opens the ocean and unexplored outer seas admit a ship without a chart',async()=>{
   const {acceptQuest,claimQuest,missingChartQuest}=await import('../src/world/quests.ts');
   const w=newWorld('normal');
+  w.ship.seed=2; // These three crossings have calm enough weather to isolate the quest gate.
   function sailFrom(from:string,to:string){
     const e=regions[from].exits.find(exit=>exit.to===to)!;
     const [nx,ny]=e.normal,heading=Math.atan2(ny,nx);
@@ -111,6 +113,73 @@ test('the accepted chapter keeps its next stop when a port can also issue or pay
   assert.equal(current()?.id,'main-four');
 });
 
+test('each first postal route requires its own letter, entrance light and receiving port',async()=>{
+  const {acceptQuest,claimQuest,creditQuestRewards,questJournal}=await import('../src/world/quests.ts');
+  for(const [direction,home,lamp,port] of [
+    ['north','北汊口','松针灯','松门港'],['east','浮标站','礁门灯','礁南站'],['south','浮标站','红树灯','红树渡'],
+  ] as const){
+    const w=newWorld('normal');
+    Object.assign(w.progress.quests,{'main-first':'claimed','main-inner':'claimed','route-east':'active'});
+    creditQuestRewards(w);
+    const chapter=()=>questJournal(w).find(q=>q.id==='main-four')!;
+    dock(w,port);
+    assert.ok(acceptQuest(w,'main-four'));
+    assert.match(chapter().goal,/首封信/);
+    assert.ok(depart(w));
+    assert.equal(choosePostRoute(w,direction),false);
+    dock(w,port);
+    assert.ok(choosePostRoute(w,direction));
+    assert.equal(choosePostRoute(w,'north'),false);
+    assert.equal(chapter().nextStop,home);
+    assert.equal(claimQuest(w,'main-four'),false);
+    dock(w,home);
+    assert.equal(chapter().nextStop,lamp);
+    w.progress.lights[direction==='north'?'红树灯':'松针灯']='perfect';
+    dock(w,port);
+    assert.equal(claimQuest(w,'main-four'),false);
+    assert.ok(depart(w));
+    const light=regions[w.ship.region].places.find(p=>p.id===lamp)!;
+    w.ship.point=[...light.point];w.ship.voyage.ms=2000;
+    assert.ok(flash(w));
+    assert.equal(chapter().nextStop,port);
+    dock(w,home);
+    assert.equal(claimQuest(w,'main-four'),false);
+    dock(w,port);
+    const before=w.ship.coins;
+    assert.ok(claimQuest(w,'main-four'));
+    assert.equal(w.ship.coins,before+4);
+    assert.ok(w.progress.aids.includes('bearing'));
+    assert.equal(claimQuest(w,'main-four'),false);
+    assert.equal(w.progress.quests['route-east'],'active');
+    assert.ok(questJournal(w).find(q=>q.id==='main-far')?.canAccept);
+  }
+});
+
+test('a captain may leave without the reply, pick it up later, and deliver it once at the home port',async()=>{
+  const {acceptQuest,claimQuest,questJournal}=await import('../src/world/quests.ts');
+  const {featuredQuest}=await import('../src/world/quest-journal.ts');
+  const w=newWorld('normal');
+  Object.assign(w.progress.quests,{'main-first':'claimed','main-inner':'claimed'});
+  w.progress.lights['红树灯']='perfect';
+  dock(w,'浮标站');assert.ok(acceptQuest(w,'main-four'));
+  assert.match(questJournal(w).find(q=>q.id==='main-four')!.goal,/首封信/);
+  assert.ok(choosePostRoute(w,'south'));
+  assert.equal(acceptQuest(w,'side-post-reply'),false);
+  dock(w,'红树渡');assert.ok(claimQuest(w,'main-four'));
+  const coins=w.ship.coins;
+  dock(w,'浮标站');
+  assert.equal(acceptQuest(w,'side-post-reply'),false);
+  assert.ok(questJournal(w).find(q=>q.id==='main-far')?.canAccept);
+  dock(w,'红树渡');assert.ok(acceptQuest(w,'side-post-reply'));
+  assert.ok(depart(w));
+  assert.equal(featuredQuest(questJournal(w),w.ship)?.nextStop,'浮标站');
+  dock(w,'群岛渡');assert.equal(claimQuest(w,'side-post-reply'),false);
+  assert.ok(acceptQuest(w,'main-far'));
+  dock(w,'浮标站');assert.ok(claimQuest(w,'side-post-reply'));
+  assert.equal(w.ship.coins,coins+1);
+  assert.equal(claimQuest(w,'side-post-reply'),false);
+});
+
 test('the main story uses permanent discoveries, and guides an established captain to the last real strait light',async()=>{
   const {questJournal,acceptQuest,claimQuest}=await import('../src/world/quests.ts');
   const w=newWorld('normal');depart(w);dock(w,'引航港');
@@ -122,7 +191,8 @@ test('the main story uses permanent discoveries, and guides an established capta
   w.progress.lights['北风灯']='lit';delete w.progress.lights['鲸背灯'];
   assert.ok(claimQuest(w,'main-inner'));assert.ok(w.progress.aids.includes('survey'));
   assert.ok(fit(w,0,'survey'));
-  assert.ok(acceptQuest(w,'main-four'));assert.ok(claimQuest(w,'main-four'));
+  dock(w,'北汊口');assert.ok(acceptQuest(w,'main-four'));assert.ok(choosePostRoute(w,'north'));
+  dock(w,'松门港');assert.ok(claimQuest(w,'main-four'));
   assert.ok(w.progress.aids.includes('bearing'));assert.ok(fit(w,1,'bearing'));
   assert.ok(acceptQuest(w,'main-far'));assert.ok(claimQuest(w,'main-far'));
   assert.ok(acceptQuest(w,'main-world'));w.progress.lights['湾口灯']='perfect';

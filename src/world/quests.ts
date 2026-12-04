@@ -2,6 +2,7 @@ import { gear } from '../game/campaign.ts';
 import { regions, village } from './atlas.ts';
 import { islandQuestHint, islandQuests } from './island-quests.ts';
 import { isWildlife, speciesCount } from './passage-events.ts';
+import { firstPostChapter, firstPostCourse, postRoutes, replyPost, selectedPostRoute } from './post.ts';
 import { blueprints, creditQuestPages, hasCalledAtSea, hasPage, pagesForQuest, shipLimit } from './ship-upgrades.ts';
 import { oceanLights, oceanRegions, worldCoverage } from './survey.ts';
 import type { Progress, QuestDefinition, QuestStatus, World } from './types.ts';
@@ -13,15 +14,14 @@ const farPassages=[
   {region:'断桅群礁',port:'避礁埠',direction:'向东',light:'归帆灯'},
   {region:'月牙环礁',port:'外环埠',direction:'向北',light:'月轮灯'},
 ];
-const visitedGroups=(p:Progress)=>new Set(oceanRegions.filter(r=>p.visited.includes(r.id)).map(r=>r.group));
 
 // Give one reachable lead from a sea already visited. Opening the journal does
 // not survey a cell or mark a strait as discovered.
-function nextLead(w:World,explore:boolean) {
+function nextLead(w:World) {
   const {progress:p}=w;
   const here=regions[w.ship.region];
   const known=[here,...oceanRegions.filter(r=>r!==here&&p.visited.includes(r.id))];
-  if(explore)for(const r of known){
+  for(const r of known){
     const exit=r.exits.find(e=>e.to!==village&&!p.visited.includes(e.to));
     if(exit)return '从'+r.id+'经'+exit.id+'航口驶入相邻海区。';
   }
@@ -64,7 +64,7 @@ function innerBayCourse({progress:p,ship:s}:World){
   return {nextStop:'南帆港',hint:'从潮门湾向东南到港，再沿东航道找双帆灯。'};
 }
 
-const chapters:Chapter[]=[
+const chapters:(Chapter|typeof firstPostChapter)[]=[
   {
     id:'main-first',title:'湾口试航',goal:'从西湾邮埠驶入引航港，取得外海航行许可。',reward:{coins:2,item:'turtle'},
     charts:['潮门湾'],
@@ -80,19 +80,7 @@ const chapters:Chapter[]=[
     ],
     hint:innerBayCourse,
   },
-  {
-    id:'main-four',title:'四海联灯',goal:'驶入四个分区，并累计点亮 8 座海峡航标。',reward:{coins:4,aid:'bearing'},
-    charts:['远星洋'],
-    objectives:p=>[
-      {label:'分区',value:visitedGroups(p).size,target:4},
-      {label:'航标',value:Math.min(8,worldCoverage(p).lights),target:8},
-    ],
-    hint:w=>{
-      const groups=visitedGroups(w.progress);
-      if(groups.size<4)return '驶入尚未到过的分区。每个分区都可自由航行，亲自穿过航口就会记入日志。';
-      return nextLead(w,false);
-    },
-  },
+  firstPostChapter,
   {
     id:'main-far',title:'远星引航',goal:'驶入远星洋，并点亮望星灯、归帆灯、月轮灯中的任意一座。',reward:{coins:5,item:'windlass'},
     objectives:p=>[
@@ -118,16 +106,12 @@ const chapters:Chapter[]=[
       const {seas,lights}=worldCoverage(p);
       return [{label:'海区',value:seas,target:oceanRegions.length},{label:'航标',value:lights,target:oceanLights.length}];
     },
-    hint:w=>nextLead(w,true),
+    hint:nextLead,
   },
 ];
 
-const chartCommissions:Chapter[]=[
-  {id:'route-north',title:'北岸绘图',approach:'北汊水道北边',lamp:'松针灯',charts:['松门峡','冰镜湾','白夜海','鸣钟群岛']},
-  {id:'route-east',title:'东海绘图',approach:'浮标群岛东边',lamp:'礁门灯',charts:['长礁海','鲸脊海沟','断桅群礁']},
-  {id:'route-south',title:'南岛绘图',approach:'浮标群岛南边',lamp:'红树灯',charts:['红树水巷','珍珠浅湾','月牙环礁','风剪海峡']},
-].map(({id,title,approach,lamp,charts})=>({
-  id,title,charts,reward:{coins:0},goal:'在'+approach+'点亮'+lamp+'，回任一正式港交付。',
+const chartCommissions:Chapter[]=postRoutes.map(({id,name,mouth,lamp,charts})=>({
+  id:'route-'+id,title:name+'绘图',charts:[...charts],reward:{coins:0},goal:'在'+mouth+'点亮'+lamp+'，回任一正式港交付。',
   objectives:p=>[{label:lamp,value:Number(!!p.lights[lamp]),target:1}],
   hint:()=>'到海峡入口时，在进雾前拐入小湾。靠近浮标，等指针进绿区按空格或点「点灯」。',
 }));
@@ -139,7 +123,7 @@ export const wildlifeCommission:Chapter={
   hint:()=>'在航海笔记点选海域，再点「待发现」。根据剪影和线索，到当地的开阔水面观察。',
 };
 const chartRewards=new Map(story.flatMap(q=>(q.charts??[]).map(sea=>[sea,q] as const)));
-const definitions:QuestDefinition[]=[...story,...islandQuests,wildlifeCommission];
+const definitions:QuestDefinition[]=[...story,...islandQuests,wildlifeCommission,replyPost];
 export const questTitle=(id:string)=>definitions.find(q=>q.id===id)?.title??id;
 export function isChartCommissionLocked(p:Progress,id:string) {
   return !p.quests?.[id] && chartCommissions.some(q=>q.id===id) && chartCommissions.some(q=>p.quests?.[q.id]);
@@ -159,9 +143,8 @@ export interface QuestEntry {
 }
 type Details=Pick<QuestEntry,'location'|'state'|'progress'|'hint'|'nextStop'>;
 
-function desk(w:World) {
-  if(w.ship.phase==='port')return anyPort;
-  return w.ship.phase==='ashore'?w.ship.berth:null;
+function atDesk({ship:s}:World,location:string) {
+  return s.phase==='port'?(location===anyPort||s.berth===location):s.phase==='ashore'&&s.berth===location;
 }
 function goodsText({coins,item,aid}:QuestDefinition['reward']) {
   const parts=coins?[coins+' 金币']:[];
@@ -169,9 +152,9 @@ function goodsText({coins,item,aid}:QuestDefinition['reward']) {
   if(aid)parts.push('永久技能「'+gear[aid].name+'」');
   return parts.join('、');
 }
-function entry(w:World,q:QuestDefinition,kind:QuestEntry['kind'],here:string|null,details:Details,charts:string[]=[]):QuestEntry {
+function entry(w:World,q:QuestDefinition,kind:QuestEntry['kind'],details:Details,charts:string[]=[],acceptAt=details.location):QuestEntry {
   const {state,location}=details;
-  const local=here===location;
+  const local=atDesk(w,location);
   const hint=state==='ready'?(local?'可在这里领取奖励。':'前往'+location+'领取奖励。'):details.hint;
   const pages=pagesForQuest(q.id).map(({id,sea})=>{
     const status=hasPage(w,id,sea)?'已收录':hasCalledAtSea(w,sea)?'已在当地靠港':'需在当地靠港';
@@ -179,11 +162,42 @@ function entry(w:World,q:QuestDefinition,kind:QuestEntry['kind'],here:string|nul
   });
   const reward=[goodsText(q.reward),...pages].filter(Boolean).join('、');
   return {id:q.id,title:q.title,kind,goal:q.goal,charts,reward,
-    ...details,hint,canAccept:local&&state==='available',canClaim:local&&state==='ready'};
+    ...details,hint,canAccept:state==='available'&&atDesk(w,acceptAt),canClaim:local&&state==='ready'};
+}
+
+function firstPostEntry(w:World){
+  const {progress:p}=w,q=firstPostChapter,route=selectedPostRoute(p),status=p.quests[q.id];
+  if(!route)return entry(w,q,'main',{
+    state:status??'available',location:'所选邮路的外港',progress:status==='claimed'?'已交付':'待选邮路',
+    hint:'在任一正式港的任务卡上选择邮路。',
+  },q.charts,anyPort);
+
+  const lit=!!p.lights[route.lamp],collected=p.firstPost!.collected;
+  const state=status==='claimed'?'claimed':collected&&lit&&atDesk(w,route.port)?'ready':'active';
+  const course=firstPostCourse(w,route);
+  const letter=state==='claimed'?'首封信已签收':collected?'首封信在船上':'待取首封信';
+  return entry(w,{...q,goal:'从'+route.home+'经'+route.lamp+'，把首封信送到'+route.port+'。'},'main',{
+    state,location:route.port,hint:course.hint,nextStop:state==='active'?course.nextStop:undefined,
+    progress:route.name+'邮路 · '+letter+' · '+route.lamp+(lit?'已亮':'待点亮'),
+  },q.charts);
+}
+
+function replyEntry(w:World){
+  const {progress:p}=w,route=selectedPostRoute(p);
+  if(!route||p.quests[firstPostChapter.id]!=='claimed')return;
+  const status=p.quests[replyPost.id];
+  if(!status&&!atDesk(w,route.port))return;
+  const state=!status?'available':status==='claimed'?'claimed':atDesk(w,route.home)?'ready':'active';
+  const goal='把'+route.port+'的回信捎回'+route.home+'。';
+  return entry(w,{...replyPost,goal},'side',{
+    state,location:route.home,hint:'循'+route.lamp+'返航，到'+route.home+'的港务所交回信。',
+    nextStop:state==='active'?route.home:undefined,
+    progress:state==='available'?'回信待取':state==='claimed'?'回信已签收':'回信在船上',
+  },[],route.port);
 }
 
 export function questJournal(w:World):QuestEntry[] {
-  const here=desk(w),log=w.progress.quests,rows:QuestEntry[]=[];
+  const log=w.progress.quests,rows:QuestEntry[]=[];
   function portRow(q:Chapter,kind:QuestEntry['kind']){
     const status=log[q.id];
     const goals=q.objectives(w.progress);
@@ -191,18 +205,24 @@ export function questJournal(w:World):QuestEntry[] {
     const unaccepted=isChartCommissionLocked(w.progress,q.id)?'locked':'available';
     const state=status==='claimed'?'claimed':status?(ready?'ready':'active'):unaccepted;
     const course=q.hint(w);
-    const hint=state==='locked'?'该海域可自由航行。':state==='available'&&here!==anyPort?'回任一正式港领取「'+q.title+'」。':
+    const hint=state==='locked'?'该海域可自由航行。':state==='available'&&!atDesk(w,anyPort)?'回任一正式港领取「'+q.title+'」。':
       state==='available'&&ready?'已有航海记录满足目标，领取后可在本港交付。':typeof course==='string'?course:course.hint;
-    rows.push(entry(w,q,kind,here,{location:anyPort,state,hint,
+    rows.push(entry(w,q,kind,{location:anyPort,state,hint,
       nextStop:state==='active'&&typeof course!=='string'?course.nextStop:undefined,
       progress:goals.map(g=>g.label+' '+g.value+'/'+g.target).join(' · ')},q.charts));
   }
-  for(const q of chapters){portRow(q,'main');if(log[q.id]!=='claimed')break;}
+  for(const q of chapters){
+    if('objectives' in q)portRow(q,'main');
+    else rows.push(firstPostEntry(w));
+    if(log[q.id]!=='claimed')break;
+  }
+  const reply=replyEntry(w);
+  if(reply)rows.push(reply);
   if(log['main-first']==='claimed')for(const q of chartCommissions)portRow(q,'route');
   for(const q of islandQuests){
     const state=log[q.id]??'available';
-    if(state==='available'&&here!==q.island)continue;
-    rows.push(entry(w,q,'side',here,{location:q.island,state,progress:state==='ready'||state==='claimed'?'目标 1/1':'目标 0/1',
+    if(state==='available'&&!atDesk(w,q.island))continue;
+    rows.push(entry(w,q,'side',{location:q.island,state,progress:state==='ready'||state==='claimed'?'目标 1/1':'目标 0/1',
       hint:islandQuestHint(w,q)}));
   }
   if(w.progress.sightings.some(isWildlife)||log[wildlifeCommission.id])portRow(wildlifeCommission,'side');
@@ -226,6 +246,9 @@ export function claimQuest(w:World,id:string) {
   w.ship.message='已交付「'+q.title+'」'+(goods?'，获得'+goods:'')+'。'+
     (q.charts.length?'取得小地图 · '+q.charts.join('、')+'。':'')+pages.join('')+
     (waiting.size?'待到'+[...waiting].join('、')+'的正式港领取当地图页。':'');
+  const route=selectedPostRoute(w.progress);
+  if(route&&id===firstPostChapter.id)w.ship.message=route.port+'签收了首封信。可在这里捎一封回信给'+route.home+'。'+w.ship.message;
+  if(route&&id===replyPost.id)w.ship.message=route.home+'收到了来自'+route.port+'的回信。'+w.ship.message;
   return true;
 }
 
@@ -262,7 +285,7 @@ export function normalizeQuestLog(raw:unknown):Progress['quests'] {
       else if(recorded.length===1)log[id]='active';
     }
   }
-  for(const {id} of [...islandQuests,wildlifeCommission]){
+  for(const {id} of [...islandQuests,wildlifeCommission,replyPost]){
     const state=saved[id];
     if(state==='active'||state==='ready'||state==='claimed')log[id]=state;
   }

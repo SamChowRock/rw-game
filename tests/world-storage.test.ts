@@ -24,6 +24,48 @@ function ashore(w:World) {
   Object.assign(w.ship,{region:'潮门湾',phase:'ashore',berth:port.id,point:[...port.point]});
 }
 
+test('island saves resume both pirate ships and preserve single-ship voyages from older saves',()=>{
+  const store=memory(),w=loadWorld(store),s=w.ship;
+  assert.ok(startGame(w,'normal'));assert.ok(depart(w));
+  const r=regions['浮标群岛'],berth=r.places.find(p=>p.kind==='pirate')!,island=r.places.find(p=>p.kind==='island')!;
+  Object.assign(s,{region:r.id,point:[island.point[0],island.point[1]-40],anchorUntil:60000});
+  step(w,200);
+  const flanker=s.pirates[1];
+  s.net={at:s.voyage.ms,point:[...flanker.position]};
+  step(w,100);
+  const [lead,caught]=s.pirates;
+  assert.equal(lead.snaredUntil,0);
+  assert.ok(caught.snaredUntil>s.voyage.ms);
+  assert.ok(moor(w));assert.ok(goAshore(w));
+  assert.ok(saveWorld(store,w));
+  const loaded=loadWorld(store);
+  assert.deepEqual(loaded.ship.pirates,[lead,caught]);
+  assert.ok(board(loaded));assert.ok(castOff(loaded));
+  step(loaded,100);
+  assert.deepEqual(loaded.ship.pirates[1].position,caught.position);
+  assert.notDeepEqual(loaded.ship.pirates[0].position,lead.position);
+
+  const legacy=JSON.parse(store.getItem(auto)!);
+  delete legacy.ship.pirates;
+  const {phase,position,target,since}=caught;
+  legacy.ship.contact={phase,position,target,since};
+  legacy.ship.snaredUntil=caught.snaredUntil;
+  legacy.ship.voyage.enemies[berth.id].hits=1;
+  store.setItem(auto,JSON.stringify(legacy));
+  const old=loadWorld(store);
+  assert.equal(old.ship.phase,'ashore');
+  assert.deepEqual(old.ship.pirates,[{...caught,patrolIndex:0}]);
+  assert.deepEqual(old.ship.voyage.enemies[berth.id].hits,[1]);
+
+  legacy.ship.contact=null;legacy.ship.enemyId=null;
+  legacy.ship.voyage.enemies[berth.id].hits=2;
+  store.setItem(auto,JSON.stringify(legacy));
+  const cleared=loadWorld(store);
+  assert.ok(board(cleared));assert.ok(castOff(cleared));
+  cleared.ship.point=[...berth.point];step(cleared,100);
+  assert.equal(cleared.ship.phase,'moored','a berth already cleared in the old save stays neutral');
+});
+
 test('a saved keeper travels with his passenger seat, including across an island stop',()=>{
   const store=memory(),w=loadWorld(store);
   assert.ok(startGame(w,'normal'));assert.ok(depart(w));

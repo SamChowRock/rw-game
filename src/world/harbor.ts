@@ -3,6 +3,7 @@ import { isDifficulty, type Difficulty } from '../game/game.ts';
 import { mailReward, prices, resalePrice, type Goods } from '../game/islands.ts';
 import { distance, portLocation, regions, startPort } from './atlas.ts';
 import { recordIslandQuest } from './island-quests.ts';
+import { collectFirstLetter } from './post.ts';
 import { blueprints, creditQuestPages, fastSail, shipLimit, supplyOffer, syncFittings, upgradeTracks, type ShipSlot } from './ship-upgrades.ts';
 import { observe } from './survey.ts';
 import type { Place, Settlement, Ship, Voyage, World } from './types.ts';
@@ -19,8 +20,8 @@ function voyage():Voyage {
 function newSeed() {return Math.floor(Math.random()*0x100000000);}
 function transient() {
   return {heading:0,yaw:0,speed:0,helm:null,berthMs:0,
-    fog:null,contact:null,enemyId:null,shots:[],net:null,
-    snaredUntil:0,readyAt:{},boostUntil:0,anchorUntil:0,bearingUntil:0,bearingId:null,bearingReading:null,
+    fog:null,contact:null,pirates:[],enemyId:null,shots:[],net:null,
+    readyAt:{},boostUntil:0,anchorUntil:0,bearingUntil:0,bearingId:null,bearingReading:null,
     shield:false,escort:false,charge:false,cruise:null};
 }
 export function newWorld(difficulty?:Difficulty):World {
@@ -144,7 +145,7 @@ export function arrive(w:World,id:string) {
   if(id==='引航港')p.tutorial=true;
   tieUp(w,id);recordIslandQuest(w,'arrive',id);
   const pages=creditQuestPages(w);
-  s.message='抵达'+id+'，船体已修复，补给已装满。'+delivery+pages.join('');return true;
+  s.message='抵达'+id+'，船体已修复，补给已装满。'+delivery+collectFirstLetter(w)+pages.join('');return true;
 }
 
 function island(w:World):Place|undefined {

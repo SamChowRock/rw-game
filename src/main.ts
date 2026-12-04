@@ -11,6 +11,7 @@ import { distance, regions, routeDistance, routeRadius, startPort, village, wate
 import { createAchievementFeed } from './world/achievement-feed.ts';
 import { backpackControls } from './world/backpack.ts';
 import { lookoutShot } from './world/encounters.ts';
+import { hostileShore } from './world/pirates.ts';
 import { activeSeaMonster, monsterRules } from './world/sea-monster.ts';
 import { createChartDialog } from './world/chart-dialog.ts';
 import { dockControls } from './world/dock-ui.ts';
@@ -23,6 +24,7 @@ import { practiceStation } from './world/practice.ts';
 import { lowSupplies, passageCatalog, passageCue, usePassageFind } from './world/passage-events.ts';
 import { notebookControls } from './world/notebook.ts';
 import { createQuestJournal } from './world/quest-journal.ts';
+import { firstPostChapter, replyPost } from './world/post.ts';
 import { acceptQuest, missingChartHint, missingChartQuest, questJournal, westBayHint } from './world/quests.ts';
 import { createStationPanel } from './world/station-panel.ts';
 import { accelerationSeconds, activeBearing, beaconOffset, cast, discoveredBeacons, flash, gearCooldownSeconds, keeperRaft, moor, nearbyBeacon, nearbyRaft, nearbyShore, offRoute, reefImpactTitle, rescue, steer, step, supplyRate } from './world/sailing.ts';
@@ -467,8 +469,7 @@ function startSession(savePoint:World,checkpoint=false){
     const shore=nearbyShore(world);
     button('moor').hidden=!shore;
     if(shore){
-      const sunk=shore.kind==='pirate'&&(v.enemies[shore.id]?.hits??0)>=(shore.tier??1);
-      const hostile=shore.kind==='fort'||shore.kind==='pirate'&&!sunk;
+      const hostile=hostileShore(s,shore);
       write('moor',shore.kind==='island'?'友岛 · 靠泊'+shore.name:shore.kind==='port'?'驶入'+shore.name:hostile?'敌岛 · 登岸将迷航':'中立岸 · 靠岸 −2');
     }
     const warnings:string[]=[];
@@ -483,7 +484,11 @@ function startSession(savePoint:World,checkpoint=false){
       if(shot.phase==='locked')warnings.unshift(volley+' · 驶出红圈（'+Math.ceil(shot.remainingMs/1000)+' 秒）');
       if(shot.phase==='impact'&&shot.round<shot.fire.rounds)warnings.unshift(volley+' · 正在装填');
     }else if(s.contact?.phase==='warning')warnings.push('岸炮瞄准，驶离红圈');
-    if(s.contact?.phase==='chase')warnings.push(s.snaredUntil>v.ms?'海盗已触网':'海盗追击，驶离泊地');
+    const pursuers=s.pirates.filter(p=>p.phase==='chase');
+    if(pursuers.length){
+      const directions=pursuers.map(p=>compassName(bearingDegrees(s.point,p.position))+(p.snaredUntil>v.ms?'（已触网）':''));
+      warnings.push((pursuers.length===2?'两艘海盗船夹击':'海盗船追击')+' · '+directions.join('、'));
+    }
     const monster=activeSeaMonster(s);
     if(monster){
       const nearest:Point=[...s.point],gap=routeDistance(r,s.point,nearest);
@@ -525,15 +530,20 @@ function startSession(savePoint:World,checkpoint=false){
 
   button('action').onclick=()=>{
     if(world.ship.phase!=='port'){act(startOrResume);return;}
-    const story=questJournal(world).filter(q=>q.kind!=='side');
+    const story=questJournal(world).filter(q=>q.kind!=='side'||q.id===replyPost.id);
     const offer=story.find(q=>q.kind==='main'&&q.canAccept);
     if(!offer||story.some(q=>q.state==='active'||q.state==='ready')){act(startOrResume);return;}
     const expected=world;
+    const choosePost=offer.id===firstPostChapter.id;
     write('departure-quest',offer.title);write('departure-detail',offer.goal);
+    write('depart-with-quest',choosePost?'领取并选择邮路':'领取主线并出航');
     departure.returnValue='back';
     departure.addEventListener('close',()=>{
       if(screen!=='game'||world!==expected||world.ship.phase!=='port')return;
-      if(departure.returnValue==='accept')act(w=>{if(acceptQuest(w,offer.id))startOrResume(w);});
+      if(departure.returnValue==='accept'&&choosePost){
+        act(w=>acceptQuest(w,offer.id));
+        openStation(button('action'),true);
+      }else if(departure.returnValue==='accept')act(w=>{if(acceptQuest(w,offer.id))startOrResume(w);});
       else if(departure.returnValue==='skip')act(startOrResume);
       else openStation(button('action'),true);
     },{once:true});

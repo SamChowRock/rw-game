@@ -13,28 +13,54 @@ export function shotPoint(shot:Shot,time:number):Point {
   const distance=Math.max(0,time-shot.at)*shotSpeed;
   return [shot.origin[0]+distance*shot.direction[0],shot.origin[1]+distance*shot.direction[1]];
 }
-function touches(a:Point,b:Point,radius:number) {
-  const dx=b[0]-a[0],dy=b[1]-a[1],length=dx*dx+dy*dy;
-  const t=length ? Math.max(0,Math.min(1,-(a[0]*dx+a[1]*dy)/length)) : 0;
-  return (a[0]+dx*t)**2+(a[1]+dy*t)**2<=radius**2;
+export interface FishingTarget {
+  before:Point; after:Point; atSea:boolean; hits:number; snaredUntil:number;
 }
-const relative=(p:Point,q:Point):Point=>[p[0]-q[0],p[1]-q[1]];
-export function fishTick(state:Pick<FishingState,'shots'|'pirateHits'|'net'|'snaredUntil'>, site:Site|null, contact:Contact|null, next:Contact|null, tier:number, now:number,previous:number) {
-  let {pirateHits,net,snaredUntil}=state;
-  if (net && now-net.at>netLife) net=null;
-  const before=contact?.position ?? site?.home, after=next?.position ?? site?.home;
-  const target=site?.kind==='pirate' && before && after && pirateHits<tier;
-  if (target && net && contact && touches(relative(before,net.point),relative(after,net.point),25)) {
-    snaredUntil=now+snareTime(tier);net=null;
+
+// First intersection along the relative motion of a projectile and a moving hull.
+function firstTarget(targets:FishingTarget[],tier:number,from:Point,to:Point,radius:number,start=0,end=1) {
+  let first:FishingTarget|undefined, earliest=Infinity;
+  for(const target of targets){
+    if(target.hits>=tier)continue;
+    const vx=target.after[0]-target.before[0],vy=target.after[1]-target.before[1];
+    const x=from[0]-target.before[0]-vx*start,y=from[1]-target.before[1]-vy*start;
+    const dx=to[0]-from[0]-vx*(end-start),dy=to[1]-from[1]-vy*(end-start);
+    const outside=x*x+y*y-radius*radius;
+    let t=0;
+    if(outside>0){
+      const dot=x*dx+y*dy,length=dx*dx+dy*dy,disc=dot*dot-length*outside;
+      if(dot>=0||disc<0)continue;
+      t=(-dot-Math.sqrt(disc))/length;
+    }
+    if(t<=1 && t<earliest){first=target;earliest=t;}
+  }
+  return first;
+}
+
+// Resolve all hulls together so a fish or a single-use net can catch just one.
+export function resolveFishingGear(state:Pick<FishingState,'shots'|'net'>,targets:FishingTarget[],tier:number,now:number,previous:number) {
+  let net=state.net;
+  if(net && now-net.at>netLife)net=null;
+  if(net){
+    const caught=firstTarget(targets.filter(t=>t.atSea),tier,net.point,net.point,25);
+    if(caught){caught.snaredUntil=now+snareTime(tier);net=null;}
   }
   const shots=state.shots.filter(shot=>{
-    if (shot.at>now) return true;
-    if (target && pirateHits<tier &&
-        touches(relative(shotPoint(shot,Math.max(previous,shot.at)),before),
-          relative(shotPoint(shot,Math.min(now,shot.at+shotLife)),after),13)) {
-      pirateHits++;return false;
-    }
+    if(shot.at>now)return true;
+    const start=Math.max(previous,shot.at),end=Math.min(now,shot.at+shotLife);
+    if(end<start)return false;
+    const span=now-previous||1;
+    const hit=firstTarget(targets,tier,shotPoint(shot,start),shotPoint(shot,end),13,
+      (start-previous)/span,(end-previous)/span);
+    if(hit){hit.hits++;return false;}
     return now<shot.at+shotLife;
   });
-  return {pirateHits,net,snaredUntil,shots};
+  return {net,shots};
+}
+
+export function fishTick(state:Pick<FishingState,'shots'|'pirateHits'|'net'|'snaredUntil'>, site:Site|null, contact:Contact|null, next:Contact|null, tier:number, now:number,previous:number) {
+  const target=site?.kind==='pirate'?{before:contact?.position??site.home,after:next?.position??site.home,
+    atSea:!!contact,hits:state.pirateHits,snaredUntil:state.snaredUntil}:undefined;
+  const gear=resolveFishingGear(state,target?[target]:[],tier,now,previous);
+  return {...gear,pirateHits:target?.hits??state.pirateHits,snaredUntil:target?.snaredUntil??state.snaredUntil};
 }

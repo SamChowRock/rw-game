@@ -5,6 +5,7 @@ import { regions, startPort } from './atlas.ts';
 import { button, choices, el, select, write } from './dom.ts';
 import { buySupplies, deliveryRewardText, handoverAtIsland, mail, repair, signal, spareItemCount, trade, upgrade } from './harbor.ts';
 import { islandQuests } from './island-quests.ts';
+import { firstPostChapter, selectedPostRoute } from './post.ts';
 import { placeName, sealHints, seals } from './labels.ts';
 import { isChartCommissionLocked, questTitle } from './quests.ts';
 import { blueprintEffect, blueprintIds, blueprints, fastSail, hasCalledAtSea, hasFitting, hasPage, shipLimit, supplyOffer, upgradeTracks, type Blueprint, type UpgradeTrack } from './ship-upgrades.ts';
@@ -32,7 +33,8 @@ function showBlueprint(w:World,id:Blueprint){
     row.append(name,status);
     if(!collected){
       const lead=document.createElement('small');
-      const desk=islandQuests.find(q=>q.id===quest)?.island??'任一正式港';
+      const desk=quest===firstPostChapter.id?(selectedPostRoute(w.progress)?.port??'所选邮路的外港'):
+        islandQuests.find(q=>q.id===quest)?.island??'任一正式港';
       lead.textContent=locked?'本局未选「'+questTitle(quest)+'」。可在当地开货匣或向渔舟回旗。':
         (w.progress.quests[quest]==='claimed'?'已交付':'待交付')+'「'+questTitle(quest)+'」 · '+desk;
       row.append(lead);

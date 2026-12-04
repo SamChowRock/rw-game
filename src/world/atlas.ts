@@ -277,6 +277,15 @@ export function coastDistance(r:Region,p:Point,id:string){
 export function landAt(r:Region,p:Point){
   return r.land.find(l=>boxContains(p,bounds(l.polygon))&&inPolygon(p,l.polygon))?.id??null;
 }
+export function openWater(r:Region,from:Point,to:Point){
+  if(Math.min(to[0],r.width-to[0],to[1],r.height-to[1])<4)return false;
+  const steps=Math.max(1,Math.ceil(distance(from,to)/6));
+  for(let i=1;i<=steps;i++){
+    const t=i/steps;
+    if(landAt(r,[from[0]+(to[0]-from[0])*t,from[1]+(to[1]-from[1])*t]))return false;
+  }
+  return true;
+}
 export function fogAt(r:Region,p:Point){return r.fog.find(f=>inPolygon(p,f.polygon))?.id??null;}
 export function reefAt(r:Region,p:Point){
   return r.places.find(site=>site.reef&&boxContains(p,bounds(site.reef.polygon))&&inPolygon(p,site.reef.polygon));

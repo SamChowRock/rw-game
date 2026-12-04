@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { advance, bow, initial,useSkill } from '../src/game/game.ts';
 import { emptyInventory } from '../src/game/campaign.ts';
-import { fishingState,fishTick,reloadTime,shipTier,snareTime } from '../src/game/fishing.ts';
+import { fishingState,fishTick,reloadTime,resolveFishingGear,shipTier,snareTime,type FishingTarget } from '../src/game/fishing.ts';
 import { readLogbook,recordVoyage,newLogbook } from '../src/game/save.ts';
 import type { Site,Contact } from '../src/game/enemies.ts';
 
@@ -37,6 +37,17 @@ test('逐尾计算命中，低级船一击沉没，高级船需三击；偏离�
   const offAxis=fishingState();
   offAxis.shots=[{origin:[0,50],direction:[1,0],at:0}];
   assert.equal(fishTick(offAxis,island,chase,chase,3,100,0).pirateHits,0);
+});
+
+test('飞鱼在射程末端只击中先遇到的船',()=>{
+  const target=(x:number):FishingTarget=>({before:[x,0],after:[x,0],atSea:true,hits:0,snaredUntil:0});
+  const state=fishingState();
+  state.shots=[{origin:[0,0],direction:[1,0],at:0}];
+  const far=target(242),near=target(235),outOfReach=target(245);
+  assert.equal(resolveFishingGear(state,[far,near],1,1100,1000).shots.length,0);
+  assert.deepEqual([far.hits,near.hits],[0,1]);
+  assert.equal(resolveFishingGear(state,[outOfReach],1,1100,1000).shots.length,0);
+  assert.equal(outOfReach.hits,0);
 });
 
 test('浮标消耗一件并留在船位，触网才计时，过期或已触发不会二次困船',()=>{

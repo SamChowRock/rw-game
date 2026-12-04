@@ -1,4 +1,5 @@
 import { button, el, write } from './dom.ts';
+import { canChoosePostRoute, choosePostRoute, firstPostChapter, postRoutes, replyPost } from './post.ts';
 import { acceptQuest, claimQuest, questJournal, type QuestEntry } from './quests.ts';
 import type { Ship, World } from './types.ts';
 
@@ -22,12 +23,15 @@ export function featuredQuest(rows:QuestEntry[],ship:Ship){
   const underway=pending.filter(q=>q.state==='active'||q.state==='ready');
   return pending.find(q=>ship.phase==='ashore'&&q.location===ship.berth)
     ??underway.find(q=>q.kind==='main')
+    ??underway.find(q=>q.id===replyPost.id)
     ??underway.find(q=>q.kind==='route')
     ??pending.find(q=>q.kind!=='route'&&(q.canAccept||q.canClaim))
     ??pending.find(q=>q.kind!=='route');
 }
 
 function actionLabel(q:QuestEntry){
+  if(q.id===firstPostChapter.id&&q.canClaim)return '递交首封信并领奖';
+  if(q.id===replyPost.id)return q.canClaim?'交回信':'捎上回信';
   return q.canClaim?'交付并领奖':q.kind==='side'?'领取支线':'领取主线';
 }
 
@@ -68,7 +72,16 @@ export function createQuestJournal(
 ){
   const journal=el('quest-journal'),feature=el('quest-current'),title=el('quest-title');
   const action=button('quest-action'),track=button('quest-track'),history=el('quest-history');
+  const postalChoices=el('quest-post-routes');
   let current:QuestEntry|undefined,previous='';
+
+  for(const route of postRoutes){
+    const pick=document.createElement('button'),name=document.createElement('strong'),course=document.createElement('span');
+    pick.type='button';name.textContent=route.name;course.textContent=route.home+' → '+route.lamp+' → '+route.port;
+    pick.append(name,course);
+    pick.onclick=()=>{act(w=>choosePostRoute(w,route.id));title.focus({preventScroll:true});};
+    postalChoices.append(pick);
+  }
 
   // A focused disclosure uses Space even when the ship is in range of a beacon.
   journal.addEventListener('keydown',e=>{
@@ -97,6 +110,7 @@ export function createQuestJournal(
     journal.hidden=!rows.length;
     feature.hidden=!current;
     track.hidden=!current;
+    postalChoices.hidden=current?.id!==firstPostChapter.id||!canChoosePostRoute(w);
     if(current){
       const q=current;
       feature.dataset.state=q.state;

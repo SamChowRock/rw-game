@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { baseSpeed, distance, portLocation, regions, village } from '../src/world/atlas.ts';
+import { baseSpeed, distance, landAt, portLocation, regions, village } from '../src/world/atlas.ts';
 import { lookoutShot } from '../src/world/encounters.ts';
 import { depart, fit, newWorld } from '../src/world/harbor.ts';
 import { cast, flash, nearbyRaft, steer, step } from '../src/world/sailing.ts';
@@ -8,26 +8,15 @@ import { passageCue } from '../src/world/passage-events.ts';
 import type { Point } from '../src/world/types.ts';
 import { steerAlong } from './world-pilot.ts';
 
-// Aim for open water on the charted flank. The last two columns give damage
-// for holding that heading in this voyage's easy/normal and hard forecasts.
-const passages = [
-  ['北汊口', 'pirate', -80, 0, 0, 1],
-  ['浮标站', 'pirate', 0, -65, 0, 0],
-  ['礁南站', 'pirate', 0, -80, 0, 0],
-  ['松门港', 'fort', 80, 0, 2, 2],
-  ['鹰嘴渡', 'fort', -80, 0, 2, 2],
-] as const;
-
 const bearing = (from: Point, to: Point) => Math.atan2(to[1] - from[1], to[0] - from[0]);
 
-for (const [port, kind, offsetX, offsetY, ordinaryDamage, hardDamage] of passages) {
+for (const [port, offsetX] of [['松门港', 80], ['鹰嘴渡', -80]] as const) {
   const { region, place: quay } = portLocation(port);
-  const site = regions[region].places.find(p => p.kind === kind)!;
-  const waypoint: Point = [site.point[0] + offsetX, site.point[1] + offsetY];
-  const alertPhase = kind === 'fort' ? 'warning' : 'chase';
+  const site = regions[region].places.find(p => p.kind === 'fort')!;
+  const waypoint: Point = [site.point[0] + offsetX, site.point[1]];
 
   for (const difficulty of ['easy', 'normal', 'hard'] as const) {
-    test(`${region} on ${difficulty}: the ${kind} responds to the captain’s approach and turn`, () => {
+    test(`${region} on ${difficulty}: the fort responds to the captain’s approach and turn`, () => {
       const world = newWorld(difficulty), ship = world.ship;
       Object.assign(ship, { region, point: [...quay.point], berth: port, lastPort: port });
       world.progress.tutorial = true;
@@ -41,30 +30,20 @@ for (const [port, kind, offsetX, offsetY, ordinaryDamage, hardDamage] of passage
         steerAlong(world, quay.point, waypoint);
         step(world, 100);
       }
-      assert.equal(ship.contact?.phase, alertPhase);
+      assert.equal(ship.contact?.phase, 'warning');
       const range = distance(ship.point, site.point);
       assert.ok(range > 87 && range <= 90);
       assert.equal(ship.hp, 12);
-      step(world, 400); // Allow time to notice the black sail or the marked impact.
-      assert.ok(ship.contact && ship.contact.phase === alertPhase);
+      step(world, 400); // Allow time to notice the marked impact.
+      assert.ok(ship.contact && ship.contact.phase === 'warning');
       // The shortest approach reaches this decision just before the rig is at full speed.
       assert.ok(ship.speed >= .9 * baseSpeed && ship.speed <= baseSpeed);
 
       const straight = structuredClone(world);
       step(straight, 4500);
-      const straightDamage = difficulty === 'hard' ? hardDamage : ordinaryDamage;
       assert.equal(straight.ship.phase, 'sailing');
-      assert.equal(straight.ship.hp, 12 - straightDamage);
-      assert.equal(straight.ship.voyage.escaped, kind === 'pirate' && straightDamage === 0);
+      assert.equal(straight.ship.hp, 10);
       assert.equal(straight.ship.voyage.evadedShell, false);
-
-      if (kind === 'pirate') {
-        const coasting = structuredClone(world);
-        steer(coasting, null);
-        step(coasting, 4500);
-        assert.equal(coasting.ship.hp, 11, 'the pirate catches a captain who releases the helm');
-        assert.equal(coasting.ship.voyage.escaped, false);
-      }
 
       // Hold the single arrow pointing most directly away from the visible enemy.
       const away = bearing(ship.contact.position, ship.point), quarterTurn = Math.PI / 2;
@@ -72,10 +51,85 @@ for (const [port, kind, offsetX, offsetY, ordinaryDamage, hardDamage] of passage
       step(world, 4500);
       assert.equal(ship.phase, 'sailing');
       assert.equal(ship.hp, 12);
-      assert.equal(kind === 'fort' ? ship.voyage.evadedShell : ship.voyage.escaped, true);
+      assert.equal(ship.voyage.evadedShell, true);
     });
   }
 }
+
+for (const region of ['北汊水道', '浮标群岛', '长礁海']) {
+  test(region+' dispatches two pirates from separate bearings at the 450-unit boundary', () => {
+    const w = newWorld('normal'), s = w.ship, r = regions[region];
+    const berth = r.places.find(p => p.kind === 'pirate')!;
+    assert.ok(fit(w,0,'sailfish'));
+    assert.ok(depart(w));
+    Object.assign(s, {region, point:[berth.point[0]-451,berth.point[1]], anchorUntil:60000});
+    step(w,100);
+    assert.equal(s.enemyId,null);
+    s.point = [berth.point[0]-450,berth.point[1]];
+    step(w,100);
+    assert.equal(s.enemyId,berth.id);
+    assert.equal(s.pirates.length,2);
+    const [a,b] = s.pirates.map(p => p.position);
+    assert.ok(Math.cos(bearing(s.point,a)-bearing(s.point,b)) < .01, 'at least a quarter turn separates the approaches');
+    for(const p of s.pirates){
+      assert.equal(p.phase,'chase');
+      assert.equal(landAt(r,p.position),null);
+    }
+    step(w,500);
+    for(const [i,origin] of [a,b].entries()){
+      assert.ok(distance(s.pirates[i].position,s.point)<distance(origin,s.point));
+    }
+
+    const escaping = structuredClone(w);
+    steer(escaping,-Math.PI/2);
+    assert.ok(cast(escaping,0));
+    step(escaping,4500);
+    assert.equal(escaping.ship.hp,12);
+    assert.ok(escaping.ship.voyage.escaped);
+    step(w,4500);
+    assert.equal(s.hp,10,'each ship can board once');
+    assert.equal(s.voyage.escaped,false);
+    step(w,16000);
+    assert.equal(s.pirates.length,0);
+    assert.equal(s.hp,10,'a spent patrol does not launch again');
+  });
+}
+
+test('the berth leash and each pirate’s own escape distance use the larger patrol limits',()=>{
+  const w=newWorld('normal'),s=w.ship,r=regions['北汊水道'];
+  const berth=r.places.find(p=>p.kind==='pirate')!;
+  assert.ok(depart(w));
+  const [x,y]=berth.point;
+  Object.assign(s,{region:r.id,point:[x-450,y],anchorUntil:60000});
+  step(w,100);
+  const spread=structuredClone(w),other=spread.ship;
+  s.point=[x-725,y];step(w,100);
+  assert.deepEqual(s.pirates.map(p=>p.phase),['chase','chase']);
+  s.point=[x-726,y];step(w,100);
+  assert.deepEqual(s.pirates.map(p=>p.phase),['return','return']);
+
+  const [lead]=other.pirates;
+  other.point=[lead.position[0]+550,lead.position[1]];step(spread,100);
+  assert.deepEqual(other.pirates.map(p=>p.phase),['chase','return']);
+  other.point=[other.pirates[0].position[0]+551,lead.position[1]];step(spread,100);
+  assert.equal(other.pirates[0].phase,'return');
+});
+
+test('the offshore gun still opens fire at 90 and hits only within 12 of its marked impact',()=>{
+  const w=newWorld('normal'),s=w.ship,r=regions['松门峡'];
+  const fort=r.places.find(p=>p.kind==='fort')!;
+  assert.ok(depart(w));
+  Object.assign(s,{region:r.id,point:[fort.point[0]-91,fort.point[1]],anchorUntil:60000});
+  step(w,100);assert.equal(s.enemyId,null);
+  s.point=[fort.point[0]-90,fort.point[1]];
+  step(w,100);assert.equal(s.contact?.phase,'warning');
+  const miss=structuredClone(w);
+  s.point=[s.point[0]-12,s.point[1]];
+  miss.ship.point=[miss.ship.point[0]-12.1,miss.ship.point[1]];
+  step(w,1800);step(miss,1800);
+  assert.equal(s.hp,10);assert.equal(miss.ship.hp,12);
+  assert.ok(miss.ship.voyage.evadedShell);
+});
 
 function lookout() {
   const fort = regions[village].places.find(p => p.kind === 'fort');

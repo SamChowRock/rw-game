@@ -309,6 +309,10 @@ button{cursor:pointer;font-weight:600;touch-action:manipulation}button:hover:ena
 .quest-payout{display:grid;gap:2px;color:var(--muted)}
 #quest-action{min-height:40px;padding:6px 13px;background:var(--teal);border-color:var(--teal);color:#fbf7e9;font-size:14px}
 #quest-action:hover:enabled{background:#104944}
+#quest-post-routes{display:grid;gap:4px}
+#quest-post-routes button{display:flex;align-items:baseline;gap:10px;padding:6px 9px;text-align:left}
+#quest-post-routes strong{color:var(--teal)}
+#quest-post-routes span{font-size:12px}
 #quest-journal dl{display:grid;gap:7px}
 #quest-journal dl>div{padding:3px 0 4px 9px;border-left:2px solid var(--line)}
 #quest-journal dt{font-weight:650;font-size:14px}

@@ -161,7 +161,7 @@ export function advancePassage(w:World,r:Region,from:Point,dt=0) {
   // Let the player read the hit or escape before a new sighting replaces it.
   const monster=v.seaMonster;
   const justSubmerged=monster?.phase==='cooldown'&&monster.until-v.ms>monsterRules.cooldownMs-2000;
-  if(s.fog || s.contact || activeSeaMonster(s) || justSubmerged || state.active.length>=3)return;
+  if(s.fog || s.contact || s.pirates.some(p=>p.phase==='chase') || activeSeaMonster(s) || justSubmerged || state.active.length>=3)return;
   const point=findSite(state,r,s.point,(s.point[0]-from[0])/moved,(s.point[1]-from[1])/moved);
   if(!point)return;
   const event:PassageEvent={kind:drawKind(state,r,s.supplies),point,expiresAt:v.ms+45000};

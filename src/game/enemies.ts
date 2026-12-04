@@ -58,7 +58,7 @@ export function enemySite(map:number) {
   if (!sites.has(map)) sites.set(map,placeSite(map));
   return sites.get(map) ?? null;
 }
-function move(from:Point,to:Point,speed:number):Point {
+export function moveEnemy(from:Point,to:Point,speed:number):Point {
   const gap=distance(from,to);
   if (gap<=speed*enemyTick/1000) return to;
   const t=speed*enemyTick/1000/gap;
@@ -78,11 +78,11 @@ export function enemyUpdate(state:EnemyState,site:Site,now:number,ship:Point,pro
   }
   if (c.phase==='impact') return now-c.since>=450 ? {...state,contact:null} : state;
   if (c.phase==='return') {
-    const position=move(c.position,site.home,66);
+    const position=moveEnemy(c.position,site.home,66);
     return {...state,contact:position===site.home ? null : {...c,position}};
   }
   const disengage=now-c.since>=chaseDuration || distance(ship,site.home)>chaseRange || distance(ship,c.position)>110;
-  const position=disengage ? c.position : move(c.position,ship,62);
+  const position=disengage ? c.position : moveEnemy(c.position,ship,62);
   const hit=!disengage && distance(position,ship)<15;
   return {...state,enemyDamage:state.enemyDamage+Number(hit),contact:{...c,position,target:ship,
     phase:disengage || hit ? 'return':'chase'}};

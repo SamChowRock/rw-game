@@ -1,5 +1,5 @@
 import { enemyTick } from '../game/enemies.ts';
-import { distance, landAt, routeDistance, village } from './atlas.ts';
+import { distance, openWater, routeDistance, village } from './atlas.ts';
 import type { Point, Region, Ship } from './types.ts';
 
 export const monsterRules={
@@ -23,16 +23,6 @@ export function activeSeaMonster(s:Ship){
 export function leaveMonsterWaters(s:Ship){
   if(activeSeaMonster(s))s.voyage.seaMonster={phase:'cooldown',until:s.voyage.ms+monsterRules.cooldownMs};
   else if(s.voyage.seaMonster?.phase==='waiting')delete s.voyage.seaMonster;
-}
-
-function openWater(r:Region,from:Point,to:Point){
-  if(Math.min(to[0],r.width-to[0],to[1],r.height-to[1])<4)return false;
-  const steps=Math.max(1,Math.ceil(distance(from,to)/6));
-  for(let i=1;i<=steps;i++){
-    const t=i/steps;
-    if(landAt(r,[from[0]+(to[0]-from[0])*t,from[1]+(to[1]-from[1])*t]))return false;
-  }
-  return true;
 }
 
 function wakeOrigin(r:Region,s:Ship):Point|undefined {
@@ -65,8 +55,8 @@ export function advanceSeaMonster(s:Ship,r:Region,offCourse:boolean,previous:num
     if(now>=state.until)delete s.voyage.seaMonster;
     return;
   }
-  if(r.id===village||!offCourse||s.contact||s.fog){
-    if(activeSeaMonster(s)&&!offCourse&&!s.contact&&!s.fog)s.message='邮船驶回航道，海怪潜入深水。';
+  if(r.id===village||!offCourse||s.enemyId||s.fog){
+    if(activeSeaMonster(s)&&!offCourse&&!s.enemyId&&!s.fog)s.message='邮船驶回航道，海怪潜入深水。';
     leaveMonsterWaters(s);
     return;
   }

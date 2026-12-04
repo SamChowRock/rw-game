@@ -5,6 +5,7 @@ import {board,castOff,depart,goAshore,mail,newWorld,upgrade} from '../src/world/
 import {flash as signalLamp,moor,nearbyBeacon,steer,step as advance} from '../src/world/sailing.ts';
 import {stormPassageRisk} from '../src/world/storm-passage.ts';
 import {acceptQuest,claimQuest,questJournal} from '../src/world/quests.ts';
+import {choosePostRoute} from '../src/world/post.ts';
 import type {Exit,Place,Point,Region} from '../src/world/types.ts';
 import {fairPassageWinds,steerAlong} from './world-pilot.ts';
 
@@ -70,6 +71,9 @@ test('a new captain sails all five main chapters, earns an expanded hold and lig
       if(!claimQuest(w,q.id))break;
       completed.push(q.id);
     }
+    const reply=questJournal(w).find(q=>q.id==='side-post-reply');
+    if(reply?.canAccept)assert.ok(acceptQuest(w,reply.id));
+    if(reply?.canClaim)assert.ok(claimQuest(w,reply.id));
   }
   function checkWin(action:string){
     if(!victory&&w.progress.won){
@@ -150,6 +154,9 @@ test('a new captain sails all five main chapters, earns an expanded hold and lig
       visit(destination.place);
       assert.ok(s.voyage.ms<240000,from+' → '+id+' took '+s.voyage.ms/1000+'s');
       assert.ok(s.settlement!.supplies>=12,from+' → '+id+' left '+s.settlement!.supplies+' supplies');
+      if(id==='浮标站'){
+        checkJournal();assert.ok(choosePostRoute(w,'south'));
+      }
     }
   }
   const market=regions[s.region].places.find(p=>p.id==='青帆集')!;
@@ -187,6 +194,7 @@ test('a new captain sails all five main chapters, earns an expanded hold and lig
   assert.equal(Object.keys(w.progress.lights).filter(id=>id!=='湾口灯').length,24);
   const finalPort=regions[s.region].places.filter(p=>p.kind==='port').reduce((a,b)=>distance(s.point,a.point)<distance(s.point,b.point)?a:b);
   visit(finalPort);checkJournal();
+  assert.equal(w.progress.quests['side-post-reply'],'claimed');
   assert.deepEqual(completed,['main-first','main-inner','main-four','main-far','main-world']);
   t.diagnostic(departures+' departures, '+passages+' sea crossings, '+Math.round(sailedMs/1000)+' simulated seconds; victory at '+victory);
 });

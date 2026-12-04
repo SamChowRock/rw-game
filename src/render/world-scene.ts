@@ -8,6 +8,7 @@ import { gateTide, linkedTrunks, litTideGate, moonWidth } from '../world/lightho
 import { shipLimit } from '../world/ship-upgrades.ts';
 import { missingChartQuest } from '../world/quests.ts';
 import { enemyRange, lookoutRules, lookoutShot, shellRadius } from '../world/encounters.ts';
+import { hostileShore } from '../world/pirates.ts';
 import { activeSeaMonster } from '../world/sea-monster.ts';
 import { hazardRadius, passageCatalog, type DepartingFisher, type PassageKind } from '../world/passage-events.ts';
 import { placeName } from '../world/labels.ts';
@@ -178,8 +179,7 @@ function site(c:Pen,w:World,r:Region,p:Place,scale:number,rescueTarget:Place|und
       quay(c,r,p);
       if(p.kind==='island')flag(c,false);
       if(p.kind==='pirate'||p.kind==='fort'){
-        const neutral=p.kind==='pirate'&&(s.voyage.enemies[p.id]?.hits??0)>=(p.tier??1);
-        if(!neutral){
+        if(hostileShore(s,p)){
           if(p.id!==westBayLookout||!s.voyage.enemies[p.id]?.confronted||s.enemyId===p.id){
             c.setLineDash([4,6]);ring(c,0,0,enemyRange(p.id),'#f597708a',1.3);c.setLineDash([]);
           }
@@ -549,11 +549,12 @@ function actionEffects(c:Pen,w:World,wind:Weather){
       ring(c,tx,ty,shellRadius,contact.phase==='impact'?'#ffbd6ca8':'#f06e594c',1,true);
       ring(c,tx,ty,shellRadius,'#ffac85',1.6);line(c,[[tx-5,ty],[tx+5,ty]],'#ffd4a5');
       line(c,[[tx,ty-5],[tx,ty+5]],'#ffd4a5');
-    }else{
-      const [ex,ey]=contact.position;
-      hull(c,ex,ey,Math.atan2(contact.target[1]-ey,contact.target[0]-ex),true);
-      if(s.snaredUntil>now)ring(c,ex,ey,17,'#d6c886',2);
     }
+  }
+  for(const pirate of s.pirates){
+    const [ex,ey]=pirate.position;
+    hull(c,ex,ey,Math.atan2(pirate.target[1]-ey,pirate.target[0]-ex),true);
+    if(pirate.snaredUntil>now)ring(c,ex,ey,17,'#d6c886',2);
   }
   for(const shot of s.shots){
     if(now<shot.at)continue;
@@ -696,7 +697,8 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
       if(p.kind==='reef'||p.kind==='seamark'||isRescuedRaft(w.progress,p))continue;
       const [x,y]=p.point;
       const remembered=known.includes(p.id)&&(guided||p.kind!=='beacon');
-      if(intersects(v,x-100,y-100,x+100,y+100)&&(remembered||distance(s.point,p.point)<=sight))site(c,w,r,p,scale,rescueTarget,keeper);
+      const margin=p.kind==='pirate'?enemyRange(p.id):100;
+      if(intersects(v,x-margin,y-margin,x+margin,y+margin)&&(remembered||distance(s.point,p.point)<=sight))site(c,w,r,p,scale,rescueTarget,keeper);
     }
     for(const event of s.voyage.passage?.active??[]){
       if(distance(s.point,event.point)<=sight)passageSite(c,event.kind,event.point,scale,seconds);

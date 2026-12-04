@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { portLocation, regions, village } from '../src/world/atlas.ts';
 import { arrive, board, castOff, depart, goAshore, mail, newWorld, startGame, trade } from '../src/world/harbor.ts';
 import { acceptQuest, claimQuest, missingChartQuest, questJournal } from '../src/world/quests.ts';
+import { choosePostRoute } from '../src/world/post.ts';
 import { advancePassage, usePassageFind, type PassageKind } from '../src/world/passage-events.ts';
 import { moor } from '../src/world/sailing.ts';
 import { loadCheckpoint, loadWorld, resetWorld, saveCheckpoint, saveWorld } from '../src/world/storage.ts';
@@ -80,6 +81,64 @@ test('malformed quest records are discarded independently of valid quests and ot
     assert.equal(back.progress.lights['北风灯'],'lit');
     assert.deepEqual(back.progress.quests,expected);
   }
+});
+
+test('old third chapters keep their status and lit entrances, and only a real new postal route can offer a reply',()=>{
+  const store=memory(),old=newWorld('normal');
+  Object.assign(old.progress.quests,{'main-first':'claimed','main-inner':'claimed','main-four':'active'});
+  old.progress.lights['松针灯']='perfect';
+  for(const firstPost of [undefined,{route:'unknown',collected:true}]){
+    store.setItem(autoKey,JSON.stringify({...old,progress:{...old.progress,firstPost}}));
+    const w=loadWorld(store);
+    assert.equal(w.id,old.id);
+    assert.equal(w.progress.quests['main-four'],'active');
+    assert.equal(w.progress.firstPost,undefined);
+    assert.equal(w.progress.lights['松针灯'],'perfect');
+    assert.match(questJournal(w).find(q=>q.id==='main-four')!.hint,/选/);
+    assert.ok(choosePostRoute(w,'north'));
+  }
+  old.progress.quests['main-four']='claimed';
+  old.progress.quests['side-post-reply']='claimed';
+  store.setItem(autoKey,JSON.stringify(old));
+  const paid=loadWorld(store);
+  assert.equal(paid.progress.quests['main-four'],'claimed');
+  assert.equal(paid.progress.quests['side-post-reply'],undefined);
+  assert.ok(questJournal(paid).find(q=>q.id==='main-far')?.canAccept);
+  assert.ok(saveWorld(store,paid));
+  assert.equal(loadWorld(store).ship.coins,paid.ship.coins);
+});
+
+test('mail pickup, hand-in and a carried reply survive saves and an older island checkpoint',()=>{
+  const store=memory(),w=loadWorld(store);
+  assert.ok(startGame(w,'normal'));
+  Object.assign(w.progress.quests,{'main-first':'claimed','main-inner':'claimed'});
+  assert.ok(depart(w));landAtQingfan(w);assert.ok(saveCheckpoint(store,w));
+  assert.ok(board(w));assert.ok(castOff(w));dockAtPilotHarbor(w);
+  assert.ok(acceptQuest(w,'main-four'));
+  assert.match(questJournal(w).find(q=>q.id==='main-four')!.goal,/首封信/);
+  assert.ok(choosePostRoute(w,'east'));assert.ok(saveWorld(store,w));
+  const outbound=loadWorld(store);
+  function call(ship:World,port:string){
+    assert.ok(depart(ship));
+    const {region,place}=portLocation(port);
+    Object.assign(ship.ship,{region,point:[...place.point],latch:null});assert.ok(arrive(ship,port));
+  }
+  call(outbound,'浮标站');assert.ok(saveWorld(store,outbound));
+  const carrying=loadWorld(store);
+  assert.equal(questJournal(carrying).find(q=>q.id==='main-four')?.nextStop,'礁门灯');
+  carrying.progress.lights['礁门灯']='lit';
+  call(carrying,'礁南站');assert.ok(claimQuest(carrying,'main-four'));
+  assert.ok(acceptQuest(carrying,'side-post-reply'));assert.ok(saveWorld(store,carrying));
+  const restored=loadCheckpoint(store,loadWorld(store))!;
+  assert.equal(restored.ship.berth,'青帆集');
+  assert.ok(board(restored));assert.ok(castOff(restored));dockAtPilotHarbor(restored);
+  assert.equal(claimQuest(restored,'side-post-reply'),false);
+  call(restored,'浮标站');assert.ok(claimQuest(restored,'side-post-reply'));
+  assert.ok(saveWorld(store,restored));
+  const paid=loadWorld(store);
+  assert.equal(paid.progress.quests['side-post-reply'],'claimed');
+  assert.equal(paid.ship.coins,restored.ship.coins);
+  assert.equal(claimQuest(paid,'side-post-reply'),false);
 });
 
 test('an old save with multiple open routes lets the captain choose again and keeps that choice across rewinds',()=>{

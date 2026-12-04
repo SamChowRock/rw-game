@@ -4,6 +4,7 @@ import type { Difficulty } from '../game/game.ts';
 import type { Contact } from '../game/enemies.ts';
 import type { Shot } from '../game/fishing.ts';
 import type { PassageState, Sighting } from './passage-events.ts';
+import type { FirstPost } from './post.ts';
 import type { SeaMonsterState } from './sea-monster.ts';
 import type { Blueprint } from './ship-upgrades.ts';
 
@@ -44,10 +45,14 @@ export interface Progress {
   markers:Marker[]; destination:string|null;
   seals:Record<string,Skill[]>; best:Record<string,number>;
   quests:Partial<Record<string,QuestStatus>>;
+  firstPost?:FirstPost;
   blueprints:Blueprint[];
   aids:Gear[]; practice:{calm:number;swift:number};
 }
 export interface Settlement { port:string; health:number; hullLimit?:number; supplies:number; score:number; delivered:number; lights:number; fresh:Skill[]; freshAids?:Gear[]; pendingItems?:Skill[] }
+export interface PirateContact extends Contact {
+  phase:'chase'|'return'; patrolIndex:number; snaredUntil:number;
+}
 export interface Voyage {
   ms:number; score:number; delivered:number; lights:number; groundings:number;
   reefImpact?:{at:number; damage:number; lit:boolean};
@@ -57,7 +62,7 @@ export interface Voyage {
   doubleDelivery:boolean; paidRepair:boolean; approached:string[]; crossedLit:string[]; deliveredAt:string[];
   cleared:string[]; struck:string|null;
   islandWork:Record<string,{mail:boolean;signals:number}>;
-  enemies:Record<string,{confronted:boolean;hits:number;volley?:{round:number;grazed:boolean}}>; escaped:boolean; evadedShell:boolean;
+  enemies:Record<string,{confronted:boolean;hits:number[];volley?:{round:number;grazed:boolean}}>; escaped:boolean; evadedShell:boolean;
 }
 export type Phase='setup'|'port'|'sailing'|'moored'|'ashore'|'paused'|'away'|'lost';
 export interface Ship {
@@ -66,8 +71,8 @@ export interface Ship {
   hp:number; tier:0|1|2; supplies:number; used:number; coins:number; aboard:number;
   inventory:Inventory; fragments:Partial<Record<Blueprint,string[]>>; loadout:(Gear|null)[]; credited:string[]; voyage:Voyage;
   difficulty:Difficulty; seed:number; berthMs:number;
-  fog:string|null; contact:Contact|null; enemyId:string|null; shots:Shot[]; net:{point:Point;at:number}|null;
-  rounds:number[]; snaredUntil:number; readyAt:Partial<Record<Gear,number>>;
+  fog:string|null; contact:Contact|null; pirates:PirateContact[]; enemyId:string|null; shots:Shot[]; net:{point:Point;at:number}|null;
+  rounds:number[]; readyAt:Partial<Record<Gear,number>>;
   boostUntil:number; anchorUntil:number; bearingUntil:number; bearingId:string|null; bearingReading?:string|null;
   shield:boolean; escort:boolean; charge:boolean;
   cruise:{region:string;point:Point}[]|null; settlement:Settlement|null; message:string;

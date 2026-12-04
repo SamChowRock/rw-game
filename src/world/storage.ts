@@ -7,9 +7,10 @@ import { monsterRules } from './sea-monster.ts';
 import { creditAwards, fit, issueStarterSails, newWorld, returnToLastPort, savePointName, settlePortVoyage, stockFastSails } from './harbor.ts';
 import { passageCatalog, passageFamilies, stockCargo, type PassageState, type Sighting } from './passage-events.ts';
 import { creditQuestRewards, normalizeQuestLog } from './quests.ts';
+import { restorePost } from './post.ts';
 import { blueprintIds, blueprints, collectFragment, isBlueprint, localBlueprints, shipLimit, syncFittings, upgradeTracks } from './ship-upgrades.ts';
 import { cleanMarkers } from './survey.ts';
-import type { Point, Region, World } from './types.ts';
+import type { Point, Region, Ship, World } from './types.ts';
 
 const autoKey='fog-harbor-world-v1', islandKey='fog-harbor-world-island-v1';
 const migratedKey='fog-harbor-world-migrated', legacyKey='fog-harbor-logbook-v1';
@@ -81,6 +82,23 @@ function mergeRescues(...lists:unknown[]):string[] {
   return [...rescued];
 }
 
+function restoreOldPatrols(s:Ship) {
+  // A voyage saved with one pirate keeps that boat's hits, net and clearance.
+  for(const enemy of Object.values(s.voyage.enemies)){
+    if(typeof enemy.hits==='number')enemy.hits=[enemy.hits];
+  }
+  const old=s as Ship & {snaredUntil?:number};
+  if(s.pirates===undefined){
+    s.pirates=[];
+    const c=s.contact;
+    if(c && (c.phase==='chase'||c.phase==='return')){
+      s.pirates.push({...c,phase:c.phase,patrolIndex:0,snaredUntil:old.snaredUntil??0});
+      s.contact=null;
+    }
+  }
+  delete old.snaredUntil;
+}
+
 function validShip(w:World) {
   const s=w.ship,slots=shipLimit(w,'gear');
   if(!s||!region(s.region)||!portIds.has(s.lastPort)||!point(s.point)||
@@ -90,7 +108,7 @@ function validShip(w:World) {
     !finite(s.used)||s.used<0||s.used>=1||!count(s.coins)||!count(s.aboard,shipLimit(w,'berths'))||!count(s.seed,0xffffffff))return false;
   if(s.phase==='ashore'&&!regions[s.region].places.some(p=>p.id===s.berth&&p.kind==='island'))return false;
   if((s.phase==='setup'||s.phase==='port')&&!regions[s.region].places.some(p=>p.id===s.berth&&p.id===s.lastPort&&p.kind==='port'))return false;
-  if(![s.heading,s.yaw,s.speed,s.berthMs,s.snaredUntil,s.boostUntil,s.anchorUntil,s.bearingUntil].every(finite)||
+  if(![s.heading,s.yaw,s.speed,s.berthMs,s.boostUntil,s.anchorUntil,s.bearingUntil].every(finite)||
     s.bearingReading!==undefined&&!nullableString(s.bearingReading)||s.helm!==null&&!finite(s.helm)||![s.berth,s.latch,s.fog,s.enemyId,s.bearingId].every(nullableString)||
     ![s.shield,s.escort,s.charge].every(v=>typeof v==='boolean')||!string(s.message)||
     !object(s.readyAt)||!Object.values(s.readyAt).every(finite)||!strings(s.credited)||
@@ -98,7 +116,10 @@ function validShip(w:World) {
     !Array.isArray(s.rounds)||s.rounds.length!==slots||!s.rounds.every(n=>count(n,2))||
     !Array.isArray(s.loadout)||s.loadout.length!==slots||!s.loadout.every(id=>id===null||Object.hasOwn(gear,id)))return false;
   if(!Array.isArray(s.shots)||!s.shots.every(v=>point(v.origin)&&point(v.direction)&&finite(v.at))||
-    s.contact!==null&&(!['chase','return','warning','impact'].includes(s.contact.phase)||!point(s.contact.position)||!point(s.contact.target)||!finite(s.contact.since))||
+    s.contact!==null&&(!['warning','impact'].includes(s.contact.phase)||!point(s.contact.position)||!point(s.contact.target)||!finite(s.contact.since))||
+    !Array.isArray(s.pirates)||s.pirates.length>2||!s.pirates.every(p=>object(p)&&count(p.patrolIndex,1)&&
+      ['chase','return'].includes(p.phase)&&point(p.position)&&point(p.target)&&finite(p.since)&&finite(p.snaredUntil))||
+    new Set(s.pirates.map(p=>p.patrolIndex)).size!==s.pirates.length||
     s.net!==null&&(!point(s.net.point)||!finite(s.net.at))||
     s.cruise!==null&&(!Array.isArray(s.cruise)||!s.cruise.every(v=>region(v.region)&&point(v.point)))) return false;
   const v=s.voyage;
@@ -107,8 +128,13 @@ function validShip(w:World) {
     ![v.doubleDelivery,v.paidRepair,v.escaped,v.evadedShell].every(b=>typeof b==='boolean')||
     ![v.approached,v.crossedLit,v.deliveredAt,v.cleared].every(strings)||!nullableString(v.struck)||
     !object(v.islandWork)||!Object.values(v.islandWork).every(work=>typeof work.mail==='boolean'&&count(work.signals))||
-    !object(v.enemies)||!Object.values(v.enemies).every(e=>object(e)&&typeof e.confronted==='boolean'&&count(e.hits)&&
+    !object(v.enemies)||!Object.values(v.enemies).every(e=>object(e)&&typeof e.confronted==='boolean'&&
+      Array.isArray(e.hits)&&e.hits.length<=2&&e.hits.every(n=>count(n))&&
       (e.volley===undefined||object(e.volley)&&count(e.volley.round,lookoutRules.dense.rounds)&&e.volley.round>=1&&typeof e.volley.grazed==='boolean'))) return false;
+  if(s.pirates.length){
+    const place=regions[s.region].places.find(p=>p.kind==='pirate'&&p.id===s.enemyId);
+    if(s.contact||!place||!s.pirates.every(p=>v.enemies[place.id]?.hits[p.patrolIndex]<(place.tier??1)))return false;
+  }
   const a=s.settlement;
   return a===null||(portIds.has(a.port)&&skills(a.fresh)&&[a.health,a.score,a.lights,a.supplies,a.delivered].every(n=>count(n))&&
     (a.pendingItems===undefined||skills(a.pendingItems)&&a.pendingItems.every(id=>a.fresh.includes(id)))&&
@@ -129,6 +155,7 @@ function parseWorld(raw:string|null):World|null {
       !Array.isArray(p.aids)||!p.aids.every(id=>Object.hasOwn(aids,id))||
       !count(p.practice.calm)||!count(p.practice.swift))return null;
     p.blueprints=Array.isArray(p.blueprints)?[...new Set(p.blueprints.filter(isBlueprint))]:[];
+    restoreOldPatrols(w.ship);
     if(!validShip(w))return null;
     // Older snapshots only recorded pickups since their last departure.
     const voyage=w.ship.voyage as typeof w.ship.voyage & {rescued?:unknown};
@@ -153,6 +180,7 @@ function parseWorld(raw:string|null):World|null {
     }
     p.sightings=readSightings(p.sightings);
     p.quests=normalizeQuestLog(p.quests);
+    restorePost(w);
     creditQuestRewards(w);
     issueStarterSails(w.ship);
     syncFittings(w);
