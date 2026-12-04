@@ -1,6 +1,7 @@
 import { conditions, weatherAt } from '../game/weather.ts';
 import { windHeading, windSections, windSpeed } from '../game/wind.ts';
 import { regions } from './atlas.ts';
+import { hazardousSeas } from './hazardous-seas.ts';
 import { moonCurrent, onLinkedLane } from './lighthouse.ts';
 import { cruisingSpeed, fastSail } from './ship-upgrades.ts';
 import type { Point, Ship, World } from './types.ts';
@@ -8,22 +9,28 @@ import type { Point, Ship, World } from './types.ts';
 export function windAt(s:Ship,point:Point) {
   const r=regions[s.region],index=Object.keys(regions).indexOf(r.id)+1;
   const fraction=Math.min(.999999,Math.max(0,(point[0]/r.width+point[1]/r.height)*.5));
-  const reach=Math.floor(s.berthMs/12000),edge=Math.round(fraction*windSections)/windSections;
+  const reach=Math.floor(s.berthMs/12000),hazard=hazardousSeas[r.id];
+  const bands=hazard?.kind==='wind-bands'?hazard.headings:undefined;
+  const position=bands?Math.min(.999999,Math.max(0,point[0]/r.width)):fraction;
+  const sections=bands?.length??windSections,edge=Math.round(position*sections)/sections;
   // Convert 12 chart units perpendicular to the front into sampling coordinates.
-  const halfBand=12*Math.hypot(.5/r.width,.5/r.height),offset=fraction-edge;
+  const halfBand=bands?12/r.width:12*Math.hypot(.5/r.width,.5/r.height),offset=position-edge;
+  const turning=edge>0&&edge<1&&Math.abs(offset)<halfBand;
+  const headingAt=(p:number)=>bands?bands[Math.floor(p*sections)]:windHeading(s.seed,index,reach,p);
   let heading:number;
-  if(edge>0&&edge<1&&Math.abs(offset)<halfBand){
-    const before=windHeading(s.seed,index,reach,edge-.5/windSections);
-    const after=windHeading(s.seed,index,reach,edge+.5/windSections);
+  if(turning){
+    const before=headingAt(edge-.5/sections),after=headingAt(edge+.5/sections);
     // Interpolate the angle so opposite winds retain their drift. A half turn
     // always follows the same arc regardless of which side the ship enters from.
     const turn=(after-before+540)%360-180;
     const t=(offset+halfBand)/(2*halfBand);
     heading=(before+turn*t*t*(3-2*t)+360)%360;
-  }else heading=windHeading(s.seed,index,reach,fraction);
-  const type=weatherAt(s.seed,index,Math.floor(s.berthMs/20000),s.difficulty,fraction).type;
-  const speed=windSpeed(s.seed,index,reach,fraction,type);
-  return {heading,bearing:(heading-90)*Math.PI/180,type,speed,force:speed/conditions.storm.windSpeed[1]};
+  }else heading=headingAt(position);
+  const forecast=hazard?.kind==='storm'?'storm':weatherAt(s.seed,index,Math.floor(s.berthMs/20000),s.difficulty,fraction).type;
+  const type=bands&&forecast==='clear'?'overcast':forecast;
+  const speed=bands&&type==='overcast'?conditions.overcast.windSpeed[1]:windSpeed(s.seed,index,reach,fraction,type);
+  const band=bands?{number:Math.floor(position*sections)+1,total:sections,turning}:undefined;
+  return {heading,bearing:(heading-90)*Math.PI/180,type,speed,force:speed/conditions.storm.windSpeed[1],band};
 }
 
 export function windFor(w:World) {

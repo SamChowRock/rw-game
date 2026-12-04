@@ -103,7 +103,7 @@ export function syncFittings(w:World) {
   const s=w.ship;
   for(const id of blueprintIds)if(hasFitting(w,id))delete s.fragments[id];
   const slots=shipLimit(w,'gear');
-  while(s.loadout.length<slots){s.loadout.push(null);s.rounds.push(0);}
+  while(s.loadout.length<slots){s.loadout.push(null);s.slotReserves.push(0);s.rounds.push(0);}
 }
 function installBlueprint(w:World,id:Blueprint) {
   w.progress.blueprints.push(id);
@@ -133,12 +133,15 @@ export function collectFragment(w:World,id:Blueprint,sea=w.ship.region) {
   return '集齐「'+plan.name+'」全部 '+plan.pages.length+' 页，'+effect+'。';
 }
 
+export function claimedQuestReward(p:Progress,id:string){
+  return p.quests[id]==='claimed'||id==='main-world'&&p.originalWorldVictory==='claimed';
+}
 // Both facts are permanent. Replaying a checkpoint restores any guaranteed
 // pages that were missing from its bag, even if the port call came first.
 export function creditQuestPages(w:World) {
   const messages:string[]=[];
   for(const {id,sea,quest} of allPages){
-    if(w.progress.quests[quest]!=='claimed'||hasPage(w,id,sea)||!hasCalledAtSea(w,sea))continue;
+    if(!claimedQuestReward(w.progress,quest)||hasPage(w,id,sea)||!hasCalledAtSea(w,sea))continue;
     messages.push(collectFragment(w,id,sea));
   }
   return messages;

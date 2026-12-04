@@ -1,4 +1,4 @@
-import { gear } from './game/campaign.ts';
+import { gear, isAid } from './game/campaign.ts';
 import { difficulties, type Difficulty } from './game/game.ts';
 import { conditions } from './game/weather.ts';
 import { relativeWindLabel } from './game/wind.ts';
@@ -8,7 +8,7 @@ import { createMiniChart } from './render/mini-chart.ts';
 import { createWorldScene } from './render/world-scene.ts';
 import { createTitleMenu, type MenuPage, type Screen } from './title-menu.ts';
 import { distance, regions, routeDistance, routeRadius, startPort, village, waterLamp } from './world/atlas.ts';
-import { createAchievementFeed } from './world/achievement-feed.ts';
+import { createAchievementFeed, victoryRecord } from './world/achievement-feed.ts';
 import { backpackControls } from './world/backpack.ts';
 import { lookoutShot } from './world/encounters.ts';
 import { hostileShore } from './world/pirates.ts';
@@ -16,7 +16,7 @@ import { activeSeaMonster, monsterRules } from './world/sea-monster.ts';
 import { createChartDialog } from './world/chart-dialog.ts';
 import { dockControls } from './world/dock-ui.ts';
 import { button, choices, el, select, write } from './world/dom.ts';
-import { board, castOff, deliveryRewardText, depart, goAshore, newWorld, recover, savePointName, startGame } from './world/harbor.ts';
+import { board, castOff, deliveryRewardText, depart, goAshore, newWorld, recover, savePointName, slotQuantity, startGame } from './world/harbor.ts';
 import { cruisingSpeed, fastSail, localBlueprints, shipLimit, shipSlots, slotForKey } from './world/ship-upgrades.ts';
 import { bearingDegrees, compassDegrees, compassName, counts, destinationBearing, gearEffects, sailingTime } from './world/labels.ts';
 import { lampWaterCue, starWaterOffer } from './world/lighthouse.ts';
@@ -31,7 +31,8 @@ import { accelerationSeconds, activeBearing, beaconOffset, cast, discoveredBeaco
 import { hasCheckpoint, isCurrentWorld, loadCheckpoint, loadWorld, resetWorld, saveWorld, stageWorldOnExit, withSaveLock } from './world/storage.ts';
 import type { Phase, Place, Point, World } from './world/types.ts';
 import { windFor, windMotion } from './world/wind.ts';
-import { stormPassageWarning } from './world/storm-passage.ts';
+import { nearbyPassage, stormPassageWarning } from './world/storm-passage.ts';
+import { hazardousPassageWarning, hazardousSeas } from './world/hazardous-seas.ts';
 
 let storage:Storage|undefined;
 try { storage=window.localStorage; } catch { /* A browser can deny access to the storage object itself. */ }
@@ -327,9 +328,20 @@ function startSession(savePoint:World,checkpoint=false){
       write('port-name',berth.name);
       write('port-landmark',berth.landmark??'');
     }
-    write('map-title',s.region);
+    const hazard=hazardousSeas[s.region];
+    write('map-title',s.region+(hazard?' · '+hazard.label:''));
     const heading=port?'港务所':ashore?'岛上服务':moored?'停泊休息':p==='away'?'续航记录':p==='lost'?'迷航救援':'引航台';
-    write('panel-heading',heading);write('brief',instructions());
+    const briefing=[instructions()];
+    if(hazard&&(sailing||moored||postcard))briefing.push(hazard.advice);
+    if(port){
+      const known=world.progress.charts[s.region]?.places??[];
+      for(const exit of regions[s.region].exits){
+        if(!known.includes('航口/'+exit.id))continue;
+        const warning=hazardousPassageWarning(world,exit.to);
+        if(warning)briefing.push(exit.id+'航口通往'+warning);
+      }
+    }
+    write('panel-heading',heading);write('brief',briefing.join('　'));
     el('helm-box').hidden=!sailing;
     el('helm-hint').hidden=!sailing;
     el('sailing-readings').hidden=ashore||port&&!s.settlement;
@@ -361,8 +373,9 @@ function startSession(savePoint:World,checkpoint=false){
     const wind=windFor(world),weather=conditions[wind.type],anchored=s.anchorUntil>v.ms;
     const moored=p==='moored'||p==='ashore';
     const reading=sailing&&(station.isOpen()||backpack.open);
+    const stormPort=p==='port'&&hazardousSeas[s.region]?.kind==='storm';
     write('phase',reading?'查阅中':phases[p]);
-    scene.dataset.weather=p==='port'?'clear':wind.type;
+    scene.dataset.weather=p==='port'&&!stormPort?'clear':wind.type;
     const localLamp=waterLamp(r,s.point);
     scene.dataset.waterLight=localLamp&&world.progress.lights[localLamp.id]?'lit':'dark';
     const impact=v.reefImpact;
@@ -371,7 +384,7 @@ function startSession(savePoint:World,checkpoint=false){
     write('reef-impact-title',showImpact?reefImpactTitle(impact.lit):'');
     write('reef-impact-damage',showImpact?'船体损失 '+impact.damage+' 点':'');
     scene.style.setProperty('--wind-bearing',wind.heading+'deg');
-    scene.classList.toggle('weather-paused',!pageActive||atlas.isOpen()||backpack.open||confirmation.open||reading||!(sailing||moored));
+    scene.classList.toggle('weather-paused',!pageActive||atlas.isOpen()||backpack.open||confirmation.open||reading||!(sailing||moored||stormPort));
     const compass=el('wind-compass');
     compass.hidden=p==='port'||p==='away';
     if(!compass.hidden){
@@ -380,14 +393,19 @@ function startSession(savePoint:World,checkpoint=false){
       write('wind-heading','风吹向'+compassName(degrees)+' '+degrees+'°');
       const windEffect=sailing?(anchored?'逆风锚已抵消风力':relativeWindLabel(wind.bearing-s.heading)):
         moored?'船已系泊':p==='lost'?'迷航时风况':'风况已暂停';
-      write('wind-effect',windEffect);
+      const band=wind.band;
+      const bandLabel=band?(band.turning?' · 风带交界转向':' · 风带 '+band.number+'/'+band.total):'';
+      write('wind-effect',windEffect+bandLabel);
     }
     const seats=shipLimit(world,'berths');
     write('hp',s.hp+'/'+shipLimit(world,'hull'));write('aboard',s.aboard+'/'+seats);
     write('supplies',s.supplies+'/'+shipLimit(world,'supplies'));write('coins',String(s.coins));
     write('location',p==='moored'?'停泊 · '+(s.berth?.includes('/岸/')?'中立岛岸':s.berth??s.region):
       difficulties[s.difficulty].name+' · '+v.score+' 分 · 已交接 '+v.delivered+' 人');
-    write('counts',counts(world.progress));el('victory').hidden=!world.progress.won;
+    write('counts',counts(world.progress));
+    const victory=victoryRecord(world.progress);
+    el('victory').hidden=!victory;
+    if(victory){write('victory-title',victory.title);write('victory-detail',victory.detail);}
     write('feedback',s.message);
     const track=destinationBearing(world.progress,s.region,s.point);
     const guide=track||(sailing&&s.region===village&&!world.progress.tutorial&&v.keeper?.stage!=='aboard'?'引航港在东面 →':'');
@@ -502,9 +520,12 @@ function startSession(savePoint:World,checkpoint=false){
         warnings.unshift('海怪水迹 · '+windCue+' · 或向'+back+'靠近航线 '+correction+' 单位（'+seconds+' 秒）');
       }else warnings.unshift('海怪追击 · 相距 '+Math.round(distance(s.point,monster.point))+' 单位 · '+windCue+' · 或向'+back+'回线、开快帆');
     }
-    const stormWarning=stormPassageWarning(world);
+    const approach=nearbyPassage(world);
+    const entryWarning=approach&&hazardousPassageWarning(world,approach.mouth.to);
+    const stormWarning=approach&&stormPassageWarning(world,approach);
     if(stormWarning)warnings.unshift(stormWarning);
-    el('alert').classList.toggle('storm-warning',!!stormWarning);
+    if(entryWarning)warnings.unshift(entryWarning);
+    el('alert').classList.toggle('passage-warning',!!stormWarning||!!entryWarning);
     el('alert').dataset.monster=monster?.phase??'';
     el('alert').dataset.shell=shot?.phase??'';
     el('alert').hidden=!warnings.length;write('alert',warnings.join('　'));
@@ -514,7 +535,9 @@ function startSession(savePoint:World,checkpoint=false){
       const b=button('use-'+slot);
       b.hidden=!id;
       if(!id)continue;
-      write('gear-name-'+slot,gear[id].name+(id==='flyingfish'?' ×'+(s.rounds[slot]||3):'')+(wait?' · '+wait+' 秒':''));
+      const quantity=isAid(id)?'':' ×'+slotQuantity(s,slot);
+      const rounds=s.rounds[slot]?' · 余 '+s.rounds[slot]+' 轮':'';
+      write('gear-name-'+slot,gear[id].name+quantity+rounds+(wait?' · '+wait+' 秒':''));
       b.disabled=wait>0;b.title=gearEffects[id];
     }
     const range=s.loadout.includes('bearing')&&!missingChartQuest(world.progress,s.region);
@@ -530,7 +553,7 @@ function startSession(savePoint:World,checkpoint=false){
 
   button('action').onclick=()=>{
     if(world.ship.phase!=='port'){act(startOrResume);return;}
-    const story=questJournal(world).filter(q=>q.kind!=='side'||q.id===replyPost.id);
+    const story=questJournal(world).filter(q=>q.kind==='main'||q.kind==='route'||q.id===replyPost.id);
     const offer=story.find(q=>q.kind==='main'&&q.canAccept);
     if(!offer||story.some(q=>q.state==='active'||q.state==='ready')){act(startOrResume);return;}
     const expected=world;

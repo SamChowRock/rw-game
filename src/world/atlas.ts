@@ -1,3 +1,4 @@
+import {outerSeas,outerStraits,type ShoreSide as Side,type StraitEnd as End} from './outer-seas.ts';
 import type {Exit,Kind,Place,Point,Region,Service,TideGate} from './types.ts';
 
 export const village='西湾新手村',startPort='西湾邮埠',baseSpeed=30,sight=155;
@@ -9,7 +10,6 @@ export const distance=(a:Point,b:Point)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 export const bearing=(a:Point,b:Point)=>Math.atan2(b[1]-a[1],b[0]-a[0]);
 
 const landBounds=new WeakMap<Point[],Bounds>();
-type Side='N'|'E'|'S'|'W';
 const normals:Record<Side,Point>={N:[0,-1],E:[1,0],S:[0,1],W:[-1,0]};
 const hubs:Record<string,Point>={};
 function sea(id:string,group:string,overview:Point,width=2400,height=2000,hub:Point=[1200,1000]){
@@ -78,7 +78,6 @@ function exit(region:string,to:string,id:string,side:Side,lane:number,via:Point[
   const local=(inside:number,across:number):Point=>[x-inside*dx-across*dy,y-inside*dy+across*dx];
   r.fog.push({id,polygon:[local(-2,-88),local(-2,88),local(42,88),local(42,-88)]});
 }
-type End=[string,Side,number,...Point[]];
 function link(id:string,a:End,b:End){
   exit(a[0],b[0],id,a[1],a[2],a.slice(3) as Point[]);
   exit(b[0],a[0],id,b[1],b[2],b.slice(3) as Point[]);
@@ -211,7 +210,8 @@ for(const [id,kind,name,x,y,tier] of [
   ['风剪海峡','fort','风剪岸炮',1680,1140,2],
 ] as const)dock(id,kind,name,[x,y],normals.S,{tier});
 
-for(const [id,r] of Object.entries(regions)){
+function populateApproaches(r:Region){
+  const id=r.id;
   const [x,y]=hubs[id];
   dock(id,'shore',id+'石滩',[x+440,Math.max(75,y-480)],normals.E);
   for(const e of r.exits)if(e.id!=='引航水道')addLampBay(r,e);
@@ -232,6 +232,7 @@ for(const [id,r] of Object.entries(regions)){
     }
   }
 }
+Object.values(regions).forEach(populateApproaches);
 for(const [i,x] of [290,640,1170].entries())place(village,'raft','西湾救生圈'+i,[x,500],{name:'遇险者'});
 
 function inPolygon([x,y]:Point,poly:Point[]){
@@ -462,4 +463,66 @@ for(const r of Object.values(regions))for(const e of r.exits){
     const lane=[at(190,263),at(242,293),at(299,300),at(359,275),at(415,219),at(457,141),at(472,64)];
     r.moonStream={lane,bend:place(r.id,'seamark','月弧流',lane[3])};
   }
+}
+
+// Open a passage through the tips of the old coastal banks while preserving their
+// surveyed outlines and IDs on either side. The adjacent sea gets its own entrance.
+function clipBank(polygon:Point[],axis:0|1,limit:number,sign:number){
+  const kept:Point[]=[];
+  let previous=polygon.at(-1)!;
+  for(const point of polygon){
+    const inside=(point[axis]-limit)*sign>=0;
+    if(inside!==((previous[axis]-limit)*sign>=0)){
+      const t=(limit-previous[axis])/(point[axis]-previous[axis]);
+      kept.push([previous[0]+t*(point[0]-previous[0]),previous[1]+t*(point[1]-previous[1])]);
+    }
+    if(inside)kept.push(point);
+    previous=point;
+  }
+  return kept;
+}
+function openCoastalPassage(r:Region,e:Exit){
+  const axis=e.normal[0]===0?0:1,edge=axis===0?1:0,lane=e.point[axis];
+  const margin=e.halfWidth+85;
+  r.land=r.land.flatMap(bank=>{
+    if(!bank.polygon.some(p=>p[edge]===e.point[edge]))return [bank];
+    const b=bounds(bank.polygon);
+    if(b[axis+2]<lane-margin||b[axis]>lane+margin)return [bank];
+    const parts=[clipBank(bank.polygon,axis,lane-margin,-1),clipBank(bank.polygon,axis,lane+margin,1)]
+      .filter(part=>part.length>=3).sort((a,b)=>b.length-a.length);
+    return parts.map((polygon,i)=>({id:i?bank.id+'/支岸':bank.id,polygon}));
+  });
+  addLampBay(r,e);
+}
+
+// Append to the original atlas after its numbered castaways, reefs and named
+// shorelines have been generated. Their old chart and rescue records remain valid.
+const originalSeas=Object.keys(regions);
+for(const area of outerSeas)sea(area.id,area.group,area.overview,...area.size,area.hub);
+for(const [light,a,b] of outerStraits){
+  link(light,a,b);
+  for(const [id] of [a,b])if(originalSeas.includes(id)){
+    const r=regions[id];
+    openCoastalPassage(r,r.exits.at(-1)!);
+  }
+}
+for(const {id,port:[name,point,side,landmark]} of outerSeas){
+  dock(id,'port',name,point,normals[side],{landmark});
+  route(id,hubs[id],point);
+}
+dock('裂冰峡','fort','冰壁炮台',[1705,1380],normals.E,{tier:3});
+dock('黑帆海峡','pirate','锁链礁黑帆泊地',[1200,650],normals.W,{tier:3});
+for(const [index,{id}] of outerSeas.entries()){
+  const r=regions[id];
+  populateApproaches(r);
+  if(id==='碎浪群礁'){
+    for(const e of r.exits){
+      const a=hubs[id],length=distance(a,e.point),at=projection(a,e.point);
+      const direction:Point=[(e.point[0]-a[0])/length,(e.point[1]-a[1])/length];
+      for(const side of [-1,1]){
+        addReef(r,e.id+(side<0?'左齿礁':'右齿礁'),at(length*.60+side*16,side*46),direction,side);
+      }
+    }
+  }
+  sculptRegion(r,originalSeas.length+index);
 }

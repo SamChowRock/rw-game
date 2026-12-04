@@ -38,15 +38,22 @@ export interface QuestDefinition {
   id:string; title:string; goal:string;
   reward:{coins:number;item?:Skill;aid?:Aid};
 }
+export interface ShopBook {
+  chartBought:number; chartSpent:number;
+  pages:{id:Blueprint;sea:string}[];
+}
 export interface Progress {
   tutorial:boolean; visited:string[]; ports:string[]; crossings:string[]; rescued:string[];
   sightings:Sighting[];
   lights:Record<string,Rating>; won:boolean; charts:Record<string,Survey>;
+  originalWorldVictory?:'earned'|'claimed';
   markers:Marker[]; destination:string|null;
   seals:Record<string,Skill[]>; best:Record<string,number>;
   quests:Partial<Record<string,QuestStatus>>;
   firstPost?:FirstPost;
+  dispatch?:string;
   blueprints:Blueprint[];
+  shop:ShopBook;
   aids:Gear[]; practice:{calm:number;swift:number};
 }
 export interface Settlement { port:string; health:number; hullLimit?:number; supplies:number; score:number; delivered:number; lights:number; fresh:Skill[]; freshAids?:Gear[]; pendingItems?:Skill[] }
@@ -70,6 +77,8 @@ export interface Ship {
   phase:Phase; resume:'sailing'|'moored'; lastPort:string; berth:string|null; latch:string|null;
   hp:number; tier:0|1|2; supplies:number; used:number; coins:number; aboard:number;
   inventory:Inventory; fragments:Partial<Record<Blueprint,string[]>>; loadout:(Gear|null)[]; credited:string[]; voyage:Voyage;
+  // Unopened copies packed behind the current item in each equipment slot.
+  slotReserves:number[];
   difficulty:Difficulty; seed:number; berthMs:number;
   fog:string|null; contact:Contact|null; pirates:PirateContact[]; enemyId:string|null; shots:Shot[]; net:{point:Point;at:number}|null;
   rounds:number[]; readyAt:Partial<Record<Gear,number>>;

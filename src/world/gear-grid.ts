@@ -1,6 +1,9 @@
 import { gear, isAid, itemGrade, type Gear } from '../game/campaign.ts';
+import { chartFragment } from './chart-fragments.ts';
 import { el, write } from './dom.ts';
+import { slotQuantity } from './harbor.ts';
 import { gearEffects } from './labels.ts';
+import { chartFragmentCount } from './shop-ledger.ts';
 import { blueprintEffect, blueprints, hasPage, isBlueprint, shipSlots, slotNames, type Blueprint } from './ship-upgrades.ts';
 import type { World } from './types.ts';
 
@@ -8,34 +11,49 @@ import type { World } from './types.ts';
 const illustrations:readonly Gear[]=[
   'breaker','sailfish','turtle','dolphin','ray','windlass','flyingfish','net','cruise','survey','bearing',
 ];
-type BagItem=Gear|Blueprint;
+export type BagItem=Gear|Blueprint|typeof chartFragment.id;
+
+function itemInfo(id:BagItem){
+  if(id===chartFragment.id)return {...chartFragment,sprite:null};
+  if(isBlueprint(id))return {name:blueprints[id].name,kind:'改装图页',effect:'',sprite:11};
+  const kind=isAid(id)?'永久技能':itemGrade(id)+'道具';
+  const index=illustrations.indexOf(id);
+  return {name:gear[id].name,kind,effect:gearEffects[id],sprite:index<0?11:index};
+}
 
 function makeCell(id:BagItem){
   const row=document.createElement('li'),button=document.createElement('button');
   button.type='button';
   button.className='gear-cell';
   button.dataset.gear=id;
-  const fragment=isBlueprint(id);
-  const kind=fragment?'改装图页':isAid(id)?'永久技能':itemGrade(id)+'道具';
+  const {name:label,kind,effect,sprite}=itemInfo(id);
   button.dataset.kind=kind;
 
   const art=document.createElement('span'),name=document.createElement('span');
-  art.className='gear-art';
   art.setAttribute('aria-hidden','true');
-  const index=fragment?-1:illustrations.indexOf(id),sprite=index<0?11:index;
-  art.style.backgroundPosition=(sprite%4)*100/3+'% '+Math.floor(sprite/4)*50+'%';
+  if(sprite===null)art.className='chart-paper';
+  else{
+    art.className='gear-art';
+    art.style.backgroundPosition=(sprite%4)*100/3+'% '+Math.floor(sprite/4)*50+'%';
+  }
   name.className='gear-name';
-  name.textContent=fragment?blueprints[id].name:gear[id].name;
+  name.textContent=label;
   const slot=document.createElement('span'),quantity=document.createElement('span');
   slot.className='gear-slot';quantity.className='gear-quantity';
   button.append(art,name,slot,quantity);
   row.append(button);
-  return {id,kind,row,button,name,slot,quantity,effect:fragment?'':gearEffects[id],details:''};
+  return {id,kind,row,button,name,slot,quantity,effect,details:''};
 }
 type Cell=ReturnType<typeof makeCell>;
 
 function updateCell(cell:Cell,w:World){
   const {id}=cell,s=w.ship;
+  if(id===chartFragment.id){
+    const count=chartFragmentCount(w);
+    cell.quantity.textContent='×'+count;
+    cell.details='持有 '+count+' 片。点道具栏的「使用海图碎片」抄录一幅。';
+    return;
+  }
   if(isBlueprint(id)){
     const {pages}=blueprints[id];
     const found=pages.filter(p=>hasPage(w,id,p.sea)).map(p=>p.sea);
@@ -51,7 +69,11 @@ function updateCell(cell:Cell,w:World){
   const rounds=equipped.reduce<number>((sum,slot)=>sum+s.rounds[slot],0);
   cell.quantity.textContent=stock?'×'+stock:rounds?'余'+rounds+'轮':'';
   cell.slot.textContent=equipped.map(slot=>slotNames[slot]).join('·');
-  const status=equipped.map(slot=>slotNames[slot]+(s.rounds[slot]?'余 '+s.rounds[slot]+' 轮':''));
+  const status=equipped.map(slot=>{
+    const packed=isAid(id)?'':'已装 '+slotQuantity(s,slot)+' 件';
+    const ammo=s.rounds[slot]?'（本舱余 '+s.rounds[slot]+' 轮）':'';
+    return slotNames[slot]+packed+ammo;
+  });
   if(stock)status.unshift('持有 '+stock+' 件');
   if(gear[id].cooldown)status.push('冷却 '+gear[id].cooldown/1000+' 秒');
   cell.details=status.join(' · ');

@@ -6,6 +6,16 @@ import { flash, moor, step } from '../src/world/sailing.ts';
 import { choosePostRoute } from '../src/world/post.ts';
 import type { World } from '../src/world/types.ts';
 
+const outerItinerary=[
+  ['main-north-post','松门港','钟楼港'],['main-cedar','','雪松埠'],['main-frost-bridge','','霜桥港'],
+  ['main-ice','','冰缝港'],['main-fog-post','霜桥港','瓷湾港'],['main-porcelain','',''],
+  ['main-swallow','','燕尾渡'],['main-black-sail','','锁链港'],['main-south-post','红树渡','采珠港'],
+  ['main-coral','','珊瑚港'],['main-shoal-marks','',''],['main-breakers','','浪齿埠'],
+  ['main-moon-post','外环埠','长帆渡'],['main-star-meridian','',''],['main-storm-signals','','燕尾渡'],
+  ['main-thunder','','避雷港'],['main-island-post','避礁埠','鹰嘴渡'],['main-return-lamps','',''],
+  ['main-return-wind','',''],
+] as const;
+
 function dock(w:World,port:string) {
   const {region,place}=portLocation(port);
   Object.assign(w.ship,{phase:'sailing',region,point:[...place.point],latch:null});
@@ -62,6 +72,23 @@ test('any one regional commission can be chosen and the other two stay locked af
     }
     assert.deepEqual(normalizeQuestLog(p.quests),p.quests);
   }
+});
+
+test('each of the ten new charts follows its regional commission, with Far Star still on the postal chapter',async()=>{
+  const {missingChartQuest}=await import('../src/world/quests.ts');
+  const w=newWorld('normal'),p=w.progress;
+  const groups={
+    'route-north':['雪松海湾','霜桥水道','裂冰峡'],
+    'route-east':['蓝瓷海','海燕水道','长雷洋','黑帆海峡'],
+    'route-south':['珊瑚泻湖','碎浪群礁','回风海'],
+  };
+  for(const [commission,seas] of Object.entries(groups)){
+    for(const sea of seas)assert.equal(missingChartQuest(p,sea)?.id,commission,sea);
+    p.quests[commission]='claimed';
+    for(const sea of seas)assert.equal(missingChartQuest(p,sea),undefined,sea);
+    assert.equal(missingChartQuest(p,'远星洋')?.id,'main-four');
+  }
+  assert.equal(missingChartQuest(p,village),undefined);
 });
 
 test('a new captain must accept a chapter in port and return to claim its reward',async()=>{
@@ -195,9 +222,11 @@ test('the main story uses permanent discoveries, and guides an established capta
   dock(w,'松门港');assert.ok(claimQuest(w,'main-four'));
   assert.ok(w.progress.aids.includes('bearing'));assert.ok(fit(w,1,'bearing'));
   assert.ok(acceptQuest(w,'main-far'));assert.ok(claimQuest(w,'main-far'));
+  for(const [id] of outerItinerary)w.progress.quests[id]='claimed';
   assert.ok(acceptQuest(w,'main-world'));w.progress.lights['湾口灯']='perfect';
   const finale=questJournal(w).find(q=>q.id==='main-world')!;
-  assert.equal(finale.state,'active');assert.match(finale.progress,/23\s*\/\s*24/);
+  assert.equal(finale.state,'active');assert.match(finale.progress,/39\s*\/\s*40/);
+  assert.match(finale.goal,/26.*40/);
   assert.match(finale.hint,/鲸背灯/);assert.equal(claimQuest(w,'main-world'),false);
   depart(w);const r=regions['白夜海'],lamp=r.places.find(p=>p.id==='鲸背灯')!;
   Object.assign(w.ship,{region:r.id,point:[...lamp.point],latch:null});w.ship.voyage.ms=2000;
@@ -205,7 +234,48 @@ test('the main story uses permanent discoveries, and guides an established capta
   assert.equal(questJournal(w).find(q=>q.id==='main-world')?.state,'ready');
   dock(w,'极光港');assert.ok(claimQuest(w,'main-world'));
   assert.equal(w.ship.inventory.sailfish,3);assert.equal(claimQuest(w,'main-world'),false);
-  assert.equal(questJournal(w).filter(q=>q.kind==='main'&&q.state==='claimed').length,5);
+  assert.equal(questJournal(w).filter(q=>q.kind==='main'&&q.state==='claimed').length,24);
+});
+
+test('nineteen consecutive outer chapters require the named deliveries and open one main offer at a time',async()=>{
+  const {questJournal,acceptQuest,claimQuest}=await import('../src/world/quests.ts');
+  const w=newWorld('normal'),p=w.progress;
+  Object.assign(p.quests,{'main-first':'claimed','main-inner':'claimed','main-four':'claimed','main-far':'claimed'});
+  const seas=Object.values(regions);
+  p.visited=seas.map(r=>r.id);
+  p.ports=seas.flatMap(r=>r.places.filter(place=>place.kind==='port').map(place=>place.id));
+  p.crossings=[...new Set(seas.flatMap(r=>r.exits.map(e=>e.id)))];
+  for(const lamp of p.crossings)p.lights[lamp]='lit';
+  const newlyOpen=new Map([[7,'裂冰峡'],[11,'黑帆海峡'],[15,'碎浪群礁'],[19,'长雷洋'],[22,'回风海']]);
+  for(const [index,[id,origin,destination]] of outerItinerary.entries()){
+    const active=()=>questJournal(w).filter(q=>q.kind==='main').at(-1)!;
+    const number=index+5;
+    assert.equal(active().id,id);
+    assert.equal(active().chapterLabel,'主线 · 第 '+number+' / 24 章');
+    assert.ok(acceptQuest(w,id),id);
+    if(newlyOpen.has(number-1))assert.match(w.ship.message,new RegExp(newlyOpen.get(number-1)+'.*入境免扣'));
+    if(origin){
+      dock(w,destination);
+      assert.equal(claimQuest(w,id),false,'the current letter must be collected');
+      assert.equal(active().nextStop,origin);
+      dock(w,origin);
+    }
+    if(destination){
+      dock(w,'引航港');
+      assert.equal(claimQuest(w,id),false,'only the receiving counter can sign');
+      dock(w,destination);
+    }
+    const before=w.ship.coins;
+    assert.ok(claimQuest(w,id),id);
+    if(newlyOpen.has(number))assert.match(w.ship.message,new RegExp(newlyOpen.get(number)+'.*入境免扣'));
+    assert.ok(w.ship.coins>before);
+    assert.equal(claimQuest(w,id),false);
+  }
+  const rows=questJournal(w).filter(q=>q.kind==='main');
+  assert.equal(rows.length,24);
+  assert.equal(rows.at(-1)?.id,'main-world');
+  assert.ok(acceptQuest(w,'main-world'));
+  assert.ok(claimQuest(w,'main-world'));
 });
 
 test('island and main quests can be active together and rewards are claimed only at their own counters',async()=>{

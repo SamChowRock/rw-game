@@ -1,6 +1,7 @@
 import { enemyTick, enemyUpdate, type Contact, type EnemyState, type Site } from '../game/enemies.ts';
 import { resolveFishingGear } from '../game/fishing.ts';
 import { distance, regions, westBayLookout } from './atlas.ts';
+import { hazardousSeas } from './hazardous-seas.ts';
 import { pirateCombat, pirateRange } from './pirates.ts';
 import type { Region, Ship, Point, World } from './types.ts';
 
@@ -12,8 +13,16 @@ export const lookoutRules={
   sparse:{name:'零星单发',rounds:3,trackingMs:1400,flightMs:2600,reloadMs:1400,offsets:[[0,0]]},
 } as const;
 type LookoutFire=typeof lookoutRules.dense|typeof lookoutRules.sparse;
-const pirateBerths=new Set(Object.values(regions).flatMap(r=>r.places.filter(p=>p.kind==='pirate').map(p=>p.id)));
-export const enemyRange=(id:string)=>id===westBayLookout?lookoutRules.range:pirateBerths.has(id)?pirateRange:90;
+const enemyRanges=new Map<string,number>();
+for(const r of Object.values(regions)){
+  const hazard=hazardousSeas[r.id];
+  for(const p of r.places){
+    if(p.kind==='pirate')enemyRanges.set(p.id,pirateRange);
+    if(p.kind==='fort'&&hazard?.kind==='battery')enemyRanges.set(p.id,hazard.range);
+  }
+}
+enemyRanges.set(westBayLookout,lookoutRules.range);
+export const enemyRange=(id:string)=>enemyRanges.get(id)??90;
 
 function lookoutRound(w:World,round:number) {
   const fire=w.progress.lights['湾口灯']?lookoutRules.sparse:lookoutRules.dense;
@@ -85,12 +94,12 @@ function advanceLookout(w:World,site:Site,now:number):Contact|null {
   return {...c,target,phase:'impact',since:now};
 }
 
-function fortUpdate(state:EnemyState,site:Site,now:number,ship:Point,projected:Point):EnemyState {
+function fortUpdate(state:EnemyState,site:Site,now:number,ship:Point,projected:Point,damage:number):EnemyState {
   const c=state.contact;
   if(c?.phase==='warning') {
     if(now-c.since<shellFuseMs) return state;
     const hit=distance(ship,c.target)<=shellRadius;
-    return {...state,enemyDamage:hit?2:0,contact:{...c,phase:'impact',since:now}};
+    return {...state,enemyDamage:hit?damage:0,contact:{...c,phase:'impact',since:now}};
   }
   return enemyUpdate(state,site,now,ship,projected);
 }
@@ -115,8 +124,9 @@ export function combat(w:World, region:Region, previous:number, velocity:Point) 
   if (place.id===westBayLookout) {
     next=advanceLookout(w,site,now);
   } else {
+    const hazard=hazardousSeas[region.id];
     const projected:Point=[s.point[0]+velocity[0]*shellFuseMs/1000,s.point[1]+velocity[1]*shellFuseMs/1000];
-    const moved=fortUpdate({contact:s.contact,confronted:!!record?.confronted,enemyDamage:0},site,now,s.point,projected);
+    const moved=fortUpdate({contact:s.contact,confronted:!!record?.confronted,enemyDamage:0},site,now,s.point,projected,hazard?.kind==='battery'?hazard.damage:2);
     next=moved.contact;
     damage=moved.enemyDamage;
     if (s.contact?.phase==='warning' && next?.phase==='impact' && !damage) s.voyage.evadedShell=true;

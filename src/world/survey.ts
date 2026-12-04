@@ -1,11 +1,15 @@
 import {bearing,distance,landAt,regions,routeRadius,segmentFraction,sight,village} from './atlas.ts';
 import {cruisingSpeed} from './ship-upgrades.ts';
-import type {Exit,Marker,Place,Point,Progress,Region,Ship} from './types.ts';
+import type {Exit,Marker,Place,Point,Progress,Region,Ship,Survey} from './types.ts';
 
 export const oceanRegions=Object.values(regions).filter(r=>r.id!==village);
 export const oceanLights=[...new Set(oceanRegions.flatMap(r=>r.exits.filter(e=>e.to!==village).map(e=>e.id)))];
 export function worldCoverage(p:Progress){
   return {seas:oceanRegions.filter(r=>p.visited.includes(r.id)).length,lights:oceanLights.filter(id=>p.lights[id]).length};
+}
+export function hasChartedWorld(p:Progress){
+  const {seas,lights}=worldCoverage(p);
+  return seas===oceanRegions.length&&lights===oceanLights.length;
 }
 export function isRescuedRaft(progress:Progress,place:Place){
   return place.kind==='raft'&&progress.rescued.includes(place.id);
@@ -25,6 +29,33 @@ export function isMapped(progress:Progress,id:string,p:Point){
   const r=regions[id];
   return !!r&&inside(r,p)&&!!progress.charts[id]?.cells[chartKey(r,p)];
 }
+function surveyPlaces(progress:Progress,r:Region,chart:Survey,contains:(point:Point)=>boolean){
+  for(const place of r.places){
+    if(place.kind==='seamark'||place.reef&&!progress.lights?.[place.reef.lamp])continue;
+    if(contains(place.point)&&!chart.places.includes(place.id)){
+      chart.places.push(place.id);
+      chart.cells[chartKey(r,place.point)]=1;
+    }
+  }
+}
+export function surveyTile(progress:Progress,r:Region,column:number,row:number,cellsPerSide:number){
+  const chart=progress.charts[r.id]??={cells:{},places:[]};
+  const left=column*cellsPerSide,top=row*cellsPerSide;
+  const right=Math.min(left+cellsPerSide,Math.ceil(r.width/cellSize));
+  const bottom=Math.min(top+cellsPerSide,Math.ceil(r.height/cellSize));
+  const tile=new Set<string>();
+  let added=0;
+  for(let y=top;y<bottom;y++)for(let x=left;x<right;x++){
+    const key=x+','+y;
+    tile.add(key);
+    if(!chart.cells[key]){
+      chart.cells[key]=1;
+      added++;
+    }
+  }
+  surveyPlaces(progress,r,chart,point=>tile.has(chartKey(r,point)));
+  return added;
+}
 export function observe(progress:Progress,id:string,p:Point,radius=sight){
   const r=regions[id];
   if(!r||!progress.visited.includes(id)||!inside(r,p)||!Number.isFinite(radius)||radius<0)return;
@@ -38,13 +69,7 @@ export function observe(progress:Progress,id:string,p:Point,radius=sight){
     if(distance(center,p)<=radius)chart.cells[key]=1;
   }
   chart.cells[chartKey(r,p)]=1;
-  for(const place of r.places){
-    if(place.reef&&!progress.lights?.[place.reef.lamp])continue;
-    if(place.kind!=='seamark'&&distance(place.point,p)<=radius&&!chart.places.includes(place.id)){
-      chart.places.push(place.id);
-      chart.cells[chartKey(r,place.point)]=1;
-    }
-  }
+  surveyPlaces(progress,r,chart,point=>distance(point,p)<=radius);
 }
 function markerSiteName(progress:Progress,region:string,p:Point):string|null{
   const r=regions[region],chart=progress.charts[region];

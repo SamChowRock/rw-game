@@ -43,7 +43,7 @@ function chartFor(region: Region, progress: Progress, cleared:readonly string[])
   return {
     region, cells, bounds, scale,
     places: region.places.filter(place => chartShowsPlace(progress,region.id,place) && !cleared.includes(place.id) && (guided || place.kind!=='beacon')),
-    offset: [region.overview[0] * 304 - scale * region.width / 2, region.overview[1] * 250 - scale * region.height / 2],
+    offset: [region.overview[0] * 540 - scale * region.width / 2, region.overview[1] * 250 - scale * region.height / 2],
   };
 }
 

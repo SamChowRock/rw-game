@@ -697,7 +697,7 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
       if(p.kind==='reef'||p.kind==='seamark'||isRescuedRaft(w.progress,p))continue;
       const [x,y]=p.point;
       const remembered=known.includes(p.id)&&(guided||p.kind!=='beacon');
-      const margin=p.kind==='pirate'?enemyRange(p.id):100;
+      const margin=p.kind==='pirate'||p.kind==='fort'?enemyRange(p.id):100;
       if(intersects(v,x-margin,y-margin,x+margin,y+margin)&&(remembered||distance(s.point,p.point)<=sight))site(c,w,r,p,scale,rescueTarget,keeper);
     }
     for(const event of s.voyage.passage?.active??[]){

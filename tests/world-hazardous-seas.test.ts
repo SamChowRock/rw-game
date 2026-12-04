@@ -1,0 +1,270 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { Difficulty } from '../src/game/game.ts';
+import { weatherAt } from '../src/game/weather.ts';
+import { windSpeed } from '../src/game/wind.ts';
+import { bearing, regions } from '../src/world/atlas.ts';
+import { hazardousPassageWarning } from '../src/world/hazardous-seas.ts';
+import { arrive, depart, newWorld } from '../src/world/harbor.ts';
+import { placeName } from '../src/world/labels.ts';
+import { cast, step } from '../src/world/sailing.ts';
+import { nearbyPassage, stormPassageRisk, stormPassageWarning } from '../src/world/storm-passage.ts';
+import type { Point, World } from '../src/world/types.ts';
+import { openWaterMotion, windAt, windFor } from '../src/world/wind.ts';
+
+function sea(id:string) {
+  assert.ok(regions[id],id+' must be a playable sea');
+  return regions[id];
+}
+
+test('长雷洋 keeps storm-force leeway and dangerous mouths through every forecast',()=>{
+  const r=sea('长雷洋');
+  for(const difficulty of ['easy','normal','hard'] as const){
+    const w=newWorld(difficulty),s=w.ship;
+    depart(w);
+    s.region=r.id;
+    for(const seed of [0,1,39,137,0xffffffff]){
+      s.seed=seed;
+      for(const time of [0,11999,20000,600000]){
+        s.berthMs=time;
+        for(const point of [[0,0],[r.width*.49,r.height*.66],[r.width,r.height],...r.exits.map(e=>e.point)] as Point[]){
+          const wind=windAt(s,point);
+          assert.equal(wind.type,'storm');
+          assert.equal(wind.speed,28);
+        }
+        for(const mouth of r.exits){
+          assert.ok(stormPassageRisk(w,mouth)>=25);
+          w.progress.lights[mouth.id]='lit';
+          assert.ok(stormPassageRisk(w,mouth)>=15);
+          delete w.progress.lights[mouth.id];
+        }
+      }
+    }
+    s.point=r.exits[0].point;
+    assert.match(stormPassageWarning(w),/常年暴雨/);
+    const wind=windFor(w);
+    assert.ok(Math.abs(openWaterMotion(s,wind,0).speed-7)<1e-8);
+  }
+});
+
+test('回风海 alternates strong east and west winds with a gradual change of bearing at each boundary',()=>{
+  const r=sea('回风海'),w=newWorld('easy'),s=w.ship;
+  depart(w);s.region=r.id;
+  const angles=[270,90,270,90];
+  for(const seed of [1,22,100]){
+    s.seed=seed;
+    for(const [i,heading] of angles.entries()){
+      s.point=[r.width*(i+.5)/4,r.height*.5];
+      const wind=windFor(w);
+      assert.equal(wind.heading,heading);
+      assert.ok(wind.speed===20||wind.speed===28);
+      s.heading=0;
+      const speed=openWaterMotion(s,wind,wind.cruiseSpeed).speed;
+      assert.ok(heading===90?speed>wind.cruiseSpeed:speed<wind.cruiseSpeed);
+    }
+    for(const edge of [.25,.5,.75]){
+      const headingAt=(offset:number)=>windAt(s,[r.width*edge+offset,r.height*.5]).heading;
+      assert.equal(headingAt(0)%180,0);
+      const degrees=Math.acos(Math.cos((headingAt(1)-headingAt(-1))*Math.PI/180))*180/Math.PI;
+      assert.ok(degrees>0&&degrees<30);
+    }
+  }
+});
+
+test('the five ordinary outer waters still draw the usual local forecasts and wind speeds',()=>{
+  for(const id of ['雪松海湾','霜桥水道','蓝瓷海','海燕水道','珊瑚泻湖']){
+    const r=sea(id),index=Object.keys(regions).indexOf(id)+1;
+    for(const difficulty of ['easy','normal','hard'] as const){
+      const {ship}=newWorld(difficulty);
+      Object.assign(ship,{region:id,berthMs:26000,point:[r.width*.25,r.height*.25]});
+      for(let seed=1;seed<=20;seed++){
+        ship.seed=seed;
+        const wind=windAt(ship,ship.point);
+        const type=weatherAt(seed,index,1,difficulty,.25).type;
+        assert.equal(wind.type,type);
+        assert.equal(wind.speed,windSpeed(seed,index,2,.25,type));
+      }
+    }
+  }
+});
+
+test('a hazardous mouth warns before discovery and updates its chart label when the chapter opens',()=>{
+  const {progress}=newWorld('easy'),coast=sea('霜桥水道');
+  const exit=coast.exits.find(e=>e.to==='裂冰峡')!;
+  const sign=coast.places.find(p=>p.id==='航口/'+exit.id)!;
+  const blind=placeName(sign,coast,progress);
+  assert.match(blind,/险海/);
+  assert.match(blind,/12/);
+  assert.doesNotMatch(blind,/裂冰峡/);
+  progress.visited.push(exit.to);
+  assert.match(placeName(sign,coast,progress),/裂冰峡.*12/);
+  progress.quests['main-frost-bridge']='claimed';
+  const cleared=placeName(sign,coast,progress);
+  assert.match(cleared,/裂冰峡.*通行/);
+  assert.doesNotMatch(cleared,/12/);
+});
+
+test('the ice battery fires at 180 units, causing four hull damage only inside its marked splash',()=>{
+  const w=newWorld('normal'),s=w.ship,r=sea('裂冰峡');
+  const fort=r.places.find(p=>p.kind==='fort')!;
+  depart(w);Object.assign(s,{region:r.id,point:[fort.point[0]-181,fort.point[1]],anchorUntil:10000});
+  step(w,100);assert.equal(s.enemyId,null);
+  s.point=[fort.point[0]-180,fort.point[1]];
+  step(w,100);assert.equal(s.contact?.phase,'warning');
+  const dodge=structuredClone(w);
+  dodge.ship.point=[s.point[0],s.point[1]+13];
+  step(w,1700);assert.equal(s.hp,12);
+  step(w,100);assert.equal(s.hp,8);
+  step(dodge,1800);assert.equal(dodge.ship.hp,12);
+  assert.ok(dodge.ship.voyage.evadedShell);
+});
+
+test('黑帆海峡 launches a pair of ships and the lead pirate takes three hits to sink',()=>{
+  const w=newWorld('normal'),s=w.ship,r=sea('黑帆海峡');
+  const berth=r.places.find(p=>p.kind==='pirate')!;
+  depart(w);Object.assign(s,{region:r.id,point:[berth.point[0]+450,berth.point[1]],anchorUntil:10000});
+  step(w,100);assert.equal(s.pirates.length,2);
+  s.heading=bearing(s.point,s.pirates[0].position);s.loadout[0]='flyingfish';s.inventory.flyingfish=1;
+  assert.ok(cast(w,0));
+  for(let hits=1;hits<=3;hits++){
+    const record=s.voyage.enemies[berth.id];
+    for(let time=0;record.hits[0]<hits&&time<1000;time+=100)step(w,100);
+    assert.deepEqual(record.hits,[hits,0]);
+    assert.equal(s.pirates.length,hits===3?1:2);
+  }
+});
+
+test('each marked reef channel in 碎浪群礁 admits a ship between two damaging shelves',()=>{
+  const r=sea('碎浪群礁');
+  for(const mouth of r.exits){
+    const shelves=r.places.filter(p=>p.id.startsWith(mouth.id)&&p.reef);
+    assert.equal(shelves.length,2);
+    const [left,right]=shelves.map(p=>p.point);
+    const mid:Point=[(left[0]+right[0])/2,(left[1]+right[1])/2];
+    const heading=bearing(mid,mouth.point),dx=Math.cos(heading),dy=Math.sin(heading);
+    const w=newWorld('normal'),s=w.ship;
+    depart(w);Object.assign(s,{region:r.id,seed:1,point:[mid[0]-110*dx,mid[1]-110*dy],heading,helm:heading,speed:30,anchorUntil:20000});
+    for(const shelf of shelves){
+      const grounded=structuredClone(w);
+      grounded.ship.point=[...shelf.point];step(grounded,50);
+      assert.equal(grounded.ship.voyage.groundings,1);
+      assert.equal(grounded.ship.hp,6);
+    }
+    step(w,7500);
+    assert.equal(s.phase,'sailing');assert.equal(s.hp,12);
+    assert.equal(s.voyage.groundings,0);
+    assert.ok((s.point[0]-mid[0])*dx+(s.point[1]-mid[1])*dy>110);
+  }
+});
+
+const approaches=[
+  ['霜桥水道','裂冰峡','main-frost-bridge'],
+  ['海燕水道','黑帆海峡','main-swallow'],
+  ['珊瑚泻湖','碎浪群礁','main-shoal-marks'],
+  ['海燕水道','长雷洋','main-storm-signals'],
+  ['月牙环礁','回风海','main-return-lamps'],
+] as const;
+
+function approach(w:World,from:string,to:string) {
+  const r=sea(from),e=r.exits.find(exit=>exit.to===to);
+  assert.ok(e,from+' has a mouth to '+to);
+  const [nx,ny]=e.normal,heading=Math.atan2(ny,nx);
+  const point:Point=[e.point[0]-.5*nx,e.point[1]-.5*ny];
+  // A lit mouth isolates entry damage. Seed 20 clears the first three storm-wave rolls.
+  Object.assign(w.ship,{region:from,point,heading,helm:heading,speed:30,seed:20,anchorUntil:60000});
+  w.progress.lights[e.id]='lit';
+  if(!w.progress.visited.includes(from))w.progress.visited.push(from);
+  return e;
+}
+
+function prepared(difficulty:Difficulty,hp:number) {
+  const w=newWorld(difficulty);
+  if(hp===16)w.progress.blueprints.push('bracing');
+  depart(w);w.ship.hp=hp;w.ship.shield=true;
+  return w;
+}
+
+test('the approaching captain sees a lethal entry warning before crossing and a permit after chapter unlock',()=>{
+  const w=prepared('easy',12),s=w.ship;
+  const e=approach(w,'霜桥水道','裂冰峡'),[nx,ny]=e.normal;
+  s.point=[e.point[0]-199*nx,e.point[1]-199*ny];
+  const near=nearbyPassage(w);
+  assert.equal(near?.mouth,e);
+  assert.match(hazardousPassageWarning(w,e.to),/未测险海.*重炮.*12.*沉没.*第 8 章/);
+  s.hp=16;
+  assert.doesNotMatch(hazardousPassageWarning(w,e.to),/沉没/);
+  w.progress.quests['main-frost-bridge']='claimed';
+  assert.match(hazardousPassageWarning(w,e.to),/已获通行许可/);
+  assert.doesNotMatch(hazardousPassageWarning(w,e.to),/12/);
+  s.point=[e.point[0]-201*nx,e.point[1]-201*ny];
+  assert.equal(nearbyPassage(w),undefined);
+});
+
+test('a departure from 长雷洋 still takes storm-wave damage after permission is granted on easy',()=>{
+  const w=prepared('easy',12),s=w.ship;
+  w.progress.quests['main-storm-signals']='claimed';
+  const e=approach(w,'长雷洋','海燕水道');
+  s.seed=17;
+  step(w,50);
+  assert.equal(s.phase,'lost');assert.equal(s.region,'长雷洋');
+  assert.equal(s.voyage.stormPassages,1);
+  assert.ok(!w.progress.crossings.includes(e.id));
+  assert.match(s.message,/巨浪.*12.*沉没/);
+});
+
+test('between two hazardous seas only the destination’s permit controls the entry charge',()=>{
+  const w=prepared('normal',16),s=w.ship;
+  w.progress.quests['main-shoal-marks']='claimed';
+  approach(w,'碎浪群礁','回风海');step(w,50);
+  assert.equal(s.region,'回风海');assert.equal(s.hp,4);
+  approach(w,'回风海','碎浪群礁');step(w,50);
+  assert.equal(s.region,'碎浪群礁');assert.equal(s.hp,4);
+  approach(w,'碎浪群礁','回风海');step(w,50);
+  assert.equal(s.phase,'lost');assert.equal(s.region,'碎浪群礁');
+  assert.match(s.message,/入境.*12.*沉没/);
+});
+
+for(const [from,to,previousChapter] of approaches){
+  test(to+' charges twelve hull only on crossing, until its own main chapter is available',()=>{
+    for(const difficulty of ['easy','normal','hard'] as const){
+      const doomed=prepared(difficulty,12);
+      const e=approach(doomed,from,to);
+      doomed.progress.quests['main-far']='claimed';
+      doomed.progress.quests[previousChapter]='ready';
+      step(doomed,50);
+      assert.equal(doomed.ship.phase,'lost');
+      assert.equal(doomed.ship.region,from);
+      assert.equal(doomed.ship.hp,0);
+      assert.equal(doomed.ship.shield,true);
+      assert.ok(!doomed.progress.crossings.includes(e.id));
+      assert.ok(!doomed.progress.visited.includes(to));
+      assert.equal(doomed.progress.charts[to],undefined);
+      assert.match(doomed.ship.message,/入境.*12.*沉没/);
+
+      const runner=prepared(difficulty,16);
+      approach(runner,from,to);
+      step(runner,50);
+      assert.equal(runner.ship.region,to);
+      assert.equal(runner.ship.hp,4);
+      assert.equal(runner.ship.shield,true);
+      assert.ok(runner.progress.crossings.includes(e.id));
+      const resumed=structuredClone(runner);
+      step(resumed,250);assert.equal(resumed.ship.hp,4);
+      const port=sea(to).places.find(place=>place.kind==='port')!;
+      resumed.ship.point=[...port.point];
+      assert.ok(arrive(resumed,port.id));
+      assert.ok(depart(resumed));
+      step(resumed,100);
+      assert.equal(resumed.ship.hp,16);
+      approach(resumed,to,from);step(resumed,50);
+      assert.equal(resumed.ship.region,from);assert.equal(resumed.ship.hp,16);
+      approach(resumed,from,to);step(resumed,50);
+      assert.equal(resumed.ship.region,to);assert.equal(resumed.ship.hp,4);
+
+      const cleared=prepared(difficulty,12);
+      cleared.progress.quests[previousChapter]='claimed';
+      approach(cleared,from,to);step(cleared,50);
+      assert.equal(cleared.ship.region,to);assert.equal(cleared.ship.hp,12);
+    }
+  });
+}

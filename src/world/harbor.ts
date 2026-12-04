@@ -1,9 +1,11 @@
 import { aids, emptyInventory, fish, isAid, isConsumable, type Gear, type Skill } from '../game/campaign.ts';
 import { isDifficulty, type Difficulty } from '../game/game.ts';
-import { mailReward, prices, resalePrice, type Goods } from '../game/islands.ts';
+import { mailReward, resalePrice } from '../game/islands.ts';
 import { distance, portLocation, regions, startPort } from './atlas.ts';
 import { recordIslandQuest } from './island-quests.ts';
 import { collectFirstLetter } from './post.ts';
+import { collectDispatch } from './outer-chapters.ts';
+import { gearPrices, stockAtBerth } from './shop-stock.ts';
 import { blueprints, creditQuestPages, fastSail, shipLimit, supplyOffer, syncFittings, upgradeTracks, type ShipSlot } from './ship-upgrades.ts';
 import { observe } from './survey.ts';
 import type { Place, Settlement, Ship, Voyage, World } from './types.ts';
@@ -28,11 +30,12 @@ export function newWorld(difficulty?:Difficulty):World {
   const {region,place}=portLocation(startPort);
   const world:World={version:1,id:globalThis.crypto?.randomUUID?.()??Date.now()+'-'+newSeed(),
     progress:{tutorial:false,visited:[region],ports:[startPort],crossings:[],rescued:[],sightings:[],lights:{},won:false,
-      charts:{},markers:[],destination:null,seals:{},best:{},quests:{},blueprints:[],aids:['cruise'],practice:{calm:0,swift:0}},
+      charts:{},markers:[],destination:null,seals:{},best:{},quests:{},blueprints:[],shop:{chartBought:0,chartSpent:0,pages:[]},
+      aids:['cruise'],practice:{calm:0,swift:0}},
     ship:{...transient(),region,point:[...place.point],phase:'setup',resume:'sailing',lastPort:startPort,
       berth:startPort,latch:null,hp:upgradeTracks.hull.limits[0],tier:0,supplies:upgradeTracks.supplies.limits[0],
       used:0,coins:0,aboard:0,inventory:emptyInventory(),fragments:{},
-      loadout:[null,null],rounds:[0,0],credited:[],voyage:voyage(),difficulty:'normal',seed:newSeed(),
+      loadout:[null,null],slotReserves:[0,0],rounds:[0,0],credited:[],voyage:voyage(),difficulty:'normal',seed:newSeed(),
       settlement:null,message:'已在西湾邮埠备齐补给。'}};
   issueStarterSails(world.ship);
   observe(world.progress,region,place.point);
@@ -52,7 +55,7 @@ export function savePointName(w:World):string|null {
   return regions[region].places.find(p=>p.id===berth&&p.kind===kind)?.name??null;
 }
 function resetTransient(s:Ship) {
-  for(const [slot,remaining] of s.rounds.entries())if(remaining>0)s.loadout[slot]=null;
+  for(const [slot,remaining] of s.rounds.entries())if(remaining>0)finishSlotItem(s,slot);
   s.rounds.fill(0);
   Object.assign(s,transient());
 }
@@ -145,7 +148,7 @@ export function arrive(w:World,id:string) {
   if(id==='引航港')p.tutorial=true;
   tieUp(w,id);recordIslandQuest(w,'arrive',id);
   const pages=creditQuestPages(w);
-  s.message='抵达'+id+'，船体已修复，补给已装满。'+delivery+collectFirstLetter(w)+pages.join('');return true;
+  s.message='抵达'+id+'，船体已修复，补给已装满。'+delivery+collectFirstLetter(w)+collectDispatch(w)+pages.join('');return true;
 }
 
 function island(w:World):Place|undefined {
@@ -209,9 +212,22 @@ export function mail(w:World,to:string) {
   work.mail=true;s.coins+=mailReward;recordIslandQuest(w,'mail',port.id);
   s.message='邮件签收，获得 '+mailReward+' 金币。';return true;
 }
+export const slotCapacity=3;
+export function slotQuantity(s:Ship,slot:number) {
+  return s.loadout[slot]?1+(s.slotReserves[slot]??0):0;
+}
+export function finishSlotItem(s:Ship,slot:number) {
+  if(s.slotReserves[slot]>0)s.slotReserves[slot]--;
+  else s.loadout[slot]=null;
+}
 function reservedCopies(s:Ship,id:Gear,except?:ShipSlot){
-  // A flying-fish magazine with rounds left was already deducted when opened.
-  return s.loadout.filter((item,slot)=>slot!==except&&item===id&&s.rounds[slot]===0).length;
+  let total=0;
+  for(const [slot,item] of s.loadout.entries()){
+    if(slot===except||item!==id)continue;
+    // An open flying-fish pod has already been deducted from inventory.
+    total+=slotQuantity(s,slot)-(s.rounds[slot]>0?1:0);
+  }
+  return total;
 }
 export function spareItemCount(w:World,item:Skill){
   return Math.max(0,w.ship.inventory[item]-reservedCopies(w.ship,item));
@@ -226,17 +242,21 @@ export function discardItem(w:World,id:string,quantity:number){
   s.message='已抛弃'+fish[id].name+' ×'+quantity+'。';
   return true;
 }
-export function trade(w:World,item:Goods,side:'buy'|'sell') {
-  if(!island(w)?.services?.includes('trade')||!Object.hasOwn(prices,item))return false;
+export function trade(w:World,item:Skill,side:'buy'|'sell') {
+  const stock=stockAtBerth(w);
+  if(!stock?.goods.includes(item))return false;
   const s=w.ship;
   if(side==='buy') {
-    if(s.coins<prices[item])return false;
-    s.coins-=prices[item];s.inventory[item]++;
+    const price=gearPrices[item];
+    if(s.coins<price||s.inventory[item]>=Number.MAX_SAFE_INTEGER)return false;
+    s.coins-=price;s.inventory[item]++;
+    s.message='购入'+fish[item].name+' ×1，支付 '+price+' 金币。';
   } else {
-    if(!spareItemCount(w,item))return false;
+    if(!stock.buysGear||!spareItemCount(w,item)||s.coins>Number.MAX_SAFE_INTEGER-resalePrice)return false;
     s.coins+=resalePrice;s.inventory[item]--;
+    s.message='售出'+fish[item].name+' ×1，获得 '+resalePrice+' 金币。';
   }
-  s.message=side==='buy'?'购入成功。':'售出成功。';return true;
+  return true;
 }
 export function signal(w:World,pulse:'短'|'长',exitId:string) {
   const s=w.ship,port=island(w),exit=regions[s.region].exits.find(e=>e.id===exitId);
@@ -254,14 +274,19 @@ export function signal(w:World,pulse:'短'|'长',exitId:string) {
 export function atShipyard(w:World){
   return w.ship.phase==='setup'||w.ship.phase==='port'||!!island(w)?.services?.includes('outfit');
 }
-export function canFit(w:World,slot:ShipSlot,id:Gear|null) {
+export function maxFitQuantity(w:World,slot:ShipSlot,id:Gear) {
+  const stock=isAid(id)?Number(w.progress.aids.includes(id)):w.ship.inventory[id];
+  return Math.max(0,Math.min(slotCapacity,stock-reservedCopies(w.ship,id,slot)));
+}
+export function canFit(w:World,slot:ShipSlot,id:Gear|null,quantity=id===null?0:1) {
   const s=w.ship;
   if(!Object.hasOwn(s.loadout,slot)||s.rounds[slot]>0||!atShipyard(w))return false;
-  if(id===null)return true;
-  const stock=isAid(id)?Number(w.progress.aids.includes(id)):s.inventory[id];
-  return stock>reservedCopies(s,id,slot);
+  if(id===null)return quantity===0;
+  return Number.isInteger(quantity)&&quantity>=1&&quantity<=maxFitQuantity(w,slot,id);
 }
-export function fit(w:World,slot:ShipSlot,id:Gear|null){
-  if(!canFit(w,slot,id))return false;
-  w.ship.loadout[slot]=id;return true;
+export function fit(w:World,slot:ShipSlot,id:Gear|null,quantity=id===null?0:1){
+  if(!canFit(w,slot,id,quantity))return false;
+  w.ship.loadout[slot]=id;
+  w.ship.slotReserves[slot]=Math.max(0,quantity-1);
+  return true;
 }

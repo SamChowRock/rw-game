@@ -1,5 +1,6 @@
 import { mixWindSeed } from '../game/wind.ts';
 import { distance, regions, village, westBayLamp } from './atlas.ts';
+import { hazardousSeas } from './hazardous-seas.ts';
 import { litTideGate } from './lighthouse.ts';
 import type { Exit, Ship, World } from './types.ts';
 import { windAt } from './wind.ts';
@@ -14,9 +15,9 @@ export function stormPassageRisk(w:World,mouth:Exit) {
   return Math.round(40-15*following)-(w.progress.lights[lamp]?10:0);
 }
 
-export function stormPassageWarning(w:World) {
+export function nearbyPassage(w:World) {
   const s=w.ship,r=regions[s.region];
-  if(s.region===village&&w.progress.quests['main-first']!=='claimed')return '';
+  if(s.region===village&&w.progress.quests['main-first']!=='claimed')return;
   const gate=litTideGate(r,w.progress.lights);
   const mouths=gate?[...r.exits,gate.mouth]:r.exits;
   let nearest:Exit|undefined,gap=200;
@@ -24,10 +25,16 @@ export function stormPassageWarning(w:World) {
     const d=distance(s.point,mouth.point);
     if(d<=gap){nearest=mouth;gap=d;}
   }
-  if(!nearest)return '';
-  const risk=stormPassageRisk(w,nearest);
-  const name=gate&&nearest===gate.mouth?gate.mark.name:nearest.id;
-  return risk?name+' · 峡口暴雨，遇浪风险 '+risk+'%，可能沉船。可继续过峡或靠岸等风。':'';
+  if(nearest)return {mouth:nearest,name:gate&&nearest===gate.mouth?gate.mark.name:nearest.id};
+}
+
+export function stormPassageWarning(w:World,approach=nearbyPassage(w)) {
+  if(!approach)return '';
+  const risk=stormPassageRisk(w,approach.mouth);
+  if(!risk)return '';
+  const permanent=hazardousSeas[w.ship.region]?.kind==='storm';
+  return approach.name+' · '+(permanent?'常年暴雨':'峡口暴雨')+'，遇浪风险 '+risk+'%，可能沉船。'+
+    (permanent?'可靠岸等顺风再过峡。':'可继续过峡或靠岸等风。');
 }
 
 // Only an actual storm crossing consumes a draw. Waiting, warnings and

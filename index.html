@@ -46,7 +46,7 @@
   <div class="scene-hud">
     <header class="stage-header">
       <h1>雾港引航</h1><b id="map-title">西湾新手村</b>
-      <span id="counts">海区 0/16　航标 0/24</span><span id="phase">停港整备</span>
+      <span id="counts"></span><span id="phase">停港整备</span>
       <span id="save-location" title="驶入正式港或登上友岛时自动存档">存档点 · 西湾邮埠</span>
       <button id="fullscreen" hidden>全屏游玩</button>
       <button id="leave" type="button" aria-controls="start-screen" aria-keyshortcuts="Escape">返回主界面 <kbd>Esc</kbd></button>
@@ -121,6 +121,7 @@
         <nav class="station-nav" aria-label="面板栏目">
           <button id="station-overview" aria-controls="pane-overview" aria-pressed="true">航线与任务</button>
           <button id="station-services" aria-controls="pane-services" aria-pressed="false">港口整备</button>
+          <button id="station-shop" type="button" aria-controls="pane-shop" aria-pressed="false" hidden>商店</button>
           <button id="station-notebook" aria-controls="pane-notebook" aria-pressed="false">航海笔记</button>
           <button id="station-guide" aria-controls="pane-guide" aria-pressed="false">手册与存档</button>
         </nav>
@@ -143,13 +144,13 @@
               <div id="quest-local" role="group" aria-label="本地可办任务" hidden></div>
               <details id="quest-routes" hidden>
                 <summary id="quest-routes-label">分区绘图 · 本局三选一</summary>
-                <p id="quest-route-note">在任一正式港选定一份。其余两份本局锁定，对应海域仍可自由航行。</p>
+                <p id="quest-route-note">在任一正式港选定一份。其余两区凭目视航行，五片险海的通行许可随主线开放。</p>
                 <dl id="quest-route-list"></dl>
               </details>
               <details id="quest-more" hidden><summary id="quest-more-label">其他在办任务</summary><dl id="quest-more-list"></dl></details>
               <details id="quest-history" hidden><summary id="quest-history-label">已领奖的任务</summary><dl id="quest-history-list"></dl></details>
             </section>
-            <div id="victory" role="status" hidden><strong>点亮全世界</strong><span>你已亲自驶入 16 片海区、点亮 24 座海峡航标。可以继续探港和救援。</span></div>
+            <div id="victory" role="status" hidden><strong id="victory-title"></strong><span id="victory-detail"></span></div>
           </div>
           <div id="pane-services" class="station-page" hidden>
             <div id="port-services" class="stack" hidden>
@@ -159,11 +160,11 @@
                 <dl id="refit-stats"></dl>
                 <p>共有 11 张改装图纸，每张分藏在 3 或 4 片海域。同一张图纸的散页在背包道具栏合占一格，收齐即自动安装。</p>
                 <details id="refit-guide">
-                  <summary>查看图页海域与对应委托</summary>
+                  <summary>查看图页海域、委托与商店</summary>
                   <label class="field">改装图纸<select id="refit-plan"></select></label>
                   <p id="refit-effect"></p>
                   <div id="refit-sources">
-                    <p>当地货匣和渔舟有机会给一页。交付本局可接的对应委托，并在当地靠过正式港，也能取得这页，先后均可。</p>
+                    <p>在图页所在海域可以向商店购页，也可以开货匣、向渔舟回旗碰运气。交付对应委托并在图页海域靠过正式港，保证取得该页，先后均可。</p>
                     <ul id="refit-pages" aria-label="图页收集进度"></ul>
                   </div>
                 </details>
@@ -176,11 +177,32 @@
             <div id="island-services" class="stack" hidden>
               <div class="toolbar"><button id="buy-supplies"></button><button id="repair" hidden></button></div>
               <details id="mail-service"><summary>邮务委托</summary><p id="mail-clue"></p><div id="mail-choices" class="toolbar"></div></details>
-              <details id="trade-service" hidden><summary>集市交易</summary><div id="trade-goods"></div></details>
               <details id="signal-service" hidden><summary>灯塔传讯</summary><label class="field">传讯目标<select id="signal-target"></select></label><p id="signal-code"></p><div class="toolbar"><button id="short-pulse">短闪</button><button id="long-pulse">长闪</button></div></details>
             </div>
             <label class="field" id="bearing-field" hidden>测距航标<select id="bearing-select"></select></label>
           </div>
+          <section id="pane-shop" class="station-page" aria-labelledby="shop-name" hidden>
+            <header id="shop-front">
+              <div class="shop-sign"><h3 id="shop-name"></h3><p id="shop-specialty"></p></div>
+              <div class="shop-purse"><span>钱袋</span><strong id="shop-coins">0</strong><small>金币</small></div>
+            </header>
+            <div id="shop-filters" role="group" aria-label="商品分类">
+              <button type="button" value="all" aria-pressed="true">全部</button>
+              <button type="button" value="chart" aria-pressed="false">海图碎片</button>
+              <button type="button" value="gear" aria-pressed="false">航海道具</button>
+              <button type="button" value="blueprint" aria-pressed="false">改装图页</button>
+            </div>
+            <ul id="shop-goods" aria-label="本店货品"></ul>
+            <template id="shop-card">
+              <li class="shop-card">
+                <div class="shop-product"><span class="shop-art" aria-hidden="true"><i></i></span><h4></h4></div>
+                <p class="shop-effect"></p>
+                <p class="shop-stock"></p>
+                <div class="shop-quote"><span class="shop-price"><strong></strong> 金币</span><button type="button" class="shop-buy">买入</button></div>
+                <div class="shop-resale" hidden><span></span><button type="button" class="shop-sell"></button></div>
+              </li>
+            </template>
+          </section>
           <div id="pane-notebook" class="station-page" hidden>
             <div class="notebook-heading"><h3>生物图鉴</h3><p>已发现 <strong id="notebook-count"></strong></p></div>
             <nav id="notebook-habitats" aria-label="出没海域"></nav>
@@ -223,21 +245,23 @@
               <section><h3>西湾哨岛与湾口灯</h3><p>从西湾邮埠向东，留意从救生圈旁举起的手灯。第一次在西湾救起的人是守灯人。他会指出湾口灯的方向，靠近浮标时提醒你松舵。湾口灯以西的南侧红旗标出哨岛。暗灯时首轮齐射擦过船舷，满血船从 12 点降至 11 点。</p><p>指针进绿区时按空格。灯亮雾散，哨岛改为单发，红圈定住后有 2.6 秒驶离。送守灯人回到灯台，他会向邮船回闪两次。已经点过灯时，靠近按空格就能送他回去接班。</p></section>
               <section><h3>灯光与暗礁</h3><p>暗灯下的礁区看起来和普通海水一样。驶入时画面中央会提示「撞到未知暗礁」和本次船体损失。在同一片礁区只扣一次，驶离后再次进入会再扣。点亮当地灯塔，水面渐亮，浅金色点纹勾出礁区；从两片礁区之间的清水穿过去。简单难度暗灯下触礁扣 5 点，亮灯后触礁扣 3 点。</p></section>
               <section><h3>偏航时的海怪</h3><p>外海持续偏航时，留意逼近船身的两道水迹。海怪讨厌顺风，晴天微风也能帮你脱身。沿罗盘箭头持续掌舵，让船头和航迹保持在下风左右 45° 内，连续 2 秒就能甩开它。海怪浮出追船后这招也有效，警报会显示方向和剩余时间。</p><p>水迹出现后的 8 秒内，向航线靠近 40 单位也能让水迹散去。被追击时也可驶回航道，或发动旗鱼快帆拉开距离。被追上会损失 2 点船体。</p></section>
-              <section><h3>自由掌舵</h3><p>按住方向键或圆舵转向并逐渐加速，在航行画面拖动也能掌舵。↑＋→ 让船头转向东北。普通帆从静止持续掌舵 8 秒达到本级全速。起步时提速快，随着船速提高，水阻逐渐增大。按住 2 秒约到全速的 32%，4 秒约到 61%，6 秒约到 83%。松舵后船会减速，随后沿风向漂航。重新掌舵会从剩下的速度继续加速。</p><p>开局背包里有 2 件旗鱼快帆。出港前点「背包与装配」（B），在船上槽位里选快帆，每槽一件。航行时按 Shift+1 发动槽一，按 Shift+2 发动槽二。安装领航仪架后，按 Shift+3 发动槽三。点击槽位按钮也能发动装备。空槽会提示到哪里装配，冷却中的装备会提示还要等几秒。</p><p>在港口或友岛装上「自动巡航」后，距航线 180 单位以内按住 Shift，再按巡航所在槽位的数字键，邮船会自动接入航线，沿船头方向通过弯道和岔口。已选目的地且航路已测通时，会优先驶向标记。按方向键可随时接管。</p><p>快帆将推进速度上限提高到常速的 3 倍，持续 4 秒。按住舵从静止加到这一上限约需 2 秒，从普通全速起约需 1.3 秒。自动巡航也会逐渐加速，手动航行时松舵会减速。发动后该槽腾空，同名快帆共用 8 秒冷却。</p><p>P 暂停，M 查海图，J 打开引航台。查阅期间航行暂停，Esc 收起当前窗口或面板。在本页取消暂停，可从原船位继续。游戏会拦截页面收到的刷新、查找和缩放等快捷键。点「全屏游玩」后，游戏会请求键盘锁定，以接收更多组合键。在 Chrome 中长按 Esc 可退出全屏。</p></section>
+              <section><h3>自由掌舵</h3><p>按住方向键或圆舵转向并逐渐加速，在航行画面拖动也能掌舵。↑＋→ 让船头转向东北。普通帆从静止持续掌舵 8 秒达到本级全速。起步时提速快，随着船速提高，水阻逐渐增大。按住 2 秒约到全速的 32%，4 秒约到 61%，6 秒约到 83%。松舵后船会减速，随后沿风向漂航。重新掌舵会从剩下的速度继续加速。</p><p>开局背包里有 2 件旗鱼快帆。出港前点「背包与装配」（B），在槽一选择快帆，两面会一起装入。同类道具每槽最多装 3 件，旁边的「数量」可以调整。航行时按 Shift+1 发动槽一，按 Shift+2 发动槽二。安装领航仪架后，按 Shift+3 发动槽三。点击槽位按钮也能发动装备。空槽会提示到哪里装配，冷却中的装备会提示还要等几秒。</p><p>在港口或友岛装上「自动巡航」后，距航线 180 单位以内按住 Shift，再按巡航所在槽位的数字键，邮船会自动接入航线，沿船头方向通过弯道和岔口。已选目的地且航路已测通时，会优先驶向标记。按方向键可随时接管。</p><p>快帆将推进速度上限提高到常速的 3 倍，持续 4 秒。按住舵从静止加到这一上限约需 2 秒，从普通全速起约需 1.3 秒。自动巡航也会逐渐加速，手动航行时松舵会减速。每次发动消耗一面，剩余快帆留在原槽。所有快帆共用 8 秒冷却，最后一面用完才腾出槽位。</p><p>P 暂停，M 查海图，J 打开引航台。查阅期间航行暂停，Esc 收起当前窗口或面板。在本页取消暂停，可从原船位继续。游戏会拦截页面收到的刷新、查找和缩放等快捷键。点「全屏游玩」后，游戏会请求键盘锁定，以接收更多组合键。在 Chrome 中长按 Esc 可退出全屏。</p></section>
               <section><h3>港口与友岛存档点</h3><p>驶入正式港，或在友岛系泊后按 E 上岛，航程就会自动保存。在岸上办理岛务、领取任务或换装时，存档也会自动更新。</p><p>航行时，顶栏显示上次存档点。在海上确认返回主界面、刷新或关闭游戏，都会放弃离开存档点后的航程。选「继续游戏」即可从该港口或友岛重新出发。</p></section>
               <section><h3>接人与交接</h3><p>靠近橙色救生圈，按 E 接一人。接上船后救生圈就从水面和海图上消失，到达下一处存档点时，这次救援就会记入本局。直接驶过或满舱时，可以稍后折返接人。救援舱初始可载 2 人，改装后最多 4 人。</p><p>在灯塔旁按空格发信交接。暗灯要等指针进入绿区，金区点亮得分更高。也可以在友岛上岸后点「交接」，或驶入任一正式港自动交接。每送到一人得 300 分和 1 金币。</p></section>
               <section><h3>北风灯的返程近路</h3><p>点亮北风灯，从北汊水道一侧的灯湾沿白桩掌舵。白浪分开时穿过最外一对桩，就到南帆港以东，可接着去双帆灯。桩口通潮、封口各 8 秒，候潮时照常耗粮。首次通过就把白桩水道记入两岸海图。回风口渡可走全天开放的原航口。</p></section>
               <section><h3>远星洋的三盏灯</h3><p>归帆灯会照亮礁尖外的红桩。白浪分开时，从两桩间穿过就能抄近路。望星灯旁有一闪和双闪的星标，各驶近一次，循两线交点寻找守望水船。靠近按空格或点「接取淡水」，每航次最多补 8 点。月轮灯照出带箭纹的月弧流，驶进浪带会被水流推向本侧主航道，随时可以转舵离开。红桩之间和月弧流内都按沿线耗粮。</p></section>
               <section><h3>沿途遭遇</h3><p>漂流物、渔舟和生物会随机出现在船前。驶近漂流物或渔舟 45 单位内，按 F 或点提示打捞、回旗。漂流补给桶缠着白带，每桶最多补 4 点，画面会显示眼下能装多少。余粮低至 6 点时，原本可能漂来邮袋的地方会漂来补给桶。</p><p>铜扣货匣有 1 金币和 1 件随机道具，95% 为低级。每艘旗语渔舟可回旗一次，领取 1 件旗鱼快帆，并补绘周围 210 单位的水面。渔人随后收起蓝旗，慢慢划走。只要当地还有缺页，开货匣有 15% 的机会多得一页，渔舟回旗有 25%。每次从当地尚缺的改装图页中等概率选一页。遇到渔网或漂木，转舵绕开橙色圈。</p></section>
-              <section><h3>航船改装</h3><p>到正式港的「港口整备」查看每张图纸的海域和对应委托。交付本局可接的对应委托并在图页海域靠过正式港，可得该页，先后均可。本局未选委托的图页，可在当地开货匣或向渔舟回旗寻找。按 B 查看背包「道具」，点选图纸可查已收和尚缺的海域。每种未齐的图纸占一个道具格，装备槽仍可装船具。集齐来自 3 或 4 片不同海域的图页后会自动安装，腾出道具格。</p><p>每装成一件，同类上限升一级。船体为 12、16、20 点，补给为 36、60、90、120 点，救援舱为 2、3、4 人，装配槽从 2 个增至 3 个。船速共 4 级，1 至 4 级的常速依次为 30、36、42、45 单位/秒。轻帆索具、远洋翼帆、风暴桅索可以任意顺序安装，每集齐一种就升一级。</p><p>防潮粮柜和淡水桶架也可依次在正式港花 6、9 金币加装。购买前需在该图所列的 3 片海域各停靠过一座正式港。</p></section>
+              <section><h3>靠岸逛商店</h3><p>驶入正式港，或在友岛按 E 上岸后，打开「商店」。各家经营的船具不同。青帆集与双桅埠也收购本店经营的闲置船具，每件 1 金币。</p><p>每片海图碎片 2 金币。买下后存入背包，在已有小地图的海区靠岸时使用，可随机补绘一块图幅，也可能抽中已经绘过的地方。</p></section>
+              <section><h3>航船改装</h3><p>到正式港的「港口整备」查看每张图纸的海域、委托和售卖地点。商店逐页出售本海域的散页，本局买的页数越多，下一页价格越高。海域内有友岛时，船速和领航仪架的当地图页在岛上出售。</p><p>交付本局可接的对应委托并在图页海域靠过正式港，可得该页，先后均可。当地货匣和回旗渔舟也有机会给一页。按 B 查看背包「道具」，点选图纸可查已收和尚缺的海域。每种未齐的图纸占一个道具格，装备槽仍可装船具。集齐来自 3 或 4 片不同海域的图页后会自动安装，腾出道具格。</p><p>每装成一件，同类上限升一级。船体为 12、16、20 点，补给为 36、60、90、120 点，救援舱为 2、3、4 人，装配槽从 2 个增至 3 个。船速共 4 级，1 至 4 级的常速依次为 30、36、42、45 单位/秒。轻帆索具、远洋翼帆、风暴桅索可以任意顺序安装，每集齐一种就升一级。</p><p>防潮粮柜和淡水桶架也可依次在正式港花 6、9 金币加装。购买前需在该图所列的 3 片海域各停靠过一座正式港。</p></section>
               <section><h3>航海笔记</h3><p>按 J 选「航海笔记」，就能翻看当前海域的生物。点「待发现」和一张剪影，看它会在哪片海出现、航行时该留意什么。亲眼遇见后，这一格会显出名字、彩色插图和初见海区。可切换海域或点「全部海域」翻页。展开「沿途见闻」可读其他记录。首次发现生物后，任一正式港都可领取「海上生灵志」。集齐图鉴回港交付，获得 5 金币和一件海豚救援哨。</p></section>
               <section><h3>航路与补给</h3><p>空舱沿线每 10 秒用 1 点补给，每多载一人加 0.5 点，满载 4 人用 3 点。离航线超过 180 单位时耗量加倍。抵达正式港时会免费修船、补满粮水。旗鱼快帆连同已装配的不足 2 件时，也会免费补至 2 件。靠友岛可买补给，有扳手的岛还能修船。</p></section>
-              <section><h3>风与海图</h3><p>罗盘显示当地风速。晴天随机为 2–10，阴天为 11–20，暴雨为 28。罗盘箭头和浪脊凸面指向下风。正顺风满帆时，风速加到基础船速上，正逆风时扣去相同的数值。例如一级船在普通水面遇到阴天风速 16，顺风可达 46，逆风为 14。横风会让航迹侧偏。</p><p>峡口下暴雨时，靠近后可看到遇浪概率。暗灯下顺风为 25%，横风 40%，逆风 55%。点亮航标可以降低 10 个百分点。你可以继续过峡，也可以靠岸等风。遇浪会损失 6 或 12 点船体，船体耗尽就会沉没。</p><p>海图上的实线连接表示亲自穿过的海峡。可在已测水面添加标记并追踪目的地。海图和航标测距按本船的普通航速估时，风、海流和使用快帆都会改变实际航时。</p></section>
-              <section><h3>出海与绘图</h3><p>交付「湾口试航」后，可在任一正式港从北岸、东海、南岛三份绘图委托中选一份。确认后本局锁定选择。点亮指定航标，回港交付即可获得这份委托的小地图和灯塔引导。其余海域可凭目视航行、靠港和点灯。</p><p>第三章「第一条外海邮路」可以另选方向。到这条邮路的出发港取信，点亮入口灯，在收件港递交首封信就能交章。想返航时，在收件港点「捎上回信」，回出发港交信得 1 金币。</p></section>
+              <section><h3>风与海图</h3><p>罗盘显示当地风速。晴天随机为 2–10，阴天为 11–20，暴雨为 28。罗盘箭头和浪脊凸面指向下风。正顺风满帆时，风速加到基础船速上，正逆风时扣去相同的数值。例如一级船在普通水面遇到阴天风速 16，顺风可达 46，逆风为 14。横风会让航迹侧偏。</p><p>峡口下暴雨时，靠近后可看到遇浪概率。暗灯下顺风为 25%，横风 40%，逆风 55%。点亮航标可以降低 10 个百分点。你可以继续过峡，也可以靠岸等风。遇浪会损失 6 或 12 点船体，船体耗尽就会沉没。长雷洋全年暴雨，回风海有四条风向交替的强风带。</p><p>海图上的实线连接表示亲自穿过的海峡。可在已测水面添加标记并追踪目的地。海图和航标测距按本船的普通航速估时，风、海流和使用快帆都会改变实际航时。</p></section>
+              <section><h3>出海与绘图</h3><p>交付「湾口试航」后，可在任一正式港从北岸、东海、南岛三份绘图委托中选一份。确认后本局锁定选择。点亮指定航标，回港交付即可获得这份委托的小地图和灯塔引导。其余海域可凭目视航行、靠港和点灯。</p><p>港务所主线共 24 章。五片险海在第 8、12、16、20、23 章开放时依次发放许可。提前驶入一次损失 12 点船体，剩余船体不足以承受时会沉没。长雷洋即使在港也持续暴雨。</p><p>第三章「第一条外海邮路」可以另选方向。到这条邮路的出发港取信，点亮入口灯，在收件港递交首封信就能交章。想返航时，在收件港点「捎上回信」，回出发港交信得 1 金币。</p></section>
             </div>
             <div class="toolbar save-tools"><button id="restore" hidden>读取旧友岛存档</button><button id="new-game">重新开始游戏</button></div>
           </div>
         </div>
+        <p id="shop-receipt" role="status" aria-atomic="true"></p>
       </aside>
     </div>
     <div class="scene-bar">
@@ -273,20 +297,32 @@
       <section id="outfit" aria-labelledby="outfit-title">
         <h3 id="outfit-title" tabindex="-1">船上装配</h3>
         <div class="equip-slots">
-          <label class="field"><span>槽一 <kbd>Shift+1</kbd></span><select id="equip-0"></select></label>
-          <label class="field"><span>槽二 <kbd>Shift+2</kbd></span><select id="equip-1"></select></label>
-          <label class="field" hidden><span>槽三 <kbd>Shift+3</kbd></span><select id="equip-2"></select></label>
+          <div class="equip-slot">
+            <label class="field"><span>槽一 <kbd>Shift+1</kbd></span><select id="equip-0"></select></label>
+            <label class="field equip-count" hidden><span>数量</span><select id="equip-count-0" aria-label="槽一装入数量"></select></label>
+          </div>
+          <div class="equip-slot">
+            <label class="field"><span>槽二 <kbd>Shift+2</kbd></span><select id="equip-1"></select></label>
+            <label class="field equip-count" hidden><span>数量</span><select id="equip-count-1" aria-label="槽二装入数量"></select></label>
+          </div>
+          <div class="equip-slot" hidden>
+            <label class="field"><span>槽三 <kbd>Shift+3</kbd></span><select id="equip-2"></select></label>
+            <label class="field equip-count" hidden><span>数量</span><select id="equip-count-2" aria-label="槽三装入数量"></select></label>
+          </div>
         </div>
-        <p class="bag-hint">在正式港或登上友岛后，刚获得的技能和道具即可装入槽位。航行时按住 Shift，再按槽位数字键发动装备。</p>
+        <p class="bag-hint">在正式港或友岛换装，每槽可装 1 项永久技能或最多 3 件同类道具。选好数量，航行时按 Shift 加槽位数字键发动。</p>
         <p id="outfit-note" hidden></p>
       </section>
       <section id="inventory" aria-labelledby="bag-items-title">
         <div class="inventory-heading">
           <h3 id="bag-items-title" tabindex="-1">道具</h3><small id="bag-space"></small>
+          <button type="button" id="use-chart-fragment" aria-describedby="chart-fragment-hint" hidden>使用海图碎片</button>
           <button type="button" id="discard-toggle" aria-pressed="false" aria-controls="bag-items">抛弃道具</button>
         </div>
+        <p id="chart-fragment-hint" class="bag-hint"></p>
+        <p id="chart-fragment-result" role="status" aria-atomic="true" tabindex="-1"></p>
         <p id="discard-note" role="status"></p>
-        <p id="bag-empty" hidden>暂无道具。抵达正式港或向渔舟回旗可获得旗鱼快帆。也可打捞铜扣货匣、完成任务或到友岛集市购买船具。</p>
+        <p id="bag-empty" hidden>暂无道具。抵达正式港或向渔舟回旗可获得旗鱼快帆。也可打捞铜扣货匣、完成任务，或到港口和友岛的商店购买道具。</p>
         <ul id="bag-items" class="gear-grid" aria-labelledby="bag-items-title"></ul>
       </section>
       <section aria-labelledby="bag-skills-title">

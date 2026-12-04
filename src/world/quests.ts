@@ -1,9 +1,11 @@
 import { gear } from '../game/campaign.ts';
 import { regions, village } from './atlas.ts';
 import { islandQuestHint, islandQuests } from './island-quests.ts';
+import { hazardousEntryDamage } from './hazardous-seas.ts';
+import { collectDispatch, outerChapters, outerCourse, outerObjectives, seaPermitForHandIn } from './outer-chapters.ts';
 import { isWildlife, speciesCount } from './passage-events.ts';
 import { firstPostChapter, firstPostCourse, postRoutes, replyPost, selectedPostRoute } from './post.ts';
-import { blueprints, creditQuestPages, hasCalledAtSea, hasPage, pagesForQuest, shipLimit } from './ship-upgrades.ts';
+import { blueprints, claimedQuestReward, creditQuestPages, hasCalledAtSea, hasPage, pagesForQuest, shipLimit } from './ship-upgrades.ts';
 import { oceanLights, oceanRegions, worldCoverage } from './survey.ts';
 import type { Progress, QuestDefinition, QuestStatus, World } from './types.ts';
 
@@ -39,7 +41,8 @@ export function westBayHint({progress}:World){
 }
 interface Chapter extends QuestDefinition {
   objectives:(p:Progress)=>Objective[];
-  hint:(w:World)=>string|{nextStop:string;hint:string};
+  hint:(w:World)=>string|{nextStop?:string;hint:string};
+  desk?:string;
   charts?:string[];
 }
 
@@ -64,6 +67,10 @@ function innerBayCourse({progress:p,ship:s}:World){
   return {nextStop:'南帆港',hint:'从潮门湾向东南到港，再沿东航道找双帆灯。'};
 }
 
+const finaleReward={coins:8,item:'sailfish'} as const;
+const originalWorld:QuestDefinition={
+  id:'original-world',title:'点亮全世界（原海图）',goal:'原海图的 16 片海区和 24 座海峡航标已全部登记。',reward:finaleReward,
+};
 const chapters:(Chapter|typeof firstPostChapter)[]=[
   {
     id:'main-first',title:'湾口试航',goal:'从西湾邮埠驶入引航港，取得外海航行许可。',reward:{coins:2,item:'turtle'},
@@ -100,8 +107,9 @@ const chapters:(Chapter|typeof firstPostChapter)[]=[
       return prep+'从浮标群岛向东经礁门灯进入长礁海，再北上寻找鲸骨灯航口。';
     },
   },
+  ...outerChapters.map((q):Chapter=>({...q,objectives:p=>outerObjectives(q,p),hint:w=>outerCourse(q,w)})),
   {
-    id:'main-world',title:'点亮全世界',goal:'亲自驶入全部 16 片大世界海区，点亮全部 24 座海峡航标。',reward:{coins:8,item:'sailfish'},
+    id:'main-world',title:'点亮全世界',goal:`亲自驶入全部 ${oceanRegions.length} 片大世界海区，点亮全部 ${oceanLights.length} 座海峡航标。`,reward:finaleReward,
     objectives:p=>{
       const {seas,lights}=worldCoverage(p);
       return [{label:'海区',value:seas,target:oceanRegions.length},{label:'航标',value:lights,target:oceanLights.length}];
@@ -116,6 +124,7 @@ const chartCommissions:Chapter[]=postRoutes.map(({id,name,mouth,lamp,charts})=>(
   hint:()=>'到海峡入口时，在进雾前拐入小湾。靠近浮标，等指针进绿区按空格或点「点灯」。',
 }));
 const story=[...chapters,...chartCommissions];
+const chapterLabels=new Map(chapters.map(({id},i)=>[id,`主线 · 第 ${i+1} / ${chapters.length} 章`]));
 export const wildlifeCommission:Chapter={
   id:'side-wildlife',title:'海上生灵志',goal:'集齐 '+speciesCount+' 种生物，回任一正式港交付。',
   reward:{coins:5,item:'dolphin'},
@@ -138,8 +147,9 @@ export function missingChartHint(p:Progress,quest:QuestDefinition) {
     : '交付「'+quest.title+'」可取得本区小地图。';
 }
 export interface QuestEntry {
-  id:string;title:string;kind:'main'|'route'|'side';location:string;goal:string;hint:string;nextStop?:string;progress:string;reward:string;charts:string[];
+  id:string;title:string;kind:'main'|'route'|'side'|'archive';location:string;goal:string;hint:string;nextStop?:string;progress:string;reward:string;charts:string[];
   state:QuestStatus|'available'|'locked';canAccept:boolean;canClaim:boolean;
+  alreadyAwarded?:boolean;chapterLabel?:string;
 }
 type Details=Pick<QuestEntry,'location'|'state'|'progress'|'hint'|'nextStop'>;
 
@@ -155,13 +165,15 @@ function goodsText({coins,item,aid}:QuestDefinition['reward']) {
 function entry(w:World,q:QuestDefinition,kind:QuestEntry['kind'],details:Details,charts:string[]=[],acceptAt=details.location):QuestEntry {
   const {state,location}=details;
   const local=atDesk(w,location);
-  const hint=state==='ready'?(local?'可在这里领取奖励。':'前往'+location+'领取奖励。'):details.hint;
-  const pages=pagesForQuest(q.id).map(({id,sea})=>{
+  const alreadyAwarded=q.id==='main-world'&&w.progress.originalWorldVictory==='claimed';
+  const action=alreadyAwarded?'登记扩展海图':'交付并领奖';
+  const hint=state==='ready'?(local?'可在这里'+action+'。':'前往'+location+action+'。'):details.hint;
+  const pages=pagesForQuest(q.id===originalWorld.id?'main-world':q.id).map(({id,sea})=>{
     const status=hasPage(w,id,sea)?'已收录':hasCalledAtSea(w,sea)?'已在当地靠港':'需在当地靠港';
     return '「'+blueprints[id].name+'」'+sea+'图页（'+status+'）';
   });
-  const reward=[goodsText(q.reward),...pages].filter(Boolean).join('、');
-  return {id:q.id,title:q.title,kind,goal:q.goal,charts,reward,
+  const reward=alreadyAwarded?'原海图终章奖励已领取':[goodsText(q.reward),...pages].filter(Boolean).join('、');
+  return {id:q.id,title:q.title,kind,goal:q.goal,charts,reward,alreadyAwarded,chapterLabel:chapterLabels.get(q.id),
     ...details,hint,canAccept:state==='available'&&atDesk(w,acceptAt),canClaim:local&&state==='ready'};
 }
 
@@ -200,21 +212,28 @@ export function questJournal(w:World):QuestEntry[] {
   const log=w.progress.quests,rows:QuestEntry[]=[];
   function portRow(q:Chapter,kind:QuestEntry['kind']){
     const status=log[q.id];
+    const location=q.desk??anyPort;
     const goals=q.objectives(w.progress);
     const ready=goals.every(g=>g.value>=g.target);
     const unaccepted=isChartCommissionLocked(w.progress,q.id)?'locked':'available';
     const state=status==='claimed'?'claimed':status?(ready?'ready':'active'):unaccepted;
     const course=q.hint(w);
-    const hint=state==='locked'?'该海域可自由航行。':state==='available'&&!atDesk(w,anyPort)?'回任一正式港领取「'+q.title+'」。':
-      state==='available'&&ready?'已有航海记录满足目标，领取后可在本港交付。':typeof course==='string'?course:course.hint;
-    rows.push(entry(w,q,kind,{location:anyPort,state,hint,
-      nextStop:state==='active'&&typeof course!=='string'?course.nextStop:undefined,
-      progress:goals.map(g=>g.label+' '+g.value+'/'+g.target).join(' · ')},q.charts));
+    const hint=state==='locked'?'可凭目视探港点灯，险海通行许可随主线开放。':state==='available'&&!atDesk(w,anyPort)?'回任一正式港领取「'+q.title+'」。':
+      state==='available'&&ready?'已有航海记录满足目标，领取后可到'+location+'交付。':typeof course==='string'?course:course.hint;
+    const nextStop=state==='ready'&&q.desk&&!atDesk(w,location)?q.desk:
+      state==='active'&&typeof course!=='string'?course.nextStop:undefined;
+    rows.push(entry(w,q,kind,{location,state,hint,nextStop,
+      progress:goals.map(g=>g.label+' '+g.value+'/'+g.target).join(' · ')},q.charts,anyPort));
   }
   for(const q of chapters){
     if('objectives' in q)portRow(q,'main');
     else rows.push(firstPostEntry(w));
     if(log[q.id]!=='claimed')break;
+  }
+  if(w.progress.originalWorldVictory==='claimed'||w.progress.originalWorldVictory==='earned'&&log['main-far']==='claimed'){
+    const paid=w.progress.originalWorldVictory==='claimed';
+    rows.push(entry(w,originalWorld,'archive',{location:anyPort,state:paid?'claimed':'ready',
+      progress:'海区 16/16 · 航标 24/24',hint:'可在任一正式港补领原海图的终章奖励。'}));
   }
   const reply=replyEntry(w);
   if(reply)rows.push(reply);
@@ -229,23 +248,35 @@ export function questJournal(w:World):QuestEntry[] {
   return rows;
 }
 
+function permitNotice(sea?:string){
+  return sea?`已获${sea}通行许可，入境免扣 ${hazardousEntryDamage} 点船体。`:'';
+}
 export function acceptQuest(w:World,id:string) {
   const q=questJournal(w).find(row=>row.id===id&&row.canAccept);
   if(!q)return false;
   w.progress.quests[id]='active';
-  w.ship.message='已领取「'+q.title+'」。'+q.goal;
+  const sea=outerChapters.find(chapter=>chapter.id===id)?.hazardousSea;
+  w.ship.message='已领取「'+q.title+'」。'+q.goal+permitNotice(sea)+collectDispatch(w);
   return true;
 }
 export function claimQuest(w:World,id:string) {
   const q=questJournal(w).find(row=>row.id===id&&row.canClaim);
   if(!q)return false;
-  w.progress.quests[id]='claimed';
+  const p=w.progress;
+  if(id===originalWorld.id)p.originalWorldVictory='claimed';
+  else {
+    p.quests[id]='claimed';
+    if(p.dispatch===id)delete p.dispatch;
+    if(id==='main-world'&&p.originalWorldVictory)p.originalWorldVictory='claimed';
+  }
   const pages=creditQuestRewards(w);
-  const goods=goodsText(definitions.find(def=>def.id===id)!.reward);
-  const waiting=new Set(pagesForQuest(id).filter(p=>!hasPage(w,p.id,p.sea)).map(p=>p.sea));
+  const rewardId=id===originalWorld.id?'main-world':id;
+  const goods=q.alreadyAwarded?'':goodsText(definitions.find(def=>def.id===rewardId)!.reward);
+  const waiting=new Set(pagesForQuest(rewardId).filter(p=>!hasPage(w,p.id,p.sea)).map(p=>p.sea));
   w.ship.message='已交付「'+q.title+'」'+(goods?'，获得'+goods:'')+'。'+
     (q.charts.length?'取得小地图 · '+q.charts.join('、')+'。':'')+pages.join('')+
-    (waiting.size?'待到'+[...waiting].join('、')+'的正式港领取当地图页。':'');
+    (waiting.size?'待到'+[...waiting].join('、')+'的正式港领取当地图页。':'')+
+    (q.alreadyAwarded?'扩展海图通关已登记。':'')+permitNotice(seaPermitForHandIn(id));
   const route=selectedPostRoute(w.progress);
   if(route&&id===firstPostChapter.id)w.ship.message=route.port+'签收了首封信。可在这里捎一封回信给'+route.home+'。'+w.ship.message;
   if(route&&id===replyPost.id)w.ship.message=route.home+'收到了来自'+route.port+'的回信。'+w.ship.message;
@@ -256,7 +287,7 @@ export function claimQuest(w:World,id:string) {
 // receives that payout once, just as it receives an uncredited harbor seal.
 export function creditQuestRewards(w:World) {
   for(const {id,reward} of definitions){
-    if(w.progress.quests[id]!=='claimed')continue;
+    if(!claimedQuestReward(w.progress,id))continue;
     if(reward.aid&&!w.progress.aids.includes(reward.aid))w.progress.aids.push(reward.aid);
     const receipt='quest/'+id;
     if(w.ship.credited.includes(receipt))continue;

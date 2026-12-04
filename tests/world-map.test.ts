@@ -7,8 +7,8 @@ import type {Point,Progress} from '../src/world/types.ts';
 
 test('atlas has reciprocal navigable straits, safe light approaches, and actual waterfronts',()=>{
   const maps=Object.values(regions);
-  assert.equal(maps.length,17);
-  assert.equal(maps.flatMap(r=>r.places.filter(p=>p.kind==='port')).length,38);
+  assert.equal(maps.length,27);
+  assert.equal(maps.flatMap(r=>r.places.filter(p=>p.kind==='port')).length,48);
   const lamps=new Set<string>();
   for(const r of maps){
     for(const e of r.exits){
@@ -53,7 +53,27 @@ test('atlas has reciprocal navigable straits, safe light approaches, and actual 
       assert.ok(r.land.find(l=>l.id===p.id)?.polygon.some(q=>distance(p.point,q)<45),p.id);
     }
   }
-  assert.equal(lamps.size,24);
+  assert.equal(lamps.size,40);
+});
+
+test('the ten outer seas have separate waters and working ports beyond the original inner bays',()=>{
+  const groups=[
+    ['北岸峡湾',['雪松海湾','霜桥水道','裂冰峡']],
+    ['东部外海',['蓝瓷海','海燕水道','长雷洋','黑帆海峡']],
+    ['南部群岛',['珊瑚泻湖','碎浪群礁','回风海']],
+  ] as const;
+  const inner=new Set([village,'潮门湾','北汊水道','浮标群岛','暮色浅滩']);
+  for(const [group,seas] of groups)for(const id of seas){
+    const r=regions[id];
+    assert.equal(r?.group,group,id);
+    assert.ok(r.exits.length>=2,id+' has a way through');
+    assert.ok(r.exits.every(e=>!inner.has(e.to)),id);
+    assert.ok(r.places.some(p=>p.kind==='port'&&r.routes.some(l=>distance(l.at(-1)!,p.point)<1)),id);
+    assert.ok(r.places.some(p=>p.kind==='raft'),id);
+  }
+  assert.equal(new Set(Object.values(regions).map(r=>r.overview.join(','))).size,27);
+  assert.deepEqual(portLocation('西湾邮埠').place.point,[150,500]);
+  assert.deepEqual(portLocation('深水渡').place.point,[1700,1100]);
 });
 
 test('remote voyages keep their seaward approaches and charted distances at all four rigging tiers',()=>{

@@ -6,6 +6,8 @@ import {flash as signalLamp,moor,nearbyBeacon,steer,step as advance} from '../sr
 import {stormPassageRisk} from '../src/world/storm-passage.ts';
 import {acceptQuest,claimQuest,questJournal} from '../src/world/quests.ts';
 import {choosePostRoute} from '../src/world/post.ts';
+import {dangerousSeaClearance,outerChapters} from '../src/world/outer-chapters.ts';
+import {oceanLights,oceanRegions} from '../src/world/survey.ts';
 import type {Exit,Place,Point,Region} from '../src/world/types.ts';
 import {fairPassageWinds,steerAlong} from './world-pilot.ts';
 
@@ -60,7 +62,7 @@ function course(r:Region,from:Point,to:Point,allow:string[]){
   assert.fail('No charted course in '+r.id+' from '+from+' to '+to);
 }
 
-test('a new captain sails all five main chapters, earns an expanded hold and lights the entire world',t=>{
+test('a new captain sails all 24 chapters, earns each dangerous passage and lights the entire world',t=>{
   const w=newWorld('normal'),s=w.ship;
   let sailedMs=0,departures=0,passages=0,victory='';
   const completed:string[]=[];
@@ -88,6 +90,7 @@ test('a new captain sails all five main chapters, earns an expanded hold and lig
     const from=s.point;
     for(let i=0;i<4000;i++){
       if(done())return;
+      if(s.phase==='moored')assert.ok(castOff(w));
       assert.equal(s.phase,'sailing',context+' '+s.region+' '+s.point+' '+s.message);
       steerAlong(w,from,to);
       const lamp=nearbyBeacon(w);
@@ -109,9 +112,8 @@ test('a new captain sails all five main chapters, earns an expanded hold and lig
     if(s.phase==='port')launch();
     navigate(port.point,[s.latch??'',port.id],()=>s.phase==='port'&&s.lastPort===port.id,port.id);
   }
-  function sailExit(e:Exit){
+  function lightExit(e:Exit){
     const r=regions[s.region];
-    const approach:Point=[e.point[0]-66*e.normal[0],e.point[1]-66*e.normal[1]];
     if(e.id!=='引航水道'&&!w.progress.lights[e.id]){
       const branch=lampBranch(r,e.id)!;
       for(const p of branch)navigate(p,[s.latch??''],()=>distance(s.point,p)<11,e.id);
@@ -121,11 +123,17 @@ test('a new captain sails all five main chapters, earns an expanded hold and lig
       assert.ok(w.progress.lights[e.id],e.id+' at '+s.point);
       for(const p of branch.slice(0,-1).reverse())navigate(p,[],()=>distance(s.point,p)<11,e.id);
     }
+  }
+  function sailExit(e:Exit){
+    const r=regions[s.region];
+    const approach:Point=[e.point[0]-66*e.normal[0],e.point[1]-66*e.normal[1]];
+    lightExit(e);
     navigate(approach,[s.latch??''],()=>distance(s.point,approach)<7,e.id);
-    if(stormPassageRisk(w,e)){
+    if(stormPassageRisk(w,e)&&r.id!=='长雷洋'){
       const [nx,ny]=e.normal;
       const shore:Point=[e.point[0]-24*nx-125*ny,e.point[1]-24*ny+125*nx];
-      navigate(shore,[],()=>distance(s.point,shore)<7||s.phase==='moored',e.id+' · 避风');
+      navigate(shore,[],()=>s.region!==r.id||distance(s.point,shore)<7||s.phase==='moored',e.id+' · 避风');
+      if(s.region!==r.id){assert.equal(s.region,e.to);passages++;return;}
       if(s.phase==='sailing')assert.ok(moor(w));
       assert.equal(s.phase,'moored');
       for(let waits=0;waits<30&&stormPassageRisk(w,e);waits++)tick(20000);
@@ -170,31 +178,68 @@ test('a new captain sails all five main chapters, earns an expanded hold and lig
   assert.equal(s.coins-beforeMail,6);
   assert.ok(['潮门港','北汊口','浮标站'].every(id=>w.progress.ports.includes(id)));
   assert.ok(upgrade(w));assert.equal(s.tier,1);
-  const oceanExits=(r:string)=>regions[r].exits.filter(e=>e.to!==village);
-  // Find the nearest region with an uncrossed strait; use explored straits to backtrack.
-  function nextPassage(){
+  const oceanExits=(r:string)=>regions[r].exits.filter(e=>e.to!==village&&dangerousSeaClearance(w.progress,e.to)?.cleared!==false);
+  function closestPort(point:Point){
+    return regions[s.region].places.filter(p=>p.kind==='port')
+      .reduce((a,b)=>distance(point,a.point)<distance(point,b.point)?a:b);
+  }
+  function firstLeg(reached:(region:string)=>boolean){
     const queue:{r:string;first?:Exit}[]=[{r:s.region}],seen=new Set([s.region]);
     for(let i=0;i<queue.length;i++){
-      const {r,first}=queue[i],fresh=oceanExits(r).find(e=>!w.progress.crossings.includes(e.id));
-      if(fresh)return first??fresh;
+      const {r,first}=queue[i];
+      if(reached(r))return first;
       for(const e of oceanExits(r))if(!seen.has(e.to)){seen.add(e.to);queue.push({r:e.to,first:first??e});}
     }
+    assert.fail('No permitted route from '+s.region);
   }
-  for(let legs=0;legs<80&&!w.progress.won;legs++){
-    const e=nextPassage();assert.ok(e);
-    const ports=regions[s.region].places.filter(p=>p.kind==='port');
-    // Always call at the nearest port on arrival, then bunker at the departure-side port.
-    visit(ports.reduce((a,b)=>distance(s.point,a.point)<distance(s.point,b.point)?a:b));
-    visit(ports.reduce((a,b)=>distance(e.point,a.point)<distance(e.point,b.point)?a:b));
-    launch(s.region==='远星洋'||e.to==='远星洋'?fairPassageWinds[s.lastPort]:undefined);sailExit(e);
+  function sailLeg(e:Exit,cross=true){
+    if(s.phase!=='port')visit(closestPort(s.point));
+    visit(closestPort(e.point));
+    launch(s.region==='远星洋'||e.to==='远星洋'?fairPassageWinds[s.lastPort]:undefined);
+    if(cross)sailExit(e);else lightExit(e);
+  }
+  function sailTo(reached:(region:string)=>boolean){
+    while(!reached(s.region))sailLeg(firstLeg(reached)!);
+  }
+  function callAt(id:string){
+    const port=portLocation(id);
+    sailTo(r=>r===port.region);
+    if(s.phase==='sailing')visit(closestPort(s.point));
+    visit(port.place);checkJournal();
+  }
+  callAt('红树渡');callAt('浮标站');callAt('观星港');
+  assert.ok(completed.includes('main-far'));
+  const portNames=new Set(Object.values(regions).flatMap(r=>r.places.filter(p=>p.kind==='port').map(p=>p.id)));
+  for(const chapter of outerChapters){
+    for(let moves=0;moves<18&&!completed.includes(chapter.id);moves++){
+      checkJournal();
+      if(completed.includes(chapter.id))break;
+      const q=questJournal(w).find(q=>q.id===chapter.id)!;
+      const target=q.nextStop??(portNames.has(q.location)?q.location:closestPort(s.point).id);
+      if(portNames.has(target)){callAt(target);continue;}
+      const hasLight=(r:string)=>regions[r].exits.some(e=>e.id===target);
+      sailTo(hasLight);
+      const e=regions[s.region].exits.find(e=>e.id===target)!;
+      const needsCrossing=chapter.checks.some(check=>check.kind==='crossings'&&check.names.includes(target)
+        &&check.names.filter(id=>w.progress.crossings.includes(id)).length<check.needed);
+      assert.ok(!needsCrossing||dangerousSeaClearance(w.progress,e.to)?.cleared!==false,chapter.id+' '+target);
+      sailLeg(e,needsCrossing);
+    }
+    assert.ok(completed.includes(chapter.id),chapter.id+' · '+s.region+' '+JSON.stringify(questJournal(w).find(q=>q.id===chapter.id)));
+  }
+  const unexplored=(r:string)=>oceanExits(r).find(e=>!w.progress.crossings.includes(e.id));
+  for(let legs=0;legs<oceanLights.length*3&&!w.progress.won;legs++){
+    const e=unexplored(s.region)??firstLeg(r=>!!unexplored(r));assert.ok(e);
+    sailLeg(e);
   }
   assert.equal(s.phase,'sailing');
   assert.ok(w.progress.won);assert.ok(victory);
-  assert.equal(w.progress.visited.filter(id=>id!==village).length,16);
-  assert.equal(Object.keys(w.progress.lights).filter(id=>id!=='湾口灯').length,24);
+  assert.equal(w.progress.visited.filter(id=>id!==village).length,oceanRegions.length);
+  assert.equal(Object.keys(w.progress.lights).filter(id=>id!=='湾口灯').length,oceanLights.length);
   const finalPort=regions[s.region].places.filter(p=>p.kind==='port').reduce((a,b)=>distance(s.point,a.point)<distance(s.point,b.point)?a:b);
   visit(finalPort);checkJournal();
   assert.equal(w.progress.quests['side-post-reply'],'claimed');
-  assert.deepEqual(completed,['main-first','main-inner','main-four','main-far','main-world']);
+  assert.deepEqual(completed,['main-first','main-inner','main-four','main-far',...outerChapters.map(q=>q.id),'main-world']);
+  assert.equal(completed.length,24);
   t.diagnostic(departures+' departures, '+passages+' sea crossings, '+Math.round(sailedMs/1000)+' simulated seconds; victory at '+victory);
 });

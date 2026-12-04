@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newWorld, startGame, arrive, depart, lose, recover, canFit, upgrade, buySupplies, mail, trade, repair, fit, discardItem, spareItemCount, goAshore, board } from '../src/world/harbor.ts';
+import { newWorld, startGame, arrive, depart, lose, recover, canFit, upgrade, buySupplies, mail, trade, repair, fit, discardItem, spareItemCount, goAshore, board, castOff } from '../src/world/harbor.ts';
 import { loadWorld, saveWorld, saveCheckpoint, loadCheckpoint, resetWorld, hasCheckpoint } from '../src/world/storage.ts';
 import { regions, portLocation, startPort } from '../src/world/atlas.ts';
-import { rescue, step } from '../src/world/sailing.ts';
+import { cast, rescue, step } from '../src/world/sailing.ts';
+import { blueprints, collectFragment } from '../src/world/ship-upgrades.ts';
 import { createAchievementFeed } from '../src/world/achievement-feed.ts';
 import { newLogbook } from '../src/game/save.ts';
 import type { World } from '../src/world/types.ts';
@@ -21,6 +22,111 @@ function dock(w:World,id:string) {
   const port=portLocation(id);
   Object.assign(w.ship,{region:port.region,point:[...port.place.point],phase:'sailing',latch:null});arrive(w,id);
 }
+
+test('a slot reserves up to three copies and only unpacked stock can be sold or discarded',()=>{
+  const w=newWorld('normal'),s=w.ship;
+  ashore(w,'青帆集');
+  s.inventory.turtle=5;
+  assert.ok(fit(w,0,'turtle',3));
+  assert.equal(spareItemCount(w,'turtle'),2);
+  for(const quantity of [0,4,1.5,NaN])assert.equal(fit(w,0,'turtle',quantity),false);
+  assert.equal(fit(w,1,'turtle',3),false);
+  assert.ok(fit(w,1,'turtle',2));
+  assert.equal(trade(w,'turtle','sell'),false);
+  assert.equal(discardItem(w,'turtle',1),false);
+  assert.ok(fit(w,0,'turtle',1));
+  assert.ok(trade(w,'turtle','sell'));
+  assert.ok(discardItem(w,'turtle',1));
+  assert.equal(s.inventory.turtle,3);
+  assert.equal(fit(w,2,'turtle',1),false);
+  assert.equal(fit(w,0,'cruise',2),false);
+  assert.ok(fit(w,0,'cruise'));
+  assert.equal(fit(w,1,'cruise'),false);
+  assert.equal(spareItemCount(w,'turtle'),1);
+  assert.ok(fit(w,1,null));
+  assert.equal(spareItemCount(w,'turtle'),3);
+});
+
+test('three fast sails in one slot fire one at a time with the shared cooldown and no refill at sea',()=>{
+  const w=newWorld('normal'),s=w.ship;
+  s.inventory.sailfish=6;
+  assert.ok(fit(w,0,'sailfish',3));
+  assert.ok(fit(w,1,'sailfish'));
+  assert.ok(depart(w));
+  for(let use=1;use<=3;use++){
+    assert.ok(cast(w,0));
+    assert.equal(cast(w,1),false);
+    assert.equal(fit(w,0,'sailfish',3),false);
+    assert.equal(s.inventory.sailfish,6-use);
+    assert.equal(s.loadout[0],use<3?'sailfish':null);
+    assert.equal(spareItemCount(w,'sailfish'),2);
+    s.voyage.ms+=8000;
+  }
+  assert.equal(cast(w,0),false);
+  assert.ok(cast(w,1));
+  assert.equal(s.inventory.sailfish,2);
+});
+
+test('an unsuccessful activation leaves every copy in its slot',()=>{
+  const w=newWorld('normal'),s=w.ship;
+  s.inventory.turtle=3;
+  assert.ok(fit(w,0,'turtle',3));
+  assert.ok(depart(w));
+  assert.ok(cast(w,0));
+  s.voyage.ms+=60000;
+  assert.equal(cast(w,0),false);
+  assert.equal(s.inventory.turtle,2);
+  assert.equal(s.loadout[0],'turtle');
+  assert.equal(spareItemCount(w,'turtle'),0);
+});
+
+test('stacked flying-fish pods keep unopened crates through volleys, island saves and the end of a voyage',()=>{
+  const w=newWorld('normal'),store=storage();
+  w.ship.inventory.flyingfish=4;
+  assert.ok(fit(w,0,'flyingfish',3));
+  assert.ok(depart(w));
+  assert.ok(cast(w,0));
+  ashore(w,'青帆集');
+  assert.equal(fit(w,0,null),false);
+  assert.equal(spareItemCount(w,'flyingfish'),1);
+  assert.ok(discardItem(w,'flyingfish',1));
+  assert.ok(saveWorld(store,w));
+  const restored=loadWorld(store),s=restored.ship;
+  assert.deepEqual([s.inventory.flyingfish,s.rounds[0],spareItemCount(restored,'flyingfish')],[2,2,0]);
+  assert.ok(board(restored));assert.ok(castOff(restored));
+  for(const rounds of [1,0,2]){
+    s.voyage.ms+=8000;
+    assert.ok(cast(restored,0));
+    assert.equal(s.rounds[0],rounds);
+    assert.equal(spareItemCount(restored,'flyingfish'),0);
+  }
+  dock(restored,'引航港');
+  assert.deepEqual([s.inventory.flyingfish,s.rounds[0],s.loadout[0]],[1,0,'flyingfish']);
+  assert.ok(depart(restored));
+  for(let volley=0;volley<3;volley++){
+    assert.ok(cast(restored,0));
+    s.voyage.ms+=8000;
+  }
+  assert.deepEqual([s.inventory.flyingfish,s.rounds[0],s.loadout[0]],[0,0,null]);
+});
+
+test('the upgraded third slot saves its stack and older saves keep one item in each equipped slot',()=>{
+  const w=newWorld('normal'),store=storage(),key='fog-harbor-world-v1';
+  for(const page of blueprints.instrumentRack.pages)collectFragment(w,'instrumentRack',page.sea);
+  w.ship.inventory.sailfish=6;
+  assert.ok(fit(w,0,'sailfish',2));assert.ok(fit(w,2,'sailfish',3));
+  assert.ok(saveWorld(store,w));
+  const restored=loadWorld(store);
+  assert.equal(restored.id,w.id);
+  assert.equal(spareItemCount(restored,'sailfish'),1);
+  assert.ok(depart(restored));assert.ok(cast(restored,2));
+  assert.equal(restored.ship.loadout[2],'sailfish');
+  store.setItem(key,JSON.stringify(w,(name,value)=>name==='slotReserves'?undefined:value));
+  const older=loadWorld(store);
+  assert.equal(older.id,w.id);
+  assert.equal(spareItemCount(older,'sailfish'),4);
+  assert.ok(depart(older));assert.ok(cast(older,2));assert.equal(older.ship.loadout[2],null);
+});
 
 test('discard removes only the requested spare copies across all three slots',()=>{
   const w=newWorld('normal'),s=w.ship;
@@ -172,7 +278,7 @@ test('island handovers pay each new passenger and count toward double and safe r
 test('every ocean port can award its own eight non-repeatable seals over multiple voyages',()=>{
   const w=newWorld('normal');
   const oceanPorts=Object.values(regions).filter(r=>r.id!=='西湾新手村').flatMap(r=>r.places.filter(p=>p.kind==='port'));
-  assert.equal(oceanPorts.length,36);
+  assert.equal(oceanPorts.length,46);
   for(const port of oceanPorts){
     depart(w);Object.assign(w.ship.voyage,{delivered:2,doubleDelivery:true,approached:['1','2','3','4','5'],
       crossedLit:['1','2'],deliveredAt:['3','4'],escaped:true,evadedShell:true});dock(w,port.id);
@@ -180,7 +286,8 @@ test('every ocean port can award its own eight non-repeatable seals over multipl
     depart(w);Object.assign(w.ship.voyage,{groundings:1,paidRepair:true});dock(w,port.id);
     assert.equal(w.progress.seals[port.id].length,8);
   }
-  assert.ok(Object.entries(w.ship.inventory).every(([id,n])=>n===36+(id==='sailfish'?2:0)));assert.equal(w.ship.credited.filter(id=>!id.startsWith('outfit/')).length,36*8);
+  assert.ok(Object.entries(w.ship.inventory).every(([id,n])=>n===oceanPorts.length+(id==='sailfish'?2:0)));
+  assert.equal(w.ship.credited.filter(id=>!id.startsWith('outfit/')).length,oceanPorts.length*8);
 });
 
 test('fresh achievements stay queued across departure and old settlements do not replay on load',()=>{

@@ -54,3 +54,16 @@
 [data-berth="弦月渡"] { --port-art: url('./assets/harbors/弦月渡.jpg'); --port-focus: 54%; }
 [data-berth="外环埠"] { --port-art: url('./assets/harbors/外环埠.jpg'); --port-focus: 36%; }
 [data-berth="弦沙岛"] { --port-art: url('./assets/harbors/弦沙岛.jpg'); --port-focus: 29%; }
+
+[data-berth="雪松埠"] { --port-art: url('./assets/harbors/雪松埠.jpg'); --port-focus: 32%; }
+[data-berth="霜桥港"] { --port-art: url('./assets/harbors/霜桥港.jpg'); --port-focus: 50%; }
+[data-berth="冰缝港"] { --port-art: url('./assets/harbors/冰缝港.jpg'); --port-focus: 65%; }
+
+[data-berth="瓷湾港"] { --port-art: url('./assets/harbors/瓷湾港.jpg'); --port-focus: 45%; }
+[data-berth="燕尾渡"] { --port-art: url('./assets/harbors/燕尾渡.jpg'); --port-focus: 46%; }
+[data-berth="避雷港"] { --port-art: url('./assets/harbors/避雷港.jpg'); --port-focus: 49%; }
+[data-berth="锁链港"] { --port-art: url('./assets/harbors/锁链港.jpg'); --port-focus: 52%; }
+
+[data-berth="珊瑚港"] { --port-art: url('./assets/harbors/珊瑚港.jpg'); --port-focus: 43%; }
+[data-berth="浪齿埠"] { --port-art: url('./assets/harbors/浪齿埠.jpg'); --port-focus: 57%; }
+[data-berth="风眼港"] { --port-art: url('./assets/harbors/风眼港.jpg'); --port-focus: 49%; }

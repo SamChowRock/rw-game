@@ -7,8 +7,9 @@ const stateLabel:Record<QuestEntry['state'],string>={
   available:'可领取',active:'已领取',ready:'待交付',claimed:'已领奖',locked:'本局未选',
 };
 
-function kindLabel(q:QuestEntry,chapters:QuestEntry[]){
-  if(q.kind==='main')return '主线 · 第 '+(chapters.indexOf(q)+1)+' 章';
+function kindLabel(q:QuestEntry){
+  if(q.chapterLabel)return q.chapterLabel;
+  if(q.kind==='archive')return '旧海图记录';
   return q.kind==='route'?'分区主线':'支线 · '+q.location;
 }
 
@@ -30,14 +31,16 @@ export function featuredQuest(rows:QuestEntry[],ship:Ship){
 }
 
 function actionLabel(q:QuestEntry){
+  if(q.alreadyAwarded&&q.canClaim)return '登记扩展海图';
+  if(q.kind==='archive')return '补领原海图奖励';
   if(q.id===firstPostChapter.id&&q.canClaim)return '递交首封信并领奖';
   if(q.id===replyPost.id)return q.canClaim?'交回信':'捎上回信';
   return q.canClaim?'交付并领奖':q.kind==='side'?'领取支线':'领取主线';
 }
 
-function record(q:QuestEntry,chapters:QuestEntry[]){
+function record(q:QuestEntry){
   const row=document.createElement('div'),title=document.createElement('dt'),body=document.createElement('dd');
-  title.textContent=q.kind==='route'?q.title:kindLabel(q,chapters)+'　'+q.title;
+  title.textContent=q.kind==='route'?q.title:kindLabel(q)+'　'+q.title;
   if(q.state==='locked'){
     body.textContent=stateLabel.locked+' · '+q.hint;
   }else if(q.kind==='route'&&q.state==='available'){
@@ -99,7 +102,6 @@ export function createQuestJournal(
     const snapshot=JSON.stringify([s.phase,s.berth,rows]);
     if(previous===snapshot)return;
     previous=snapshot;
-    const chapters=rows.filter(q=>q.kind==='main');
     const pending=rows.filter(q=>q.kind!=='route'&&q.state!=='claimed');
     const routes=rows.filter(q=>q.kind==='route');
     const selected=routes.filter(q=>q.state!=='available'&&q.state!=='locked');
@@ -116,7 +118,7 @@ export function createQuestJournal(
       feature.dataset.state=q.state;
       feature.dataset.kind=track.dataset.kind=q.kind;
       track.dataset.state=q.state;
-      write('quest-kind',kindLabel(q,chapters));write('quest-state',stateLabel[q.state]);
+      write('quest-kind',kindLabel(q));write('quest-state',stateLabel[q.state]);
       write('quest-title',q.title);write('quest-goal',q.goal);write('quest-progress',q.progress);
       write('quest-hint',q.nextStop?'下一站　'+q.nextStop+'。'+q.hint:'下一步　'+q.hint);
       write('quest-reward','奖励　'+payout(q));
@@ -124,7 +126,7 @@ export function createQuestJournal(
       action.hidden=!q.canAccept&&!q.canClaim;
       if(!action.hidden)write('quest-action',actionLabel(q));
       if(!track.hidden){
-        write('quest-track-title',(q.kind==='side'?'支线':'主线')+' · '+q.title);
+        write('quest-track-title',(q.kind==='side'?'支线':q.kind==='archive'?'旧海图':'主线')+' · '+q.title);
         write('quest-track-progress',q.nextStop?'下一站 '+q.nextStop:q.state==='ready'?'待交付':q.state==='available'?'待领取':q.progress);
       }
     }
@@ -146,7 +148,7 @@ export function createQuestJournal(
       ? '分区绘图 · 本局已选'+selected.map(q=>q.title).join('、')
       : '分区绘图 · 本局三选一');
     el('quest-route-list').replaceChildren(...choices.map(q=>{
-      const row=record(q,chapters);
+      const row=record(q);
       if(q.canAccept||q.canClaim){
         const b=document.createElement('button');
         b.type='button';b.dataset.quest=q.id;b.textContent=q.canClaim?'交付并取得小地图':'选择'+q.title;
@@ -155,16 +157,16 @@ export function createQuestJournal(
           (el('quest-routes').hidden?el('quest-title'):el('quest-routes-label')).focus({preventScroll:true});
         };
         b.onclick=q.canClaim?submit:()=>confirmAction('选定'+q.title,
-          '确认后，本局另外两份绘图委托将锁定，对应海域仍可自由航行。交付「'+q.title+'」可获得'+q.charts.join('、')+'的小地图。',submit);
+          '确认后，本局另外两份绘图委托将锁定，对应海域可凭目视航行。险海通行许可随主线开放。交付「'+q.title+'」可获得'+q.charts.join('、')+'的小地图。',submit);
         row.lastElementChild!.append(b);
       }
       return row;
     }));
     el('quest-more').hidden=!others.length;
     write('quest-more-label','其他在办任务（'+others.length+'）');
-    el('quest-more-list').replaceChildren(...others.map(q=>record(q,chapters)));
+    el('quest-more-list').replaceChildren(...others.map(record));
     history.hidden=!claimed.length;
     write('quest-history-label','已领奖的任务（'+claimed.length+'）');
-    el('quest-history-list').replaceChildren(...claimed.map(q=>record(q,chapters)));
+    el('quest-history-list').replaceChildren(...claimed.map(record));
   };
 }

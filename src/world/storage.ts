@@ -1,16 +1,18 @@
-import { aids, gear, slots, skillIds, type Skill } from '../game/campaign.ts';
+import { aids, gear, isConsumable, slots, skillIds, type Skill } from '../game/campaign.ts';
 import { isDifficulty, type Difficulty } from '../game/game.ts';
 import { packedInventory, readIslandCheckpoint, decodeLogbook } from '../game/save.ts';
 import { regions } from './atlas.ts';
 import { lookoutRules } from './encounters.ts';
 import { monsterRules } from './sea-monster.ts';
-import { creditAwards, fit, issueStarterSails, newWorld, returnToLastPort, savePointName, settlePortVoyage, stockFastSails } from './harbor.ts';
+import { creditAwards, fit, issueStarterSails, newWorld, returnToLastPort, savePointName, settlePortVoyage, slotCapacity, spareItemCount, stockFastSails } from './harbor.ts';
 import { passageCatalog, passageFamilies, stockCargo, type PassageState, type Sighting } from './passage-events.ts';
 import { creditQuestRewards, normalizeQuestLog } from './quests.ts';
+import { outerChapters, restoreDispatch } from './outer-chapters.ts';
 import { restorePost } from './post.ts';
+import { blueprintPagePrice, chartFragmentPrice } from './shop-ledger.ts';
 import { blueprintIds, blueprints, collectFragment, isBlueprint, localBlueprints, shipLimit, syncFittings, upgradeTracks } from './ship-upgrades.ts';
-import { cleanMarkers } from './survey.ts';
-import type { Point, Region, Ship, World } from './types.ts';
+import { cleanMarkers, hasChartedWorld } from './survey.ts';
+import type { Point, Region, Ship, ShopBook, World } from './types.ts';
 
 const autoKey='fog-harbor-world-v1', islandKey='fog-harbor-world-island-v1';
 const migratedKey='fog-harbor-world-migrated', legacyKey='fog-harbor-logbook-v1';
@@ -73,6 +75,29 @@ function readSightings(raw:unknown):Sighting[] {
   return sightings;
 }
 
+function readShopBook(raw:unknown):ShopBook {
+  const saved=(object(raw)?raw:{}) as Partial<ShopBook>;
+  const chartBought=count(saved.chartBought)?saved.chartBought:0;
+  const chartSpent=count(saved.chartSpent)?Math.min(saved.chartSpent,chartBought):0;
+  const pages:ShopBook['pages']=[];
+  if(Array.isArray(saved.pages))for(const entry of saved.pages){
+    if(!isBlueprint(entry?.id)||!blueprints[entry.id].pages.some(page=>page.sea===entry.sea))continue;
+    if(!pages.some(page=>page.id===entry.id&&page.sea===entry.sea))pages.push({id:entry.id,sea:entry.sea});
+  }
+  return {chartBought,chartSpent,pages};
+}
+
+function restoreShopPurchases(w:World,atSave=w.progress.shop) {
+  const {chartBought,pages}=w.progress.shop;
+  // The island wallet already paid for every receipt present at that save point.
+  let due=Math.max(0,chartBought-atSave.chartBought)*chartFragmentPrice;
+  for(const [index,{id,sea}] of pages.entries()){
+    collectFragment(w,id,sea);
+    if(index>=atSave.pages.length)due+=blueprintPagePrice(index);
+  }
+  w.ship.coins=Math.max(0,w.ship.coins-due);
+}
+
 function mergeRescues(...lists:unknown[]):string[] {
   const rescued=new Set<string>();
   for(const list of lists){
@@ -97,6 +122,18 @@ function restoreOldPatrols(s:Ship) {
     }
   }
   delete old.snaredUntil;
+}
+
+function restoreSlotReserves(w:World) {
+  const s=w.ship,saved=Array.isArray(s.slotReserves)?s.slotReserves:[];
+  // Old loadouts reserved one copy per occupied slot. Give those copies priority.
+  s.slotReserves=s.loadout.map(()=>0);
+  for(const [slot,id] of s.loadout.entries()){
+    const extra=saved[slot];
+    if(id&&isConsumable(id)&&count(extra)){
+      s.slotReserves[slot]=Math.min(extra,slotCapacity-1,spareItemCount(w,id));
+    }
+  }
 }
 
 function validShip(w:World) {
@@ -141,6 +178,18 @@ function validShip(w:World) {
     (a.hullLimit===undefined||upgradeTracks.hull.limits.some(limit=>limit===a.hullLimit))&&
     (a.freshAids===undefined||Array.isArray(a.freshAids)&&a.freshAids.every(id=>Object.hasOwn(aids,id))));
 }
+function restoreWorldVictory(w:World){
+  const p=w.progress,log=p.quests;
+  if(p.originalWorldVictory!=='earned'&&p.originalWorldVictory!=='claimed')delete p.originalWorldVictory;
+  const complete=hasChartedWorld(p);
+  // The original fifth chapter used the same reward receipt as today's finale.
+  const earlyClaim=log?.['main-world']==='claimed'&&log['main-far']==='claimed'&&log[outerChapters.at(-1)!.id]!=='claimed';
+  if(earlyClaim||p.won&&!complete){
+    const paid=earlyClaim||p.originalWorldVictory==='claimed'||w.ship.credited.includes('quest/main-world');
+    p.originalWorldVictory=paid?'claimed':'earned';
+  }
+  p.won=complete;
+}
 function parseWorld(raw:string|null):World|null {
   if(!raw)return null;
   try {
@@ -157,6 +206,7 @@ function parseWorld(raw:string|null):World|null {
     p.blueprints=Array.isArray(p.blueprints)?[...new Set(p.blueprints.filter(isBlueprint))]:[];
     restoreOldPatrols(w.ship);
     if(!validShip(w))return null;
+    restoreSlotReserves(w);
     // Older snapshots only recorded pickups since their last departure.
     const voyage=w.ship.voyage as typeof w.ship.voyage & {rescued?:unknown};
     delete voyage.reefImpact;
@@ -178,9 +228,13 @@ function parseWorld(raw:string|null):World|null {
         count(rawPages,plan.pages.length-1)?plan.pages.slice(0,rawPages).map(p=>p.sea):[];
       for(const sea of pages)if(string(sea))collectFragment(w,id,sea);
     }
+    p.shop=readShopBook(p.shop);
+    restoreShopPurchases(w);
     p.sightings=readSightings(p.sightings);
+    restoreWorldVictory(w);
     p.quests=normalizeQuestLog(p.quests);
     restorePost(w);
+    restoreDispatch(w);
     creditQuestRewards(w);
     issueStarterSails(w.ship);
     syncFittings(w);
@@ -195,6 +249,21 @@ function parseWorld(raw:string|null):World|null {
 function islandSnapshot(raw:string|null,worldId:string) {
   const w=parseWorld(raw);
   return w?.id===worldId&&w.ship.phase==='ashore'?w:null;
+}
+
+function restoreIslandProgress(island:World,current:World){
+  island.ship.difficulty=current.ship.difficulty;
+  const knownBlueprints=new Set([...current.progress.blueprints,...island.progress.blueprints]);
+  const rescued=mergeRescues(current.progress.rescued,island.progress.rescued);
+  const islandShop=island.progress.shop;
+  island.progress=structuredClone(current.progress);
+  island.progress.blueprints=[...knownBlueprints];
+  island.progress.rescued=rescued;
+  cleanMarkers(island.progress);
+  creditAwards(island);
+  creditQuestRewards(island);
+  restoreShopPurchases(island,islandShop);
+  syncFittings(island);
 }
 
 // Setup holds only the unstarted profile, including assets migrated from early versions.
@@ -275,7 +344,8 @@ export function loadWorld(store:Storage,onUnsaved?:()=>void):World {
       // A new seed is assigned at each departure. An island from an older voyage predates this port.
       if(island&&island.ship.lastPort===automatic.ship.lastPort&&island.ship.seed===automatic.ship.seed){
         saved=island;
-        saved.ship.difficulty=automatic.ship.difficulty;
+        if(automatic.ship.voyage.ms>=island.ship.voyage.ms)restoreIslandProgress(saved,automatic);
+        else saved.ship.difficulty=automatic.ship.difficulty;
       }else returnToLastPort(saved);
       saved.ship.message='旧版海上航程已迁至存档点「'+savePointName(saved)+'」。';
     }
@@ -310,19 +380,9 @@ export function hasCheckpoint(store:Storage,current:World){return !!checkpoint(s
 export function loadCheckpoint(store:Storage,current:World):World|null {
   const w=checkpoint(store,current);
   if(!w)return null;
-  // Older island snapshots may predate a change to the difficulty at a port.
-  w.ship.difficulty=current.ship.difficulty;
-  const knownBlueprints=new Set([...current.progress.blueprints,...w.progress.blueprints]);
-  const rescued=mergeRescues(current.progress.rescued,w.progress.rescued);
-  w.progress=structuredClone(current.progress);
-  w.progress.blueprints=[...knownBlueprints];
-  w.progress.rescued=rescued;
-  cleanMarkers(w.progress);
-  creditAwards(w);
-  creditQuestRewards(w);
+  restoreIslandProgress(w,current);
   // Resolve older encounters against the merged port calls, claims and completed plans.
   restorePassage(w);
-  syncFittings(w);
   baselines.set(w,snapshots(store));
   return w;
 }

@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { portLocation, regions, village } from '../src/world/atlas.ts';
 import { arrive, board, castOff, depart, goAshore, mail, newWorld, startGame, trade } from '../src/world/harbor.ts';
-import { acceptQuest, claimQuest, missingChartQuest, questJournal } from '../src/world/quests.ts';
+import { acceptQuest, claimQuest, creditQuestRewards, missingChartQuest, questJournal } from '../src/world/quests.ts';
 import { choosePostRoute } from '../src/world/post.ts';
 import { advancePassage, usePassageFind, type PassageKind } from '../src/world/passage-events.ts';
-import { moor } from '../src/world/sailing.ts';
+import { flash, moor } from '../src/world/sailing.ts';
+import { createAchievementFeed, victoryRecord } from '../src/world/achievement-feed.ts';
 import { loadCheckpoint, loadWorld, resetWorld, saveCheckpoint, saveWorld } from '../src/world/storage.ts';
 import type { World } from '../src/world/types.ts';
 
@@ -34,6 +35,15 @@ function dockAtPilotHarbor(w:World) {
   const {region,place}=portLocation('引航港');
   Object.assign(w.ship,{region,point:[...place.point],latch:null});
   assert.ok(arrive(w,'引航港'));
+}
+
+function recordOriginalChart(w:World) {
+  const seas=[village,'潮门湾','北汊水道','浮标群岛','暮色浅滩','松门峡','冰镜湾','鸣钟群岛','白夜海',
+    '长礁海','鲸脊海沟','断桅群礁','远星洋','红树水巷','珍珠浅湾','风剪海峡','月牙环礁'];
+  w.progress.visited=seas;
+  for(const id of seas)for(const exit of regions[id].exits)
+    if(seas.includes(exit.to)&&id!==village&&exit.to!==village)w.progress.lights[exit.id]='lit';
+  w.progress.won=true;
 }
 
 test('pre-quest autosaves and island checkpoints retain their ships and can be saved in place',()=>{
@@ -173,11 +183,139 @@ test('legacy paid routes keep their maps while any unfinished alternatives close
   const w=loadWorld(store);
   assert.equal(missingChartQuest(w.progress,'冰镜湾'),undefined);
   assert.equal(missingChartQuest(w.progress,'长礁海'),undefined);
+  assert.equal(missingChartQuest(w.progress,'裂冰峡'),undefined);
+  assert.equal(missingChartQuest(w.progress,'海燕水道'),undefined);
+  assert.equal(missingChartQuest(w.progress,'回风海')?.id,'route-south');
   assert.equal(claimQuest(w,'route-south'),false);
   assert.equal(acceptQuest(w,'route-south'),false);
   assert.equal(missingChartQuest(w.progress,'红树水巷')?.id,'route-south');
   assert.ok(saveWorld(store,w));
   assert.deepEqual(loadWorld(store).progress.quests,{'main-first':'claimed','route-north':'claimed','route-east':'claimed'});
+});
+
+test('the original victory retains its reward and chart pages, then celebrates the expanded map once',()=>{
+  const store=memory(),old=newWorld('normal'),p=old.progress;
+  recordOriginalChart(old);
+  assert.equal(Object.keys(p.lights).length,24);
+  Object.assign(p.quests,{'main-first':'claimed','main-inner':'claimed','main-four':'claimed','main-far':'claimed','main-world':'claimed'});
+  creditQuestRewards(old);
+  const paid=old.ship.coins,stock=old.ship.inventory.sailfish;
+  store.setItem(autoKey,JSON.stringify(old));
+  const w=loadWorld(store);
+  assert.equal(w.progress.won,false);
+  assert.match(victoryRecord(w.progress)?.detail??'',/16\/26.*24\/40/);
+  assert.equal(w.ship.coins,paid);
+  assert.equal(w.ship.inventory.sailfish,stock);
+  assert.equal(questJournal(w).filter(q=>q.kind==='main').at(-1)?.id,'main-north-post');
+  assert.equal(questJournal(w).find(q=>q.id==='original-world')?.state,'claimed');
+  assert.equal(claimQuest(w,'original-world'),false);
+  assert.ok(!Object.hasOwn(w.ship.fragments,'deckSeat'));
+  assert.ok(depart(w));
+  const quay=portLocation('观星港');
+  Object.assign(w.ship,{region:quay.region,point:quay.place.point});
+  assert.ok(arrive(w,'观星港'));
+  assert.ok(w.ship.fragments.deckSeat?.includes('远星洋'));
+  assert.ok(w.ship.fragments.stormRig?.includes('远星洋'));
+  const notifications:string[]=[];
+  const feed=createAchievementFeed(w,n=>{if(n)notifications.push(n.detail);});
+  w.progress.visited=Object.keys(regions);
+  for(const sea of Object.values(regions))for(const exit of sea.exits)
+    if(exit.id!=='引航水道'&&exit.id!=='鲸背灯')w.progress.lights[exit.id]='lit';
+  delete w.progress.lights['鲸背灯'];
+  assert.ok(depart(w));
+  const beacon=regions['白夜海'].places.find(place=>place.id==='鲸背灯')!;
+  Object.assign(w.ship,{region:'白夜海',point:beacon.point});w.ship.voyage.ms=2000;
+  assert.ok(flash(w));feed.sync(w);feed.sync(w);
+  assert.equal(w.progress.won,true);
+  assert.match(victoryRecord(w.progress)?.detail??'',/26.*40.*原海图/);
+  assert.equal(notifications.length,1);assert.match(notifications[0],/26.*40/);
+  dockAtPilotHarbor(w);
+  for(let i=0;i<19;i++){
+    const chapter=questJournal(w).filter(q=>q.kind==='main').at(-1)!;
+    assert.notEqual(chapter.id,'main-world');
+    w.progress.quests[chapter.id]='claimed';
+  }
+  creditQuestRewards(w);
+  const before=[w.ship.coins,w.ship.inventory.sailfish];
+  assert.ok(acceptQuest(w,'main-world'));assert.ok(claimQuest(w,'main-world'));
+  assert.deepEqual([w.ship.coins,w.ship.inventory.sailfish],before);
+  assert.ok(saveWorld(store,w));
+  const loaded=loadWorld(store);
+  assert.equal(loaded.progress.won,true);
+  assert.equal(loaded.progress.quests['main-world'],'claimed');
+  assert.deepEqual([loaded.ship.coins,loaded.ship.inventory.sailfish],before);
+});
+
+test('an earned but uncollected original finale pays once at a harbor after migration',()=>{
+  const store=memory(),old=newWorld('normal');
+  Object.assign(old.progress.quests,{'main-first':'claimed','main-inner':'claimed','main-four':'claimed','main-far':'claimed','main-world':'active'});
+  recordOriginalChart(old);
+  creditQuestRewards(old);
+  store.setItem(autoKey,JSON.stringify(old));
+  const w=loadWorld(store),coins=w.ship.coins;
+  assert.ok(claimQuest(w,'original-world'));
+  assert.equal(w.ship.coins,coins+8);
+  assert.equal(claimQuest(w,'original-world'),false);
+  assert.ok(saveWorld(store,w));
+  const saved=loadWorld(store);
+  assert.equal(saved.ship.coins,w.ship.coins);
+  assert.equal(saved.progress.won,false);
+  assert.equal(questJournal(saved).find(q=>q.id==='original-world')?.state,'claimed');
+});
+
+test('an old at-sea victory survives relocating the ship to an earlier island of that voyage',()=>{
+  const store=memory(),w=newWorld('normal');
+  Object.assign(w.progress.quests,{'main-first':'claimed','main-inner':'claimed','main-four':'claimed','main-far':'claimed','main-world':'active'});
+  creditQuestRewards(w);
+  assert.ok(depart(w));landAtQingfan(w);
+  const islandCoins=w.ship.coins;
+  store.setItem(islandKey,JSON.stringify(w));
+  assert.ok(board(w));assert.ok(castOff(w));
+  recordOriginalChart(w);
+  w.ship.coins+=3;
+  store.setItem(autoKey,JSON.stringify(w));
+  const back=loadWorld(store);
+  assert.equal(back.ship.berth,'青帆集');
+  assert.equal(back.ship.coins,islandCoins);
+  assert.equal(questJournal(back).find(q=>q.id==='original-world')?.state,'ready');
+  assert.match(victoryRecord(back.progress)?.detail??'',/16\/26.*24\/40/);
+  assert.ok(saveWorld(store,back));
+  assert.equal(loadWorld(store).progress.originalWorldVictory,'earned');
+});
+
+test('a later island victory takes precedence over an earlier offshore snapshot of the same voyage',()=>{
+  const store=memory(),w=newWorld('normal');
+  Object.assign(w.progress.quests,{'main-first':'claimed','main-inner':'claimed','main-four':'claimed','main-far':'claimed'});
+  assert.ok(depart(w));w.ship.voyage.ms=100;
+  store.setItem(autoKey,JSON.stringify(w));
+  w.ship.voyage.ms=200;recordOriginalChart(w);landAtQingfan(w);
+  store.setItem(islandKey,JSON.stringify(w));
+  const back=loadWorld(store);
+  assert.equal(back.ship.berth,'青帆集');
+  assert.equal(back.progress.originalWorldVictory,'earned');
+  assert.match(victoryRecord(back.progress)?.detail??'',/16\/26.*24\/40/);
+});
+
+test('a collected chapter dispatch survives reload and an island rewind, then clears upon hand-in',()=>{
+  const store=memory(),w=loadWorld(store);
+  assert.ok(startGame(w,'normal'));
+  Object.assign(w.progress.quests,{'main-first':'claimed','main-inner':'claimed','main-four':'claimed','main-far':'claimed'});
+  assert.ok(depart(w));landAtQingfan(w);assert.ok(saveCheckpoint(store,w));
+  assert.ok(board(w));assert.ok(castOff(w));dockAtPilotHarbor(w);
+  assert.ok(acceptQuest(w,'main-north-post'));
+  function call(world:World,port:string){
+    assert.ok(depart(world));
+    const quay=portLocation(port);
+    Object.assign(world.ship,{region:quay.region,point:quay.place.point,latch:null});
+    assert.ok(arrive(world,port));
+  }
+  call(w,'松门港');assert.ok(saveWorld(store,w));
+  const back=loadCheckpoint(store,loadWorld(store))!;
+  assert.ok(board(back));assert.ok(castOff(back));dockAtPilotHarbor(back);
+  back.progress.crossings.push('石拱灯');
+  call(back,'钟楼港');assert.ok(claimQuest(back,'main-north-post'));
+  assert.ok(saveWorld(store,back));
+  assert.equal(loadWorld(store).progress.quests['main-north-post'],'claimed');
 });
 
 test('rewinding the island mail preserves the completed quest and its payout',()=>{

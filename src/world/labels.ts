@@ -1,6 +1,8 @@
 import { aids, type Gear, type Skill } from '../game/campaign.ts';
 import { nextKnownExit, oceanLights, oceanRegions, worldCoverage } from './survey.ts';
 import { village } from './atlas.ts';
+import { hazardousEntryDamage } from './hazardous-seas.ts';
+import { dangerousSeaClearance } from './outer-chapters.ts';
 import { fastSail } from './ship-upgrades.ts';
 import type { Place, Point, Progress, Region } from './types.ts';
 
@@ -23,7 +25,7 @@ export const sealHints:Partial<Record<Skill,string>>={
 };
 export const gearEffects:Record<Gear,string>={
   breaker:'清除船头前方最近的一片已照明、已测到的暗礁水域，本航次可以安全通过。',
-  sailfish:'每槽装一件，用后腾出该槽。发动后 '+fastSail.duration/1000+' 秒内，推进速度上限升为本船常速的 '+fastSail.multiplier+' 倍。持续掌舵或保持巡航会逐渐加速，从静止约需 2 秒加满。手动航行时松舵会减速。',
+  sailfish:'每槽最多装三面，每次消耗一面。发动后 '+fastSail.duration/1000+' 秒内，推进速度上限升为本船常速的 '+fastSail.multiplier+' 倍。持续掌舵或保持巡航会逐渐加速，从静止约需 2 秒加满。手动航行时松舵会减速。',
   turtle:'护住船底，抵挡下一次触礁的伤害。',
   dolphin:'把下一次救援范围扩大到整个视野。按 E 接起最近的一人。',
   ray:'为信号灯蓄能，下次成功点亮一座暗灯时额外获得 150 分。',
@@ -47,7 +49,11 @@ export function placeName(p:Place,r:Region,progress:Progress){
   if(p.kind==='exit'){
     const e=r.exits.find(e=>'航口/'+e.id===p.id);
     if(r.id===village&&progress.quests?.['main-first']!=='claimed')return '外海未开放 · 交付「湾口试航」';
-    return e && progress.visited.includes(e.to) ? '通往'+e.to : '通往未测海域';
+    if(!e)return '通往未测海域';
+    const permit=dangerousSeaClearance(progress,e.to);
+    const destination=progress.visited.includes(e.to)?e.to:permit?'未测险海':'未测海域';
+    const notice=permit?(permit.cleared?' · 许可通行':' · 入境船体 −'+hazardousEntryDamage):'';
+    return '通往'+destination+notice;
   }
   return p.name+(p.services?.includes('repair')?' 🔧 修船':'');
 }

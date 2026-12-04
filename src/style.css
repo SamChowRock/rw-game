@@ -1,4 +1,5 @@
 @import './port-scenes.css';
+@import './shop.css';
 
 :root{color-scheme:light;--ink:#173e3e;--muted:#526963;--line:#c9d1c4;--paper:#f7f5ed;--teal:#195e59;--serif:"Songti SC","STSong","Noto Serif CJK SC",serif}
 *{box-sizing:border-box}[hidden]{display:none!important}
@@ -336,7 +337,7 @@ button{cursor:pointer;font-weight:600;touch-action:manipulation}button:hover:ena
 #feedback{font-size:13px;color:#e1ecdf}#feedback:empty,#bearing-output:empty{display:none}
 #alert,#save-status{border-left:3px solid #b46d32;padding:5px 10px;color:#794320;background:#f2e8d7}
 #alert{padding:4px 8px;border-color:#ffb16b;background:#62351eee;color:#fff2d9;font-size:12px}
-#alert[data-shell=locked],#alert[data-monster=chase],#alert.storm-warning{border-color:#ff9478;background:#702d28f2;color:#fff3e4}
+#alert[data-shell=locked],#alert[data-monster=chase],#alert.passage-warning{border-color:#ff9478;background:#702d28f2;color:#fff3e4}
 .primary{width:100%;background:#edbe77;color:#263931;border-color:#c39356;font-size:17px;font-weight:700;padding:11px}.primary:hover:enabled{background:#f3cc93}
 .stack{display:grid;gap:9px}.field{display:grid;gap:4px;font-size:13px;font-weight:600}.field select,.field input{width:100%;min-width:0}
 details{border-top:1px solid var(--line);padding:7px 0}summary{cursor:pointer;list-style-position:inside;color:var(--teal);font-weight:600}details[open]>:not(summary){margin-top:9px}
@@ -370,12 +371,20 @@ dialog::backdrop{background:#0b2a32a8}#atlas-dialog{width:min(1160px,96vw)}.dial
 #backpack-body h3{width:fit-content;font-size:18px;scroll-margin-top:12px}
 #outfit{display:grid;gap:8px;padding:11px 13px;border:1px solid #b4c6b3;border-radius:6px;background:#eaf0e4}
 .equip-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:10px}
+.equip-slot{display:flex;align-items:flex-end;gap:6px;min-width:0}
+.equip-slot>.field:first-child{flex:1;min-width:0}
+.equip-count{flex:0 0 60px}
 .equip-slots .field>span{display:flex;align-items:center;justify-content:space-between;color:#3d5a51}
 .equip-slots kbd{font-size:11px;white-space:nowrap}
 .equip-slots select{font-size:13px;padding:7px 5px}
 .equip-slots select:disabled{color:#425951;opacity:1;background:#e3e9df}
 #outfit-note,.bag-hint,#bag-empty,#skills-empty{font-size:13px}
 .inventory-heading{display:flex;align-items:center;gap:8px}
+#use-chart-fragment{padding:4px 10px;font-size:13px;background:var(--teal);color:#fff8e5;border-color:var(--teal)}
+#use-chart-fragment:hover:enabled{background:#214f49}
+#chart-fragment-hint:not(:empty){margin-top:5px}
+#chart-fragment-result:not(:empty){margin-top:6px;padding:5px 9px;border-left:3px solid var(--teal);background:#e5eee0;color:var(--ink);font-size:13px}
+#inventory:has(#discard-toggle[aria-pressed=true]) :is(#use-chart-fragment,#chart-fragment-hint){display:none}
 #discard-toggle{margin-left:auto;padding:4px 10px;font-size:13px;color:#784932;border-color:#bca58c}
 #discard-toggle[aria-pressed=true]{background:#76452f;color:#fff5df}
 #discard-note{margin-top:3px;font-size:13px;color:#7e472a}
@@ -399,9 +408,11 @@ dialog::backdrop{background:#0b2a32a8}#atlas-dialog{width:min(1160px,96vw)}.dial
 .gear-cell[data-kind="进阶道具"]{border-color:#b5a079;background:linear-gradient(145deg,#fcf7e8,#ece3ce)}
 .gear-cell[data-kind="永久技能"]{border-color:#8faea7;background:linear-gradient(145deg,#f0f7ed,#d5e5dd)}
 .gear-cell[data-kind="改装图页"]{border-color:#b49a68;background:linear-gradient(145deg,#fff6da,#e7d4ad)}
+.gear-cell[data-kind="测绘道具"]{border-color:#769d93;background:linear-gradient(145deg,#eff7e8,#d3e7db)}
 .gear-cell:hover:enabled,.gear-cell:focus-visible{border-color:#24685c;background:#f0f5de;box-shadow:inset 0 0 0 1px #24685c}
 .gear-vacant{border:1px solid #d1d8cb;background:#edf0e7;box-shadow:inset 0 1px 3px #4559470c}
 .gear-art{position:absolute;top:15%;left:20%;width:60%;aspect-ratio:1;background-image:url('./assets/gear-atlas.png');background-repeat:no-repeat;background-size:400% 300%;pointer-events:none}
+.gear-cell .chart-paper{inset:21% 20% 31%;pointer-events:none}
 .gear-name{position:absolute;bottom:5%;left:2px;right:2px;font-size:12px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gear-slot,.gear-quantity{position:absolute;top:3px;padding:1px 3px;border-radius:3px;font:650 10px/1.2 system-ui,sans-serif}
 .gear-slot{left:3px;background:var(--teal);color:#faf6e5}
@@ -415,6 +426,7 @@ dialog::backdrop{background:#0b2a32a8}#atlas-dialog{width:min(1160px,96vw)}.dial
 #gear-tip-status{margin-top:7px;padding-top:5px;border-top:1px solid #55736a;color:#c9dfcc;font-size:12px;white-space:pre-line}
 .atlas-tools{margin:8px 0;flex-wrap:wrap}.atlas-tools label{font-size:13px}.atlas-tools button{padding:6px 10px;font-size:13px}
 button[aria-pressed=true]{background:var(--ink);color:white}
+.atlas-tools button[aria-pressed=true]:hover{background:var(--ink)}
 .atlas-port-preview{width:min(100%,215px);aspect-ratio:16/9;border-radius:5px;background:#346459 var(--port-art,none) center/cover no-repeat}
 .atlas-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(165px,215px);gap:17px}.atlas-layout aside{display:flex;flex-direction:column;gap:9px}.atlas-layout aside p{font-size:13px}
 #atlas-canvas{width:100%;height:clamp(280px,54dvh,620px);display:block;background:#e5e1cd;touch-action:none;border:1px solid #a6b09b;border-radius:5px;cursor:crosshair}

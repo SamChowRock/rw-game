@@ -1,14 +1,16 @@
 import { fish, skillIds } from '../game/campaign.ts';
 import { difficulties } from '../game/game.ts';
-import { islandMail, prices, type Goods } from '../game/islands.ts';
+import { islandMail } from '../game/islands.ts';
 import { regions, startPort } from './atlas.ts';
 import { button, choices, el, select, write } from './dom.ts';
-import { buySupplies, deliveryRewardText, handoverAtIsland, mail, repair, signal, spareItemCount, trade, upgrade } from './harbor.ts';
+import { buySupplies, deliveryRewardText, handoverAtIsland, mail, repair, signal, upgrade } from './harbor.ts';
 import { islandQuests } from './island-quests.ts';
 import { firstPostChapter, selectedPostRoute } from './post.ts';
 import { placeName, sealHints, seals } from './labels.ts';
 import { isChartCommissionLocked, questTitle } from './quests.ts';
-import { blueprintEffect, blueprintIds, blueprints, fastSail, hasCalledAtSea, hasFitting, hasPage, shipLimit, supplyOffer, upgradeTracks, type Blueprint, type UpgradeTrack } from './ship-upgrades.ts';
+import { blueprintEffect, blueprintIds, blueprints, claimedQuestReward, fastSail, hasCalledAtSea, hasFitting, hasPage, shipLimit, supplyOffer, upgradeTracks, type Blueprint, type UpgradeTrack } from './ship-upgrades.ts';
+import { pageShops } from './shop-stock.ts';
+import { createShopView } from './shop-view.ts';
 import type { World } from './types.ts';
 
 type Command=(world:World)=>unknown;
@@ -29,21 +31,25 @@ function showBlueprint(w:World,id:Blueprint){
     const collected=hasPage(w,id,sea);
     const locked=isChartCommissionLocked(w.progress,quest);
     name.textContent=sea;
-    status.textContent=collected?'已收录':locked?'缺页':'缺页 · '+(hasCalledAtSea(w,sea)?'已靠港':'待靠港');
+    status.textContent=collected?'已收录':'缺页';
     row.append(name,status);
     if(!collected){
       const lead=document.createElement('small');
       const desk=quest===firstPostChapter.id?(selectedPostRoute(w.progress)?.port??'所选邮路的外港'):
         islandQuests.find(q=>q.id===quest)?.island??'任一正式港';
-      lead.textContent=locked?'本局未选「'+questTitle(quest)+'」。可在当地开货匣或向渔舟回旗。':
-        (w.progress.quests[quest]==='claimed'?'已交付':'待交付')+'「'+questTitle(quest)+'」 · '+desk;
-      row.append(lead);
+      lead.textContent=locked?'本局未选「'+questTitle(quest)+'」':
+        (claimedQuestReward(w.progress,quest)?'已交付':'待交付')+'「'+questTitle(quest)+'」 · '+desk+
+        ' · '+(hasCalledAtSea(w,sea)?'已在本海域靠港':'仍需在本海域靠港');
+      const shops=document.createElement('small');
+      shops.textContent='售卖地点 · '+pageShops(sea,id).join('、');
+      row.append(lead,shops);
     }
     return row;
   }));
 }
 
 export function dockControls(act:(command:Command)=>void){
+  const updateShop=createShopView(act);
   const plan=select('refit-plan');
   const refits=(Object.keys(upgradeTracks) as UpgradeTrack[]).map(track=>{
     const row=document.createElement('div'),name=document.createElement('dt');
@@ -60,15 +66,6 @@ export function dockControls(act:(command:Command)=>void){
     el('mail-choices').append(b);
     return b;
   });
-  const goods=(Object.keys(prices) as Goods[]).map(item=>{
-    const row=document.createElement('div'), label=document.createElement('span');
-    const buy=document.createElement('button'), sell=document.createElement('button');
-    row.className='trade-row';
-    buy.textContent='买入 '+prices[item]+' 金';sell.textContent='卖出 1 金';
-    buy.onclick=()=>act(w=>trade(w,item,'buy'));sell.onclick=()=>act(w=>trade(w,item,'sell'));
-    row.append(label,buy,sell);el('trade-goods').append(row);
-    return {item,label,buy,sell};
-  });
   button('island-deliver').onclick=()=>act(handoverAtIsland);
   button('buy-supplies').onclick=()=>act(buySupplies);
   button('repair').onclick=()=>act(repair);
@@ -77,6 +74,7 @@ export function dockControls(act:(command:Command)=>void){
     button(id).onclick=()=>act(w=>signal(w,pulse,select('signal-target').value));
   }
   return (w:World)=>{
+    updateShop(w);
     const s=w.ship,r=regions[s.region],atPort=s.phase==='port';
     const island=s.phase==='ashore' ? r.places.find(p=>p.id===s.berth&&p.kind==='island') : undefined;
     el('port-services').hidden=!atPort;
@@ -136,12 +134,6 @@ export function dockControls(act:(command:Command)=>void){
     const work=s.voyage.islandWork[island.id];
     write('mail-clue',work?.mail?'本航次的信已签收。':islandMail[island.address!].clue);
     for(const b of mailButtons)b.disabled=!!work?.mail;
-    el('trade-service').hidden=!island.services?.includes('trade');
-    for(const {item,label,buy,sell} of goods){
-      label.textContent=fish[item].name+' ×'+s.inventory[item];
-      buy.disabled=s.coins<prices[item];
-      sell.disabled=!spareItemCount(w,item);
-    }
     el('signal-service').hidden=!island.services?.includes('signal');
     if(island.signal){
       const exits=r.exits.filter(e=>w.progress.charts[r.id]?.places.includes('航口/'+e.id));

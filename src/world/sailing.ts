@@ -2,14 +2,16 @@ import { gear, isAid, surveyRadius, type Gear } from '../game/campaign.ts';
 import { difficulties } from '../game/game.ts';
 import { turnHull, wrapBearing } from '../game/helm.ts';
 import { actionRadius, bearing, coastDistance, distance, fogAt, landAt, reefAt, regions, routeDistance, routeRadius, sight, village, westBayLamp, westBayLookout, withinLane } from './atlas.ts';
-import { chartShowsPlace, followNearbyRoute, isRescuedRaft, knownRoute, nextKnownExit, observe, oceanLights, oceanRegions, worldCoverage } from './survey.ts';
-import { arrive, deliveryRewardText, handover, lose } from './harbor.ts';
+import { chartShowsPlace, followNearbyRoute, hasChartedWorld, isRescuedRaft, knownRoute, nextKnownExit, observe } from './survey.ts';
+import { arrive, deliveryRewardText, finishSlotItem, handover, lose } from './harbor.ts';
 import { fastSail, shipLimit, slotNames, type ShipSlot } from './ship-upgrades.ts';
 import { combat, quietWestBayLookout } from './encounters.ts';
 import { hostileShore } from './pirates.ts';
 import { advancePassage } from './passage-events.ts';
 import { advanceSeaMonster, leaveMonsterWaters } from './sea-monster.ts';
 import { stormPassageRisk, stormWaveDamage } from './storm-passage.ts';
+import { hazardousEntryDamage, hazardousSeas } from './hazardous-seas.ts';
+import { dangerousSeaClearance } from './outer-chapters.ts';
 import { answeringLights, gateTide, lampHints, litTideGate, moonWidth, observeLampWaters, recordTideGate, starWaterOffer, takeStarWater } from './lighthouse.ts';
 import { recordIslandQuest } from './island-quests.ts';
 import { missingChartHint, missingChartQuest } from './quests.ts';
@@ -121,9 +123,7 @@ export function steer(w:World,angle:number|null) {
 export const beaconOffset=(ms:number)=>ms%4000-2000;
 
 function checkVictory(w:World) {
-  if (w.progress.won) return;
-  const coverage=worldCoverage(w.progress);
-  if (coverage.seas===oceanRegions.length && coverage.lights===oceanLights.length) {
+  if (!w.progress.won&&hasChartedWorld(w.progress)) {
     w.progress.won=true;
     w.ship.message+='　点亮全世界！';
   }
@@ -235,12 +235,12 @@ export function cast(w:World,slot:ShipSlot) {
     case 'flyingfish': {
       if(!s.rounds[slot]) {s.inventory[id]--;s.rounds[slot]=3;}
       s.rounds[slot]--;
-      if(!s.rounds[slot]) s.loadout[slot]=null;
+      if(!s.rounds[slot])finishSlotItem(s,slot);
       for(const delay of [0,180,360]) s.shots.push({origin:[...s.point],direction:direction(s.heading),at:now+delay});
       break;
     }
   }
-  if (!isAid(id) && id!=='flyingfish') {s.inventory[id]--;s.loadout[slot]=null;}
+  if (!isAid(id) && id!=='flyingfish') {s.inventory[id]--;finishSlotItem(s,slot);}
   s.readyAt[id]=now+gear[id].cooldown;
   s.message=message;
   return true;
@@ -489,6 +489,13 @@ function sail(w:World,dt:number) {
       s.hp-=damage;
       const wave=damage?'峡口巨浪击中邮船，船体损失 '+damage+' 点。':'平安穿过暴雨中的峡口。';
       if(!s.hp){lose(w,wave+'邮船沉没。');return;}
+      const permit=dangerousSeaClearance(w.progress,exit.to);
+      let entryHit='';
+      if(permit&&!permit.cleared){
+        entryHit='尚无通行许可，入境损失 '+hazardousEntryDamage+' 点船体。';
+        s.hp=Math.max(0,s.hp-hazardousEntryDamage);
+        if(!s.hp){lose(w,(damage?wave:'')+entryHit+'邮船沉没。');return;}
+      }
       const other=regions[exit.to];
       const opposite=atGate?other.tideGate!.mouth:other.exits.find(e=>e.to===r.id&&e.id===exit.id)!;
       if(atGate)observe(w.progress,r.id,s.point);
@@ -496,6 +503,9 @@ function sail(w:World,dt:number) {
       observe(w.progress,s.region,s.point);
       if(atGate)recordTideGate(w,r.id,gate);
       if(risk)s.message+=' '+wave;
+      if(entryHit)s.message+=' '+entryHit;
+      const hazard=hazardousSeas[exit.to];
+      if(hazard)s.message+=' '+hazard.advice;
       if(!s.hp) lose(w,'驶入未散的海峡浓雾。');
       return;
     }

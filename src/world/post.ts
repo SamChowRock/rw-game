@@ -1,9 +1,14 @@
+import { regions } from './atlas.ts';
 import type { Progress, QuestDefinition, World } from './types.ts';
 
+function regionalCharts(group:string){
+  // Far Star retains its separate first-letter license.
+  return Object.values(regions).filter(r=>r.group===group&&r.id!=='远星洋').map(r=>r.id);
+}
 export const postRoutes=[
-  {id:'north',name:'北岸',home:'北汊口',mouth:'北汊水道北口',lamp:'松针灯',outerMouth:'松门峡南口',port:'松门港',charts:['松门峡','冰镜湾','白夜海','鸣钟群岛']},
-  {id:'east',name:'东海',home:'浮标站',mouth:'浮标群岛东口',lamp:'礁门灯',outerMouth:'长礁海南口',port:'礁南站',charts:['长礁海','鲸脊海沟','断桅群礁']},
-  {id:'south',name:'南岛',home:'浮标站',mouth:'浮标群岛南口',lamp:'红树灯',outerMouth:'红树水巷北口',port:'红树渡',charts:['红树水巷','珍珠浅湾','月牙环礁','风剪海峡']},
+  {id:'north',name:'北岸',home:'北汊口',mouth:'北汊水道北口',lamp:'松针灯',outerMouth:'松门峡南口',port:'松门港',charts:regionalCharts('北岸峡湾')},
+  {id:'east',name:'东海',home:'浮标站',mouth:'浮标群岛东口',lamp:'礁门灯',outerMouth:'长礁海南口',port:'礁南站',charts:regionalCharts('东部外海')},
+  {id:'south',name:'南岛',home:'浮标站',mouth:'浮标群岛南口',lamp:'红树灯',outerMouth:'红树水巷北口',port:'红树渡',charts:regionalCharts('南部群岛')},
 ] as const;
 type PostRoute=(typeof postRoutes)[number];
 export interface FirstPost {route:PostRoute['id'];collected:boolean}
@@ -44,7 +49,7 @@ export function choosePostRoute(w:World,id:string){
 export function firstPostCourse(w:World,route:PostRoute){
   if(!w.progress.firstPost?.collected)
     return {nextStop:route.home,hint:'驶入'+route.home+'取信，收件港是'+route.port+'。'};
-  const onOuterShore=w.ship.region===route.charts[0];
+  const onOuterShore=regions[w.ship.region].places.some(place=>place.id===route.port);
   if(!w.progress.lights[route.lamp])
     return {nextStop:route.lamp,hint:'驶向'+(onOuterShore?route.outerMouth:route.mouth)+'，从雾前岔口进湾点亮'+route.lamp+'。'};
   const approach=onOuterShore?'':'经'+route.lamp+'穿过已经散雾的峡口，';
