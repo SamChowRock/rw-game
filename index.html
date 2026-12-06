@@ -41,6 +41,7 @@
   <div id="postcard" class="postcard" aria-hidden="true"></div>
   <canvas id="ocean" aria-hidden="true" hidden></canvas>
   <canvas id="chart" tabindex="-1" aria-label="船位与周围水域，持续按住方向键转舵并逐渐加速，E 救援，F 打捞或回旗，空格发信" hidden></canvas>
+  <textarea id="helm-keys" class="game-keys" readonly tabindex="-1" aria-label="操船快捷键，方向键掌舵，F 打捞或回旗，M 查看海图"></textarea>
   <div class="weather-sea" aria-hidden="true"><i></i></div>
   <div class="overlay" id="overlay" hidden><strong id="overlay-title"></strong><span id="overlay-text"></span></div>
   <div class="scene-hud">
@@ -116,6 +117,7 @@
       <aside id="station-panel" aria-labelledby="panel-heading">
         <div class="station-head">
           <h2 id="panel-heading" tabindex="-1">港务所</h2>
+          <textarea id="station-keys" class="game-keys" readonly tabindex="-1" aria-labelledby="panel-heading"></textarea>
           <button id="station-close" aria-label="收起面板" aria-keyshortcuts="Escape">收起 <span aria-hidden="true">×</span></button>
         </div>
         <nav class="station-nav" aria-label="面板栏目">
@@ -179,7 +181,10 @@
               <details id="mail-service"><summary>邮务委托</summary><p id="mail-clue"></p><div id="mail-choices" class="toolbar"></div></details>
               <details id="signal-service" hidden><summary>灯塔传讯</summary><label class="field">传讯目标<select id="signal-target"></select></label><p id="signal-code"></p><div class="toolbar"><button id="short-pulse">短闪</button><button id="long-pulse">长闪</button></div></details>
             </div>
-            <label class="field" id="bearing-field" hidden>测距航标<select id="bearing-select"></select></label>
+            <div id="bearing-field" class="stack" hidden>
+              <label class="field">想去的航标<select id="bearing-select" aria-describedby="bearing-help"></select></label>
+              <p id="bearing-help"></p>
+            </div>
           </div>
           <section id="pane-shop" class="station-page" aria-labelledby="shop-name" hidden>
             <header id="shop-front">
@@ -242,6 +247,7 @@
           </div>
           <div id="pane-guide" class="station-page" hidden>
             <div class="help">
+              <details><summary>F 或 M 被 Vimium 占用怎么办？</summary><p>点 Chrome 工具栏的 Vimium 图标，选「Exclude Vimium keys on this page」。网址填当前游戏地址，「Keys to exclude」留空并保存，Vimium 就会在该地址停用快捷键。</p></details>
               <section><h3>西湾哨岛与湾口灯</h3><p>从西湾邮埠向东，留意从救生圈旁举起的手灯。第一次在西湾救起的人是守灯人。他会指出湾口灯的方向，靠近浮标时提醒你松舵。湾口灯以西的南侧红旗标出哨岛。暗灯时首轮齐射擦过船舷，满血船从 12 点降至 11 点。</p><p>指针进绿区时按空格。灯亮雾散，哨岛改为单发，红圈定住后有 2.6 秒驶离。送守灯人回到灯台，他会向邮船回闪两次。已经点过灯时，靠近按空格就能送他回去接班。</p></section>
               <section><h3>灯光与暗礁</h3><p>暗灯下的礁区看起来和普通海水一样。驶入时画面中央会提示「撞到未知暗礁」和本次船体损失。在同一片礁区只扣一次，驶离后再次进入会再扣。点亮当地灯塔，水面渐亮，浅金色点纹勾出礁区；从两片礁区之间的清水穿过去。简单难度暗灯下触礁扣 5 点，亮灯后触礁扣 3 点。</p></section>
               <section><h3>偏航时的海怪</h3><p>外海持续偏航时，留意逼近船身的两道水迹。海怪讨厌顺风，晴天微风也能帮你脱身。沿罗盘箭头持续掌舵，让船头和航迹保持在下风左右 45° 内，连续 2 秒就能甩开它。海怪浮出追船后这招也有效，警报会显示方向和剩余时间。</p><p>水迹出现后的 8 秒内，向航线靠近 40 单位也能让水迹散去。被追击时也可驶回航道，或发动旗鱼快帆拉开距离。被追上会损失 2 点船体。</p></section>
@@ -286,7 +292,8 @@
     </div>
   </div>
   <dialog id="backpack-dialog" aria-labelledby="backpack-title">
-    <div class="dialog-head"><h2 id="backpack-title">背包与装配</h2><button id="backpack-close" autofocus>关闭 <kbd>Esc</kbd></button></div>
+    <div class="dialog-head"><h2 id="backpack-title">背包与装配</h2><button id="backpack-close">关闭 <kbd>Esc</kbd></button></div>
+    <textarea class="game-keys" readonly tabindex="-1" autofocus data-default-button="backpack-close" aria-label="背包与装配，B 或回车关闭，Tab 查看装备与物品"></textarea>
     <nav id="backpack-nav" aria-label="跳至背包栏目">
       <button type="button" aria-controls="outfit-title">装配</button>
       <button type="button" aria-controls="bag-items-title">道具 <span id="bag-item-count"></span></button>
@@ -352,7 +359,8 @@
     </form>
   </dialog>
   <dialog id="atlas-dialog" aria-labelledby="atlas-title">
-    <div class="dialog-head"><div><h2 id="atlas-title">航海图</h2><small id="atlas-count"></small></div><button id="atlas-close" autofocus>收起海图 <kbd>M</kbd></button></div>
+    <div class="dialog-head"><div><h2 id="atlas-title">航海图</h2><small id="atlas-count"></small></div><button id="atlas-close">收起海图 <kbd>M</kbd></button></div>
+    <textarea id="atlas-keys" class="game-keys" readonly tabindex="-1" autofocus data-default-button="atlas-close" aria-label="航海图，M 或回车收起，Tab 选择海图工具"></textarea>
     <div class="atlas-tools"><div class="toolbar"><button id="atlas-local" aria-pressed="true">海区图</button><button id="atlas-world" aria-pressed="false">世界总览</button></div><label id="atlas-region-field">海区 <select id="atlas-region"></select></label></div>
     <div class="atlas-layout"><div><canvas id="atlas-canvas" aria-label="已测绘水面与地标，轻点选点，拖动平移，滚轮缩放"></canvas><div class="atlas-tools"><small id="map-legend">▲ 船位　◇ 暗灯　◆ 亮灯　斜纹 雾带</small><div class="toolbar"><button id="zoom-out" aria-label="缩小海图">−</button><button id="zoom-fit">全览</button><button id="zoom-in" aria-label="放大海图">＋</button></div></div></div>
       <aside><label id="places-field" class="field">已发现地标<select id="atlas-place"></select></label>

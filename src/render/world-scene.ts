@@ -593,7 +593,8 @@ function guidance(c:Pen,w:World,scale:number){
   const destination=marker?.region===s.region?marker.point:
     marker?nextKnownExit(w.progress,s.region,marker.region)?.point:null;
   const lamp=activeBearing(w);
-  for(const [target,color] of [[destination,'#f2cf83'],[lamp?.point,'#a4e6de']] as const){
+  const next=lamp?.via?lamp.via+'航口':lamp?.name;
+  for(const [target,color,caption] of [[destination,'#f2cf83',null],[lamp?.point,'#a4e6de',next]] as const){
     if(!target)continue;
     const d=distance(s.point,target);if(d<1)continue;
     const gap=Math.min(sight-10,d);
@@ -601,6 +602,9 @@ function guidance(c:Pen,w:World,scale:number){
     c.setLineDash([4,5]);line(c,[s.point,end],color,1.2);c.setLineDash([]);
     c.save();c.translate(...end);c.rotate(Math.atan2(target[1]-s.point[1],target[0]-s.point[0]));
     line(c,[[-6,-4],[0,0],[-6,4]],color,2);c.restore();
+    if(caption&&d>sight){
+      label(c,'往'+caption,(s.point[0]+end[0])/2,(s.point[1]+end[1])/2-14/scale,scale);
+    }
   }
   if(marker?.region===s.region){
     ring(c,...marker.point,14,'#f9d485',1.5);label(c,'⚑ '+marker.label,marker.point[0],marker.point[1]-26/scale,scale);

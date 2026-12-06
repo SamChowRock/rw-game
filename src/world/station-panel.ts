@@ -34,13 +34,13 @@ export function createStationPanel(){
       opener=from;
       display(true);
       selectPage('overview');
-      const title=quest?el('quest-title'):el('panel-heading');
-      title.focus({preventScroll:true});
-      if(quest)title.scrollIntoView({block:'nearest'});
+      const target=quest?el('quest-title'):el('station-keys');
+      target.focus({preventScroll:true});
+      if(quest)target.scrollIntoView({block:'nearest'});
     },
-    close(){
+    close(returnTo?:HTMLElement){
       display(false);
-      (opener.getClientRects().length?opener:toggle).focus({preventScroll:true});
+      (returnTo??(opener.getClientRects().length?opener:toggle)).focus({preventScroll:true});
     },
     sync(w:World,heading:string){
       const {phase,berth,loadout}=w.ship;

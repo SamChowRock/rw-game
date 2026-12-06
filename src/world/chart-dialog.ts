@@ -440,6 +440,8 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
   }, { passive: false });
   canvas.addEventListener('pointerdown', event => {
     if (event.button !== 0 || pointers.size >= 2) return;
+    event.preventDefault();
+    el('atlas-keys').focus({ preventScroll: true });
     const point = offset(event);
     pointers.set(event.pointerId, { start: point, point, moved: pointers.size > 0 });
     if (pointers.size > 1) for (const contact of pointers.values()) contact.moved = true;

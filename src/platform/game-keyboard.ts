@@ -11,7 +11,9 @@ function keyCode(event: KeyStroke) {
 }
 
 function keyFocus(target: HTMLElement | null): KeyFocus {
-  if (target?.isContentEditable || target instanceof HTMLTextAreaElement) return 'text';
+  // Vimium passes letters through to a focused textarea, even when it listens before the game.
+  if (target instanceof HTMLTextAreaElement) return target.classList.contains('game-keys') ? 'scene' : 'text';
+  if (target?.isContentEditable) return 'text';
   if (target instanceof HTMLInputElement) {
     return ['text', 'search', 'url', 'tel', 'email', 'password', 'number'].includes(target.type) ? 'text' : 'choice';
   }

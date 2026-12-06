@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newWorld, depart, arrive, fit, lose, recover } from '../src/world/harbor.ts';
-import { baseSpeed, distance, lampBranch, portLocation, regions, routeDistance, village } from '../src/world/atlas.ts';
-import { activeBearing, bearingTarget, cast, flash, nearbyBeacon, nearbyRaft, rescue, step, steer } from '../src/world/sailing.ts';
+import { baseSpeed, distance, lampBranch, portLocation, regions, routeDistance, village, westBayLamp } from '../src/world/atlas.ts';
+import { activeBearing, bearingReadout, bearingTarget, cast, flash, nearbyBeacon, nearbyRaft, rescue, step, steer } from '../src/world/sailing.ts';
 import { lampWaterCue } from '../src/world/lighthouse.ts';
 import { lookoutShot } from '../src/world/encounters.ts';
 import { isMapped, observe } from '../src/world/survey.ts';
@@ -595,11 +595,13 @@ test('rangefinder can measure a discovered lamp in another sea through a previou
   assert.equal(cast(w,0),false);
   w.progress.quests['main-first']='claimed';
   assert.ok(cast(w,0));
+  assert.match(s.message,/北风灯/);
   assert.equal(s.bearingId,lamp.id);
   const reading=bearingTarget(w)!;
   assert.equal(reading.id,lamp.id);
   assert.deepEqual(reading.point,a.exits[0].point);
   assert.ok(reading.distance>distance(s.point,a.exits[0].point));
+  assert.match(bearingReadout(w),/先.*引航水道航口.*距北风灯/);
 });
 
 test('automatic rangefinding measures the nearest known beacon anew on every cast',()=>{
@@ -621,4 +623,32 @@ test('automatic rangefinding measures the nearest known beacon anew on every cas
   assert.ok(cast(w,0));
   assert.equal(s.bearingId,null);
   assert.equal(activeBearing(w)?.id,south.id);
+});
+
+test('测距没有目标时提示如何发现航标，发现后能立即重试',()=>{
+  const w=atSea(),s=w.ship;
+  s.loadout[1]='bearing';
+  assert.equal(cast(w,1),false);
+  assert.match(s.message,/驶近.*航标/);
+  observe(w.progress,village,westBayLamp.point);
+  assert.ok(cast(w,1));
+  assert.equal(activeBearing(w)?.id,westBayLamp.id);
+});
+
+test('测距在可发信距离内提示点灯或交接，空舱到亮灯时提示继续航行',()=>{
+  const w=atSea(),s=w.ship,[x,y]=westBayLamp.point;
+  s.loadout[0]='bearing';
+  s.point=[x-46,y];s.voyage.ms=2000;
+  observe(w.progress,village,s.point);
+  assert.ok(cast(w,0));
+  assert.match(bearingReadout(w),/向东.*湾口灯.*46 单位.*2 秒/);
+  s.point=[x-45,y];
+  assert.match(bearingReadout(w),/湾口灯.*绿区.*空格.*点灯/);
+  assert.ok(flash(w));
+  s.aboard=1;
+  assert.match(bearingReadout(w),/空格.*交接/);
+  assert.ok(flash(w));
+  assert.match(bearingReadout(w),/灯已亮.*继续航行/);
+  s.voyage.ms+=5000;
+  assert.equal(bearingReadout(w),'');
 });

@@ -17,7 +17,7 @@ import { createChartDialog } from './world/chart-dialog.ts';
 import { dockControls } from './world/dock-ui.ts';
 import { button, choices, el, select, write } from './world/dom.ts';
 import { board, castOff, deliveryRewardText, depart, goAshore, newWorld, recover, savePointName, slotQuantity, startGame } from './world/harbor.ts';
-import { cruisingSpeed, fastSail, localBlueprints, shipLimit, shipSlots, slotForKey } from './world/ship-upgrades.ts';
+import { cruisingSpeed, fastSail, localBlueprints, shipLimit, shipSlots, slotForKey, type ShipSlot } from './world/ship-upgrades.ts';
 import { bearingDegrees, compassDegrees, compassName, counts, destinationBearing, gearEffects, sailingTime } from './world/labels.ts';
 import { lampWaterCue, starWaterOffer } from './world/lighthouse.ts';
 import { practiceStation } from './world/practice.ts';
@@ -27,7 +27,7 @@ import { createQuestJournal } from './world/quest-journal.ts';
 import { firstPostChapter, replyPost } from './world/post.ts';
 import { acceptQuest, missingChartHint, missingChartQuest, questJournal, westBayHint } from './world/quests.ts';
 import { createStationPanel } from './world/station-panel.ts';
-import { accelerationSeconds, activeBearing, beaconOffset, cast, discoveredBeacons, flash, gearCooldownSeconds, keeperRaft, moor, nearbyBeacon, nearbyRaft, nearbyShore, offRoute, reefImpactTitle, rescue, steer, step, supplyRate } from './world/sailing.ts';
+import { accelerationSeconds, beaconOffset, bearingReadout, cast, discoveredBeacons, flash, gearCooldownSeconds, keeperRaft, moor, nearbyBeacon, nearbyRaft, nearbyShore, offRoute, reefImpactTitle, rescue, steer, step, supplyRate } from './world/sailing.ts';
 import { hasCheckpoint, isCurrentWorld, loadCheckpoint, loadWorld, resetWorld, saveWorld, stageWorldOnExit, withSaveLock } from './world/storage.ts';
 import type { Phase, Place, Point, World } from './world/types.ts';
 import { windFor, windMotion } from './world/wind.ts';
@@ -64,6 +64,11 @@ function startSession(savePoint:World,checkpoint=false){
   const journal=createQuestJournal(act,confirmAction);
   const notebook=notebookControls(act);
   const station=createStationPanel();
+  const helmKeys=el<HTMLTextAreaElement>('helm-keys');
+  const stationKeys=el<HTMLTextAreaElement>('station-keys');
+  function focusGameKeys(){
+    (station.isOpen()?stationKeys:helmKeys).focus({preventScroll:true});
+  }
   const confirmation=el<HTMLDialogElement>('confirm-dialog');
   const departure=el<HTMLDialogElement>('departure-dialog');
   let shownSettlement=world.ship.settlement;
@@ -157,6 +162,12 @@ function startSession(savePoint:World,checkpoint=false){
     if(phase!==world.ship.phase)releaseHelm();
     persist();refresh();
   }
+  function useGear(slot:ShipSlot){
+    act(w=>{
+      // Return Space to the helm after the player chose a beacon in the station panel.
+      if(cast(w,slot)&&w.ship.loadout[slot]==='bearing')helmKeys.focus({preventScroll:true});
+    });
+  }
   function currentIsland():Place|undefined{
     const s=world.ship;
     return regions[s.region].places.find(p=>p.id===s.berth&&p.kind==='island');
@@ -240,11 +251,12 @@ function startSession(savePoint:World,checkpoint=false){
   function openStation(from:HTMLElement,quest=false){
     tick(performance.now());releaseHelm();station.open(from,quest);showHud();
   }
-  function closeStation(){
-    tick(performance.now());station.close();showHud();
+  function closeStation(fromShortcut=false){
+    const returnToHelm=fromShortcut||document.activeElement===stationKeys;
+    tick(performance.now());station.close(returnToHelm?helmKeys:undefined);showHud();
   }
-  function toggleStation(){
-    if(station.isOpen())closeStation();
+  function toggleStation(fromShortcut=false){
+    if(station.isOpen())closeStation(fromShortcut);
     else openStation(button('station-toggle'));
   }
   function suspend(){
@@ -299,6 +311,7 @@ function startSession(savePoint:World,checkpoint=false){
   function refresh(){
     const s=world.ship,p=s.phase,port=p==='port',ashore=p==='ashore',sailing=p==='sailing',moored=p==='moored';
     const wasAtStart=scene.hidden;
+    const phaseChanged=scene.dataset.phase!==p;
     scene.hidden=screen!=='game';
     setFullscreenPlaying(!scene.hidden);
     renderTitle(screen,savePoint);
@@ -363,7 +376,7 @@ function startSession(savePoint:World,checkpoint=false){
     notebook(world);
     station.sync(world,heading);
     if(!mini.hidden&&mini.open)paintMini(world,true);
-    if(wasAtStart)(station.isOpen()?el('panel-heading'):postcard?button('station-toggle'):canvas).focus({preventScroll:true});
+    if(wasAtStart||(phaseChanged&&(sailing||postcard)&&pageActive&&!document.querySelector('dialog[open]')))focusGameKeys();
     showHud();
     if(!postcard)draw(world);
   }
@@ -540,15 +553,16 @@ function startSession(savePoint:World,checkpoint=false){
       write('gear-name-'+slot,gear[id].name+quantity+rounds+(wait?' · '+wait+' 秒':''));
       b.disabled=wait>0;b.title=gearEffects[id];
     }
-    const range=s.loadout.includes('bearing')&&!missingChartQuest(world.progress,s.region);
+    const bearingSlot=s.loadout.indexOf('bearing');
+    const range=bearingSlot>=0&&!missingChartQuest(world.progress,s.region);
     el('bearing-field').hidden=!range;
     if(range){
-      const lamps=new Map(discoveredBeacons(world).map(({place})=>[place.id,place.name]));
+      const lamps=new Map(discoveredBeacons(world).map(({place})=>
+        [place.id,place.name+(world.progress.lights[place.id]?'（已亮）':'（未点亮）')]));
       choices(select('bearing-select'),[['','最近的已知航标'],...lamps],s.bearingId??'');
+      write('bearing-help','按 J 返回海面，再按 Shift+'+(bearingSlot+1)+' 测距，沿船旁的青色箭头掌舵。');
     }
-    const to=activeBearing(world),deg=to?bearingDegrees(s.point,to.point):0;
-    const gap=to?Math.round(to.distance):0;
-    write('bearing-output',to?to.name+(to.via?' · 经'+to.via:'')+' · '+compassName(deg)+' '+deg+'° · '+gap+' 单位 · 本船常速约 '+sailingTime(Math.ceil(to.distance/wind.cruiseSpeed)):'');
+    write('bearing-output',bearingReadout(world));
   }
 
   button('action').onclick=()=>{
@@ -579,14 +593,14 @@ function startSession(savePoint:World,checkpoint=false){
   button('moor').onclick=()=>act(moor);
   button('leave').onclick=()=>openMenu('title');
   button('map-toggle').onclick=button('mini-open').onclick=showAtlas;
-  button('station-toggle').onclick=toggleStation;
-  button('station-close').onclick=closeStation;
+  button('station-toggle').onclick=()=>toggleStation();
+  button('station-close').onclick=()=>closeStation();
   button('quest-track').onclick=()=>openStation(button('quest-track'),true);
   button('open-outfit').onclick=toggleBackpack;
   button('backpack-close').onclick=()=>backpack.close();
   backpack.addEventListener('close',resetClock);
   select('bearing-select').onchange=()=>act(w=>{w.ship.bearingId=select('bearing-select').value||null;});
-  for(const slot of shipSlots)button('use-'+slot).onclick=()=>act(w=>cast(w,slot));
+  for(const slot of shipSlots)button('use-'+slot).onclick=()=>useGear(slot);
   for(const mode of ['calm','swift'] as const)button(mode).onclick=()=>{
     if(world.ship.phase==='port'&&world.ship.lastPort===startPort){tick(performance.now());training.open(mode);}
   };
@@ -625,8 +639,24 @@ function startSession(savePoint:World,checkpoint=false){
     steer(world,pointerAngle??(x||y?Math.atan2(y,x):null));
   }
   const arrows=['ArrowLeft','ArrowRight','ArrowDown','ArrowUp'];
+  // Clicking a command should leave the next keystroke with the game. Tab still focuses its button.
+  scene.addEventListener('mousedown',event=>{
+    if(event.button===0&&document.activeElement?.matches('textarea.game-keys')&&
+      event.target instanceof Element&&event.target.closest('button, summary'))event.preventDefault();
+  });
+  scene.addEventListener('click',event=>{
+    if(!event.detail||screen!=='game'||document.getSelection()?.type==='Range')return;
+    const dialog=event.target instanceof Element?event.target.closest('dialog[open]'):null;
+    if(document.activeElement!==document.body&&document.activeElement!==dialog)return;
+    if(dialog)dialog.querySelector<HTMLTextAreaElement>('textarea.game-keys')?.focus({preventScroll:true});
+    else focusGameKeys();
+  });
   bindGameKeyboard(()=>screen==='game',(code,target,shiftKey)=>{
     if(confirmation.open||departure.open||el<HTMLDialogElement>('discard-dialog').open)return false;
+    const defaultButton=target?.dataset.defaultButton;
+    if(defaultButton&&(code==='Enter'||code==='NumpadEnter'||code==='Space')){
+      button(defaultButton).click();return true;
+    }
     if(code==='KeyB'&&!atlas.isOpen()&&!training.isOpen()){toggleBackpack();return true;}
     if(backpack.open)return false;
     if(code==='KeyM'&&!training.isOpen()){showAtlas();return true;}
@@ -635,9 +665,9 @@ function startSession(savePoint:World,checkpoint=false){
       if(code!=='Space'||target===button('training-close'))return false;
       tick(performance.now());training.transmit();return true;
     }
-    if(code==='KeyJ'){toggleStation();return true;}
+    if(code==='KeyJ'){toggleStation(true);return true;}
     if(code==='Escape'){
-      if(station.isOpen())closeStation();
+      if(station.isOpen())closeStation(true);
       else openMenu('title');
       return true;
     }
@@ -647,11 +677,11 @@ function startSession(savePoint:World,checkpoint=false){
     if(code==='KeyE'&&!shiftKey&&world.ship.phase==='moored'){act(goAshore);return true;}
     if(world.ship.phase!=='sailing')return false;
     const slot=slotForKey(code,shiftKey);
-    if(slot!==undefined)act(w=>cast(w,slot));
+    if(slot!==undefined)useGear(slot);
     else if(code==='KeyE'&&!shiftKey)act(rescue);
     else if(code==='KeyF')act(usePassageFind);
     else if(arrows.includes(code)){
-      if(target instanceof HTMLButtonElement)canvas.focus({preventScroll:true});
+      if(target instanceof HTMLButtonElement)helmKeys.focus({preventScroll:true});
       tick(performance.now());keys.add(code);applyHelm();
     }else if(code==='Space'&&(!target?.closest('button, summary, input, a[href]')||target===button('action')))act(flash);
     else return false;
@@ -674,7 +704,7 @@ function startSession(savePoint:World,checkpoint=false){
     node.addEventListener('pointerdown',e=>{
       if(world.ship.phase!=='sailing'||station.isOpen()||!e.isPrimary||e.button!==0)return;
       e.preventDefault();cancelDrag?.();node.setPointerCapture(e.pointerId);cancelDrag=cancel;
-      canvas.focus({preventScroll:true});
+      helmKeys.focus({preventScroll:true});
       const box=node.getBoundingClientRect();
       pointer=e.pointerId;moved=false;
       x=centered?box.x+box.width/2:e.clientX;y=centered?box.y+box.height/2:e.clientY;

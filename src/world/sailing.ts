@@ -4,7 +4,7 @@ import { turnHull, wrapBearing } from '../game/helm.ts';
 import { actionRadius, bearing, coastDistance, distance, fogAt, landAt, reefAt, regions, routeDistance, routeRadius, sight, village, westBayLamp, westBayLookout, withinLane } from './atlas.ts';
 import { chartShowsPlace, followNearbyRoute, hasChartedWorld, isRescuedRaft, knownRoute, nextKnownExit, observe } from './survey.ts';
 import { arrive, deliveryRewardText, finishSlotItem, handover, lose } from './harbor.ts';
-import { fastSail, shipLimit, slotNames, type ShipSlot } from './ship-upgrades.ts';
+import { cruisingSpeed, fastSail, shipLimit, slotNames, type ShipSlot } from './ship-upgrades.ts';
 import { combat, quietWestBayLookout } from './encounters.ts';
 import { hostileShore } from './pirates.ts';
 import { advancePassage } from './passage-events.ts';
@@ -15,6 +15,7 @@ import { dangerousSeaClearance } from './outer-chapters.ts';
 import { answeringLights, gateTide, lampHints, litTideGate, moonWidth, observeLampWaters, recordTideGate, starWaterOffer, takeStarWater } from './lighthouse.ts';
 import { recordIslandQuest } from './island-quests.ts';
 import { missingChartHint, missingChartQuest } from './quests.ts';
+import { bearingDegrees, compassName, sailingTime } from './labels.ts';
 import { cruiseHeading, openWaterMotion, recordCoastalMotion, windFor } from './wind.ts';
 export { windFor } from './wind.ts';
 import type { Exit, Place, Point, Progress, Region, Ship, World } from './types.ts';
@@ -115,6 +116,22 @@ export function activeBearing(w:World) {
   const s=w.ship;
   if(s.bearingUntil>s.voyage.ms)return bearingTarget(w,s.bearingReading??s.bearingId);
 }
+export function bearingReadout(w:World) {
+  const target=activeBearing(w);
+  if(!target)return '';
+  const {ship,progress}=w;
+  if(!target.via&&target.distance<=actionRadius){
+    const arrived='已到'+target.name+' · ';
+    if(!progress.lights[target.id])return arrived+'指针进绿区时按空格点灯';
+    return arrived+(ship.aboard?'灯已亮，按空格交接乘客':'灯已亮，可以继续航行');
+  }
+  const degrees=bearingDegrees(ship.point,target.point);
+  const next=target.via?target.via+'航口':target.name;
+  const leg=(target.via?'先沿':'沿')+'青色箭头向'+compassName(degrees)+'驶往'+next+'（'+degrees+'°）';
+  const remaining=(target.via?'距'+target.name:'还剩')+' '+Math.round(target.distance)+' 单位';
+  const seconds=Math.ceil(target.distance/cruisingSpeed(progress));
+  return leg+' · '+remaining+' · 本船常速约 '+sailingTime(seconds);
+}
 export function steer(w:World,angle:number|null) {
   if (w.ship.phase!=='sailing' || (angle!==null && !Number.isFinite(angle))) return;
   if (angle!==null) w.ship.cruise=null;
@@ -203,8 +220,14 @@ export function cast(w:World,slot:ShipSlot) {
       const missing=missingChartQuest(w.progress,s.region);
       if(missing){s.message='航标测距需要本区小地图。'+missingChartHint(w.progress,missing);return false;}
       const p=bearingTarget(w);
-      if(!p) {s.message='尚未探明通往目标航标的海路。';return false;}
-      s.bearingReading=p.id;s.bearingUntil=now+5000;break;
+      if(!p){
+        s.message=s.bearingId?'到所选航标的海路尚未探通。按 J 打开「航标测距」可换目标。':
+          '还没有可测距的航标。先在有小地图的海区驶近一座航标，把它记上海图。';
+        return false;
+      }
+      s.bearingReading=p.id;s.bearingUntil=now+5000;
+      message='已测得'+p.name+'的位置。按 J 打开「航标测距」可换目标。';
+      break;
     }
     case 'cruise': {
       if (s.cruise) {s.cruise=null;s.helm=null;message='自动巡航已结束。';break;}
