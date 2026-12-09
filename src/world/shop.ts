@@ -1,16 +1,17 @@
-import { fish, type Skill } from '../game/campaign.ts';
+import { aids, fish, type Skill } from '../game/campaign.ts';
 import { resalePrice } from '../game/islands.ts';
 import { spareItemCount, trade } from './harbor.ts';
 import { gearEffects } from './labels.ts';
 import { missingChartQuest } from './quests.ts';
 import { blueprintEffect, blueprints, collectFragment, hasFitting, hasPage, type Blueprint } from './ship-upgrades.ts';
-import { blueprintPagePrice, chartFragmentCount, chartFragmentPrice } from './shop-ledger.ts';
+import { blueprintPagePrice, chartFragmentCount, chartFragmentPrice, grapplePrice } from './shop-ledger.ts';
 import { gearPrices, stockAtBerth } from './shop-stock.ts';
 import type { World } from './types.ts';
 
 type Product =
   | {kind:'chart'; art:'chart'}
   | {kind:'gear'; art:Skill}
+  | {kind:'aid'; art:'grapple'}
   | {kind:'blueprint'; art:'blueprint'; blueprint:Blueprint};
 export type ShopOffer = Product & {
   id:string; title:string; detail:string; status:string; price:number;
@@ -46,6 +47,14 @@ export function localShop(w: World) {
   const stock = stockAtBerth(w);
   if (!stock) return null;
   const offers: ShopOffer[] = [chartOffer(w)];
+  if(stock.place.id==='青帆集'){
+    const bought=w.progress.shop.grappleBought;
+    offers.push({
+      id:'aid:grapple',kind:'aid',art:'grapple',title:aids.grapple.name,price:grapplePrice,
+      detail:gearEffects.grapple,status:bought?'永久技能 · 已学会':'永久技能 · 本局限购一次，学会后可在背包装配',
+      unavailable:bought?'已学会':undefined,
+    });
+  }
   for (const item of stock.goods) {
     offers.push({
       id:'gear:' + item, kind:'gear', art:item, title:fish[item].name, detail:gearEffects[item],
@@ -75,6 +84,10 @@ export function buyAtShop(w: World, id: string) {
   if (offer.kind === 'chart') {
     book.chartBought++;
     receipt = '海图碎片已放入背包，现有 ' + chartFragmentCount(w) + ' 片。';
+  } else if (offer.kind === 'aid') {
+    book.grappleBought=true;
+    if(!w.progress.aids.includes(offer.art))w.progress.aids.push(offer.art);
+    receipt='已学会永久技能「'+offer.title+'」，可在背包装配。';
   } else {
     receipt = collectFragment(w,offer.blueprint,s.region);
     if (!receipt) return false;

@@ -1,4 +1,5 @@
 import { regions } from './atlas.ts';
+import { passengerCount } from './harbor.ts';
 import type { QuestDefinition, World } from './types.ts';
 
 type Objective =
@@ -20,7 +21,7 @@ export const islandQuests:IslandQuest[]=[
     id:'side-shanmu',island:'杉木坞',title:'船匠留的干衣',action:'handover',passengers:1,
     goal:'在杉木坞上岛，把船上至少 1 名遇险者交给船匠。',
     advice:'驶近遇险者后用「救援」接人。回到杉木坞，上岛点「交接」送人。',
-    reward:{coins:2,item:'turtle'},
+    reward:{coins:2,item:'turtle',aid:'patchHull'},
   },
   {
     id:'side-bailu',island:'白鹭灯屿',title:'三拍唤回灯',action:'signal',region:'浮标群岛',
@@ -32,7 +33,7 @@ export const islandQuests:IslandQuest[]=[
     id:'side-shuangwei',island:'双桅埠',title:'两碗热鱼汤',action:'handover',passengers:2,
     goal:'让至少 2 名遇险者同船抵达双桅埠，上岛后一起交接。',
     advice:'接起第一人后留一个舱位，找到第二人再回双桅埠。',
-    reward:{coins:4,item:'dolphin'},
+    reward:{coins:4,item:'dolphin',aid:'rescueBoat'},
   },
   {
     id:'side-tongding',island:'铜钉岛',title:'钟楼港的铜钉',action:'arrive',target:'钟楼港',
@@ -65,7 +66,7 @@ export function recordIslandQuest(w:World,action:Objective['action'],location:st
 
 export function islandQuestHint(w:World,quest:IslandQuest) {
   if(quest.action==='handover'){
-    const aboard=w.ship.aboard;
+    const aboard=passengerCount(w.ship);
     if(aboard>=quest.passengers)return w.ship.phase==='ashore'&&w.ship.berth===quest.island
       ?'船上已有 '+aboard+' 人，点岛上的交接按钮把他们送上岸。'
       :'船上已有 '+aboard+' 人，驶回'+quest.island+'上岸交接。';

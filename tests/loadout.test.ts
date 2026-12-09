@@ -35,3 +35,12 @@ test('两个槽位分别发动装备，辅助技能冷却后可再用，背包�
   const later={...read,elapsed:15001};
   assert.equal(useSkill(later,{type:'cast',slot:0}).cast?.at,15001);
 });
+
+test('旧十关日志继续只接受原有装备，不能从新目录选用开放世界技能',()=>{
+  const book=newLogbook();
+  book.voyage.phase='arrived';
+  assert.equal(canEquip(book,0,'grapple'),false);
+  assert.equal(equip(book,0,'rescueBoat'),book);
+  const raw=JSON.stringify({...book,voyage:{...book.voyage,loadout:['aboutFace','survey']}});
+  assert.deepEqual(readLogbook(raw).voyage.loadout,[null,null]);
+});

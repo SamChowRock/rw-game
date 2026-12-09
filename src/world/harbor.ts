@@ -11,6 +11,9 @@ import { observe } from './survey.ts';
 import type { Place, Settlement, Ship, Voyage, World } from './types.ts';
 
 const pointsPerPassenger=300,coinsPerPassenger=1;
+export function passengerCount(s:Ship) {
+  return s.aboard+Number(!!s.voyage.towedSurvivor);
+}
 export function deliveryRewardText(passengers:number) {
   return passengers*pointsPerPassenger+' 分、'+passengers*coinsPerPassenger+' 金币';
 }
@@ -84,6 +87,12 @@ function tieUp(w:World,id:string) {
   const s=w.ship,{region,place}=portLocation(id);
   resetTransient(s);
   delete s.voyage.seaMonster;
+  delete s.voyage.turnabout;
+  delete s.voyage.ballastGuard;
+  delete s.voyage.calmUntil;
+  delete s.voyage.patchedHull;
+  delete s.voyage.grappleMarker;
+  delete s.voyage.sounding;
   Object.assign(s,{region,point:[...place.point],phase:'port',resume:'sailing',berth:id,lastPort:id,
     latch:null,hp:shipLimit(w,'hull'),supplies:shipLimit(w,'supplies'),used:0});
   stockFastSails(s);
@@ -168,8 +177,9 @@ export function castOff(w:World) {
   w.ship.phase='sailing';w.ship.berth=null;w.ship.message='已离岸，可以继续掌舵。';return true;
 }
 export function handover(w:World,alreadyLitBeacon?:string) {
-  const {ship:s}=w, passengers=s.aboard;
+  const {ship:s}=w, passengers=passengerCount(s);
   if(!passengers)return 0;
+  delete s.voyage.towedSurvivor;
   if(s.voyage.keeper?.stage==='aboard')delete s.voyage.keeper;
   s.voyage.score+=passengers*pointsPerPassenger;
   s.coins+=passengers*coinsPerPassenger;
@@ -281,6 +291,7 @@ export function maxFitQuantity(w:World,slot:ShipSlot,id:Gear) {
 export function canFit(w:World,slot:ShipSlot,id:Gear|null,quantity=id===null?0:1) {
   const s=w.ship;
   if(!Object.hasOwn(s.loadout,slot)||s.rounds[slot]>0||!atShipyard(w))return false;
+  if(s.loadout[slot]==='rescueBoat'&&s.voyage.towedSurvivor)return false;
   if(id===null)return quantity===0;
   return Number.isInteger(quantity)&&quantity>=1&&quantity<=maxFitQuantity(w,slot,id);
 }

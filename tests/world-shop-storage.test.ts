@@ -73,6 +73,55 @@ test('damaged shop receipts keep unique pages from their real source seas and bo
   }
 });
 
+test('a grapple receipt restores the learned skill and charges a pre-purchase checkpoint just once',()=>{
+  const store=memory(),w=loadWorld(store);
+  assert.ok(startGame(w,'normal'));
+  landAtQingfan(w);
+  w.ship.coins=25;
+  assert.ok(saveCheckpoint(store,w));
+  assert.ok(buyAtShop(w,'aid:grapple'));
+  assert.ok(saveWorld(store,w));
+  const raw=JSON.parse(store.getItem(autoKey)!);
+  raw.progress.aids=['cruise'];
+  store.setItem(autoKey,JSON.stringify(raw));
+  let current=loadWorld(store);
+  for(let i=0;i<2;i++){
+    assert.equal(current.ship.coins,13);
+    assert.deepEqual(current.progress.aids,['cruise','grapple']);
+    const back=loadCheckpoint(store,current);
+    assert.ok(back);
+    assert.equal(back.ship.coins,13);
+    assert.deepEqual(back.progress.aids,['cruise','grapple']);
+    assert.equal(buyAtShop(back,'aid:grapple'),false);
+    assert.ok(saveWorld(store,back));
+    current=loadWorld(store);
+  }
+  const fresh=resetWorld(store,current,'normal');
+  assert.ok(fresh);
+  assert.deepEqual(fresh.progress.aids,['cruise']);
+  landAtQingfan(fresh);
+  fresh.ship.coins=12;
+  assert.ok(buyAtShop(fresh,'aid:grapple'));
+});
+
+test('an invalid or missing purchase receipt cannot unlock a saved grappling slot',()=>{
+  const store=memory(),w=newWorld('normal');
+  w.ship.coins=12;
+  landAtQingfan(w);
+  const raw=JSON.parse(JSON.stringify(w));
+  raw.progress.aids.push('grapple');
+  raw.ship.loadout[0]='grapple';
+  for(const invalid of [undefined,'true',false]){
+    raw.progress.shop.grappleBought=invalid;
+    store.setItem(autoKey,JSON.stringify(raw));
+    const loaded=loadWorld(store);
+    assert.equal(loaded.id,w.id);
+    assert.deepEqual(loaded.progress.aids,['cruise']);
+    assert.equal(loaded.ship.loadout[0],null);
+    assert.ok(buyAtShop(loaded,'aid:grapple'));
+  }
+});
+
 test('an island rewind preserves chart knowledge and paid pages, charging only purchases made after the checkpoint',()=>{
   const store=memory(),w=loadWorld(store);
   assert.ok(startGame(w,'normal'));

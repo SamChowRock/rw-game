@@ -1,15 +1,16 @@
-import { gear, isAid, surveyRadius, type Gear } from '../game/campaign.ts';
+import { aids, gear, isAid, surveyRadius, type Gear } from '../game/campaign.ts';
 import { difficulties } from '../game/game.ts';
 import { turnHull, wrapBearing } from '../game/helm.ts';
 import { actionRadius, bearing, coastDistance, distance, fogAt, landAt, reefAt, regions, routeDistance, routeRadius, sight, village, westBayLamp, westBayLookout, withinLane } from './atlas.ts';
 import { chartShowsPlace, followNearbyRoute, hasChartedWorld, isRescuedRaft, knownRoute, nextKnownExit, observe } from './survey.ts';
-import { arrive, deliveryRewardText, finishSlotItem, handover, lose } from './harbor.ts';
+import { arrive, deliveryRewardText, finishSlotItem, handover, lose, passengerCount } from './harbor.ts';
 import { cruisingSpeed, fastSail, shipLimit, slotNames, type ShipSlot } from './ship-upgrades.ts';
 import { combat, quietWestBayLookout } from './encounters.ts';
 import { hostileShore } from './pirates.ts';
-import { advancePassage } from './passage-events.ts';
+import { advancePassage, useGrapple } from './passage-events.ts';
+import { soundReefs } from './sounding.ts';
 import { advanceSeaMonster, leaveMonsterWaters } from './sea-monster.ts';
-import { stormPassageRisk, stormWaveDamage } from './storm-passage.ts';
+import { braceForPassage, stormPassageRisk, stormWaveDamage } from './storm-passage.ts';
 import { hazardousEntryDamage, hazardousSeas } from './hazardous-seas.ts';
 import { dangerousSeaClearance } from './outer-chapters.ts';
 import { answeringLights, gateTide, lampHints, litTideGate, moonWidth, observeLampWaters, recordTideGate, starWaterOffer, takeStarWater } from './lighthouse.ts';
@@ -49,23 +50,36 @@ export function keeperRaft(w:World) {
     westBayRafts.some(raft=>w.progress.rescued.includes(raft.id)))return;
   return nearest(w,p=>p.kind==='raft',sight);
 }
-export function rescue(w:World) {
+function pickUpSurvivor(w:World,tow:boolean) {
   const s=w.ship;
   if(s.phase!=='sailing')return false;
-  const raft=nearbyRaft(w),seats=shipLimit(w,'berths');
+  const seats=shipLimit(w,'berths');
+  if(tow){
+    if(s.voyage.towedSurvivor){s.message='拖艇已载 1 人，交接后可再次放艇。';return false;}
+    if(s.aboard<seats){s.message='救援舱还有空位，按 E 接人。满舱后可放艇。';return false;}
+  }
+  const raft=tow?nearest(w,p=>p.kind==='raft',actionRadius):nearbyRaft(w);
   if(!raft){s.message='驶近橙色救生圈后可以救人。';return false;}
-  if(s.aboard>=seats){s.message='救援舱已满，交接乘客后可回来接人。';return false;}
+  if(!tow&&s.aboard>=seats){s.message='救援舱已满，交接乘客后可回来接人。';return false;}
   const keeper=raft===keeperRaft(w);
   w.progress.rescued.push(raft.id);
-  s.aboard++;
-  s.escort=false;
+  if(tow){
+    s.voyage.towedSurvivor=raft.id;
+    s.speed=Math.min(s.speed,windFor(w).fullDrive);
+  }else{
+    s.aboard++;
+    s.escort=false;
+  }
   const cabin='救援舱 '+s.aboard+'/'+seats+'。';
   if(keeper){
     s.voyage.keeper={stage:'aboard',since:s.voyage.ms};
-    s.message='提灯的人攀上甲板，是湾口灯的守灯人。'+cabin;
+    s.message=(tow?'拖艇接起了湾口灯的守灯人。':'提灯的人攀上甲板，是湾口灯的守灯人。')+cabin;
+  }else if(tow){
+    s.message='小艇接起 1 人。拖带时推进上限降低 20%，下次交接时一起上岸。';
   }else s.message='已接起 1 人，'+cabin+'可在灯塔发信、到友岛上岸交接，或驶入正式港自动交接。';
   return true;
 }
+export function rescue(w:World) { return pickUpSurvivor(w,false); }
 export function nearbyShore(w:World):Place|undefined {
   const quay=nearest(w,p=>isShore(p) && p.id!==westBayLookout && p.id!==w.ship.latch && (p.kind!=='port' || distance(w.ship.point,p.point)<=dockRadius),actionRadius);
   if(quay) return quay;
@@ -123,7 +137,7 @@ export function bearingReadout(w:World) {
   if(!target.via&&target.distance<=actionRadius){
     const arrived='已到'+target.name+' · ';
     if(!progress.lights[target.id])return arrived+'指针进绿区时按空格点灯';
-    return arrived+(ship.aboard?'灯已亮，按空格交接乘客':'灯已亮，可以继续航行');
+    return arrived+(passengerCount(ship)?'灯已亮，按空格交接乘客':'灯已亮，可以继续航行');
   }
   const degrees=bearingDegrees(ship.point,target.point);
   const next=target.via?target.via+'航口':target.name;
@@ -172,11 +186,11 @@ export function flash(w:World) {
     s.charge=false;
     if(s.fog===lamp.id) s.fog=null;
     s.message=(perfect?'完美点亮':'航标已点亮')+' +'+lampPoints+' 分';
-  } else if (!s.aboard) {
+  } else if (!passengerCount(s)) {
     s.message='航标已亮，船上无人需要交接。';return false;
   } else s.message=lamp.name;
   approach(s,lamp.id);
-  if(s.aboard) {
+  if(passengerCount(s)) {
     const returningKeeper=lamp===westBayLamp&&s.voyage.keeper?.stage==='aboard';
     const delivered=handover(w,already?lamp.id:undefined);
     if(returningKeeper)s.voyage.keeper={stage:'atLamp',since:s.voyage.ms};
@@ -230,6 +244,7 @@ export function cast(w:World,slot:ShipSlot) {
       break;
     }
     case 'cruise': {
+      if(s.voyage.turnabout){s.message='船头正在调转，转完后可开启巡航。';return false;}
       if (s.cruise) {s.cruise=null;s.helm=null;message='自动巡航已结束。';break;}
       const marker=w.progress.markers.find(m=>m.id===w.progress.destination);
       const plotted=marker&&knownRoute(w.progress,s.region,s.point,marker);
@@ -239,6 +254,41 @@ export function cast(w:World,slot:ShipSlot) {
       message=plotted?.length?'自动巡航 · 驶向'+marker!.label:'自动巡航 · 沿航线前进';
       break;
     }
+    case 'aboutFace':
+      s.cruise=null;s.helm=null;s.yaw=0;
+      s.voyage.turnabout={at:now,heading:s.heading,speed:s.speed};
+      message='正在收帆掉头，1 秒后可沿新航向掌舵。';
+      break;
+    case 'grapple':
+      if(!useGrapple(w))return false;
+      message=s.message;
+      break;
+    case 'patchHull': {
+      if(s.voyage.patchedHull){s.message='本航次已经补漏，到正式港整备后可再次使用。';return false;}
+      const missing=shipLimit(w,'hull')-s.hp;
+      if(!missing){s.message='船体完好，无需消耗补给。';return false;}
+      if(s.supplies<2){s.message='补漏必须留下 1 点补给，当前余粮不足。';return false;}
+      const repair=Math.min(3,missing,s.supplies-1);
+      s.hp+=repair;s.supplies-=repair;s.voyage.patchedHull=true;
+      message='已消耗 '+repair+' 点补给，修复 '+repair+' 点船体。';
+      break;
+    }
+    case 'rescueBoat':
+      if(!pickUpSurvivor(w,true))return false;
+      message=s.message;
+      break;
+    case 'soundReefs':
+      if(!soundReefs(w))return false;
+      message=s.message;
+      break;
+    case 'ballast':
+      if(!braceForPassage(w))return false;
+      message=s.message;
+      break;
+    case 'calmSeas':
+      s.voyage.calmUntil=now+aids.calmSeas.duration;
+      message='风平浪静 · 本船按所在风区的晴天风速受风，持续 15 秒。';
+      break;
     case 'breaker': {
       const p=nearest(w,p=>p.kind==='reef' && chartShowsPlace(w.progress,s.region,p) && !s.voyage.cleared.includes(p.id)
         && along(p.point,s.point,direction(s.heading))>=0);
@@ -284,6 +334,7 @@ function berth(w:World,id:string,place?:Place) {
     if(!s.hp) {lose(w,'中立岸触岸');return true;}
   }
   leaveMonsterWaters(s);
+  delete s.voyage.turnabout;
   s.phase='moored';s.speed=0;s.yaw=0;s.helm=null;s.cruise=null;s.berth=id;s.latch=id;
   s.message=(place?.name??(id.includes('/岸/')?'中立岛岸':'中立外岸'))+(place?.kind==='island'?' · 已系泊，按 E 上岛存档':' · 靠岸损失 2 点船体');
   return true;
@@ -318,6 +369,9 @@ function cross(w:World,e:Exit,opposite:Exit) {
   }
   leaveMonsterWaters(s);
   s.region=e.to;s.heading=wrapBearing(s.heading+rotate);
+  if(s.voyage.turnabout)s.voyage.turnabout.heading=wrapBearing(s.voyage.turnabout.heading+rotate);
+  delete s.voyage.grappleMarker;
+  delete s.voyage.sounding;
   if(s.voyage.passage){
     s.voyage.passage.active=[];
     delete s.voyage.passage.departingFishers;
@@ -405,7 +459,7 @@ export function offRoute(r:Region,p:Point,lights?:Progress['lights']){
 // Points of supplies used in ten seconds at sea.
 export const supplyRate=(aboard:number,offCourse:boolean)=>(1+aboard*.5)*(offCourse?2:1);
 function suppliesUsed(w:World,a:Point,b:Point,dt:number,offEnd:boolean) {
-  const r=regionOf(w),lights=w.progress.lights,aboard=w.ship.aboard;
+  const r=regionOf(w),lights=w.progress.lights,aboard=passengerCount(w.ship);
   const offStart=offRoute(r,a,lights);
   const startRate=supplyRate(aboard,offStart);
   if(offStart===offEnd) return dt/10000*startRate;
@@ -445,20 +499,34 @@ function advanceDrive(initial:number,target:number,rated:number,boosted:boolean,
   return {speed,mean:(ramp*(initial+speed)/2+(seconds-ramp)*speed)/seconds};
 }
 
-function sail(w:World,dt:number) {
-  const s=w.ship,r=regionOf(w),start=s.point,previous=s.voyage.ms, seconds=dt/1000;
-  latchAt(w,r);
-  const wind=windFor(w),course=pilot(w),cruising=!!s.cruise;
+function advanceHelm(w:World,wind:ReturnType<typeof windFor>,dt:number) {
+  const s=w.ship,maneuver=s.voyage.turnabout;
+  if(maneuver){
+    const fraction=Math.min(1,(s.voyage.ms+dt-maneuver.at)/aids.aboutFace.duration);
+    s.heading=wrapBearing(maneuver.heading+Math.PI*fraction);
+    const initial=s.speed;
+    s.speed=Math.min(initial,maneuver.speed*(1-fraction/2));
+    if(fraction===1)delete s.voyage.turnabout;
+    return (initial+s.speed)/2;
+  }
+  const course=pilot(w),cruising=!!s.cruise;
   const target=cruising&&course!==null?cruiseHeading(s,wind,course):course;
   const turn=turnHull(s.heading,s.yaw,target,dt);
   s.heading=turn.angle;s.yaw=turn.yaw;
   // Reduce propulsion on tight automatic turns. Wind remains active.
   const throttle=cruising&&target!==null?Math.max(.12,Math.cos(wrapBearing(target-s.heading))):1;
-  const boosted=s.boostUntil>previous;
+  const boosted=s.boostUntil>s.voyage.ms;
   const desired=target===null?0:wind.fullDrive*throttle;
-  const drive=advanceDrive(s.speed,desired,wind.cruiseSpeed,boosted,seconds);
+  const drive=advanceDrive(s.speed,desired,wind.cruiseSpeed,boosted,dt/1000);
   s.speed=drive.speed;
-  const {velocity}=openWaterMotion(s,wind,drive.mean);
+  return drive.mean;
+}
+
+function sail(w:World,dt:number) {
+  const s=w.ship,r=regionOf(w),start=s.point,previous=s.voyage.ms,seconds=dt/1000;
+  latchAt(w,r);
+  const wind=windFor(w),drive=advanceHelm(w,wind,dt);
+  const {velocity}=openWaterMotion(s,wind,drive);
   const end:Point=[start[0]+velocity[0]*seconds,start[1]+velocity[1]*seconds];
   const fraction=portEntry(r,s.latch,start,end);
   const next=fraction<1?interpolate(start,end,fraction):end;
@@ -508,7 +576,7 @@ function sail(w:World,dt:number) {
       s.message='外海尚未开放。请在正式港交付主线「湾口试航」后再通航。';
     } else {
       const risk=stormPassageRisk(w,exit);
-      const damage=Math.min(s.hp,stormWaveDamage(s,risk));
+      const damage=Math.min(s.hp,stormWaveDamage(s,exit,risk));
       s.hp-=damage;
       const wave=damage?'峡口巨浪击中邮船，船体损失 '+damage+' 点。':'平安穿过暴雨中的峡口。';
       if(!s.hp){lose(w,wave+'邮船沉没。');return;}
@@ -549,7 +617,11 @@ export function step(w:World,ms:number) {
     if(s.phase==='moored' || s.phase==='ashore') {s.berthMs+=ms;return;}
     if(s.phase!=='sailing') return;
     const now=s.voyage.ms;
-    const dt=Math.min(ms,50,s.anchorUntil>now?s.anchorUntil-now:Infinity,s.boostUntil>now?s.boostUntil-now:Infinity);
+    let dt=Math.min(ms,50);
+    const turn=s.voyage.turnabout;
+    for(const end of [s.anchorUntil,s.boostUntil,s.voyage.calmUntil,s.voyage.ballastGuard?.until,turn&&turn.at+aids.aboutFace.duration]){
+      if(end!==undefined&&end>now)dt=Math.min(dt,end-now);
+    }
     sail(w,dt);ms-=dt;
   }
 }

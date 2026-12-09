@@ -6,7 +6,7 @@ import { channel } from './channels.ts';
 import { blankChart, observeCourse, segmentCount } from './exploration.ts';
 import { friendlyIsland } from './factions.ts';
 import { visitedIsland } from './islands.ts';
-import { aids, gear, isAid, slots, type Slot, type Gear, type Loadout, emptyInventory, reaches, fish, skillIds, stages, type Skill } from './campaign.ts';
+import { legacyAids, legacyGear, isAid, slots, type Slot, type Gear, type LegacyGear, type Loadout, emptyInventory, reaches, fish, skillIds, stages, type Skill } from './campaign.ts';
 import { retreatFraction, cameraTime, shipTime, fogEntry, voyageAchievements, steering, passed, difficulties, voyageRules, initial, type State } from './game.ts';
 
 export type Logbook = { version:7; sectors:Record<number,Record<number,number[]>>; charts:number[][]; seals: Skill[][]; fresh: Skill[]; best: (number|null)[]; voyage: State };
@@ -15,6 +15,7 @@ export function newLogbook(): Logbook {
 }
 const finite = (value:unknown) => typeof value === 'number' && Number.isFinite(value);
 const count = (n:number, max:number) => Number.isInteger(n) && n>=0 && n<=max;
+const isLegacyGear = (id:unknown):id is LegacyGear => typeof id==='string' && Object.hasOwn(legacyGear,id);
 
 // 页面关闭时的 performance.now() 只属于旧页面。恢复后由 resume 设置新基准。
 export function decodeLogbook(raw:string|null): Logbook|null {
@@ -68,7 +69,7 @@ export function decodeLogbook(raw:string|null): Logbook|null {
     const s = {...defaults, ...data.voyage, readyAt:{...defaults.readyAt,...data.voyage.readyAt},
       sectorCharts:sectors[data.voyage.level] ?? {},chart:sectors[data.voyage.level]?.[data.voyage.reach] ?? charts[data.voyage.level-1], motionTime:data.voyage.motionTime ?? data.voyage.elapsed, inventory, difficulty:data.voyage.difficulty ?? 'normal'};
     if (!Array.isArray(s.loadout) || s.loadout.length !== 2 ||
-        !s.loadout.every(id=>id === null || typeof id === 'string' && Object.hasOwn(gear,id))) s.loadout = [null,null];
+        !s.loadout.every(id=>id === null || isLegacyGear(id))) s.loadout = [null,null];
     if (!finite(s.berthTime) || s.berthTime<0 || typeof s.pausedAtBerth!=='boolean' ||
       s.pausedAtBerth && (s.phase!=='paused' || !s.shoreLatch || typeof s.berth!=='string')) return null;
     if (!finite(s.motionTime) || s.motionTime<0 || !finite(s.anchorLeft) || s.anchorLeft<0 || s.anchorLeft>1500 || !finite(s.bearingUntil) || !finite(s.readyAt.bearing) || !finite(s.readyAt.survey)) return null;
@@ -83,7 +84,7 @@ export function decodeLogbook(raw:string|null): Logbook|null {
       s.cameraLead*=voyageTimeScale;
       const bound=retreatFraction(s)*voyageRules(s).duration;
       s.trimOffset=Math.max(-bound,Math.min(bound,s.trimOffset*voyageTimeScale));
-      for(const key of Object.keys(s.readyAt) as Gear[]) if(s.readyAt[key]>old) s.readyAt[key]+=extra;
+      for(const key of Object.keys(s.readyAt) as LegacyGear[]) if(s.readyAt[key]>old) s.readyAt[key]+=extra;
       if(s.boostUntil>old)s.boostUntil+=extra;
       if(s.bearingUntil>old)s.bearingUntil+=extra;
       s.turn={at:s.motionTime,position:s.turn.position,velocity:s.turn.velocity/mapExpansion};
@@ -189,8 +190,9 @@ export function packedInventory(book: Logbook) {
 }
 
 export function arrivalStock(book: Logbook, id: Gear): number {
+  if (!isLegacyGear(id)) return 0;
   if (!isAid(id)) return packedInventory(book)[id];
-  const seal = aids[id].seal;
+  const seal = legacyAids[id].seal;
   return Number(!seal || book.seals.some(port=>port.includes(seal)));
 }
 export function canEquip(book: Logbook, slot: Slot, id: Gear | null) {
@@ -203,7 +205,7 @@ export function canEquip(book: Logbook, slot: Slot, id: Gear | null) {
 }
 
 export function equip(book: Logbook, slot: Slot, id: Gear | null): Logbook {
-  if (!slots.includes(slot) || !canEquip(book,slot,id)) return book;
+  if (!slots.includes(slot) || id!==null && !isLegacyGear(id) || !canEquip(book,slot,id)) return book;
   const loadout: Loadout = [...book.voyage.loadout];
   loadout[slot] = id;
   return {...book,voyage:{...book.voyage,loadout}};

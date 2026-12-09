@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { Aid } from '../src/game/campaign.ts';
 import { arrive, board, depart, fit, goAshore, mail, newWorld } from '../src/world/harbor.ts';
 import { portLocation, regions, village } from '../src/world/atlas.ts';
 import { flash, moor, step } from '../src/world/sailing.ts';
@@ -106,9 +107,12 @@ test('a new captain must accept a chapter in port and return to claim its reward
   assert.equal(acceptQuest(w,'side-qingfan'),false);
   dock(w,'引航港');
   assert.equal(first()?.state,'ready');assert.equal(w.ship.coins,0);
+  assert.equal(fit(w,0,'aboutFace'),false);
   assert.ok(depart(w));assert.equal(claimQuest(w,'main-first'),false);
   dock(w,'西湾邮埠');assert.equal(claimQuest(w,'main-first'),true);
   assert.equal(w.ship.coins,2);assert.equal(w.ship.inventory.turtle,1);
+  assert.ok(fit(w,0,'aboutFace'));
+  assert.match(first()!.reward,/收帆掉头/);
   assert.equal(claimQuest(w,'main-first'),false);assert.equal(w.ship.coins,2);
   assert.equal(first()?.state,'claimed');
   assert.equal(questJournal(w).find(q=>q.id==='main-inner')?.state,'available');
@@ -247,6 +251,7 @@ test('nineteen consecutive outer chapters require the named deliveries and open 
   p.crossings=[...new Set(seas.flatMap(r=>r.exits.map(e=>e.id)))];
   for(const lamp of p.crossings)p.lights[lamp]='lit';
   const newlyOpen=new Map([[7,'裂冰峡'],[11,'黑帆海峡'],[15,'碎浪群礁'],[19,'长雷洋'],[22,'回风海']]);
+  const skillByChapter:Partial<Record<number,Aid>>={10:'soundReefs',19:'ballast',20:'calmSeas'};
   for(const [index,[id,origin,destination]] of outerItinerary.entries()){
     const active=()=>questJournal(w).filter(q=>q.kind==='main').at(-1)!;
     const number=index+5;
@@ -266,9 +271,12 @@ test('nineteen consecutive outer chapters require the named deliveries and open 
       dock(w,destination);
     }
     const before=w.ship.coins;
+    const aid=skillByChapter[number];
+    if(aid)assert.equal(fit(w,1,aid),false);
     assert.ok(claimQuest(w,id),id);
     if(newlyOpen.has(number))assert.match(w.ship.message,new RegExp(newlyOpen.get(number)+'.*入境免扣'));
     assert.ok(w.ship.coins>before);
+    if(aid)assert.ok(fit(w,1,aid),id);
     assert.equal(claimQuest(w,id),false);
   }
   const rows=questJournal(w).filter(q=>q.kind==='main');

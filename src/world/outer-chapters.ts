@@ -42,7 +42,7 @@ export const outerChapters:OuterChapter[]=[
     course:'从霜桥水道经雾笛灯穿向蓝瓷海，在瓷湾港交给东海邮班。',
   },{
     id:'main-porcelain',title:'青瓷测深',goal:'点亮青瓷灯，分别在鲸背港和瓷湾港靠港，在任一正式港汇总两岸记录。',
-    checks:[lights('青瓷灯'),ports('鲸背港','瓷湾港')],reward:{coins:1},
+    checks:[lights('青瓷灯'),ports('鲸背港','瓷湾港')],reward:{coins:1,aid:'soundReefs'},
     course:'青瓷灯连接蓝瓷海和鲸脊海沟。瓷湾港在蓝瓷海，鲸背港在海沟西段。',
   },{
     id:'main-swallow',title:'海燕引水',goal:'点亮燕尾灯并亲自穿过这道海峡，在燕尾渡领取黑帆海峡通行许可。',
@@ -78,11 +78,11 @@ export const outerChapters:OuterChapter[]=[
     course:'远星洋的北段是观星港，西段是东望埠，南段是长帆渡。三港可按任意顺序停靠。',
   },{
     id:'main-storm-signals',title:'雷区报汛',goal:'从长雷洋外侧点亮雷鸣灯和压浪灯，在燕尾渡领取长雷洋通行许可。',
-    checks:[lights('雷鸣灯','压浪灯')],desk:'燕尾渡',reward:{coins:1},
+    checks:[lights('雷鸣灯','压浪灯')],desk:'燕尾渡',reward:{coins:1,aid:'ballast'},
     course:'先在海燕水道点亮雷鸣灯，再经黑旗灯到黑帆海峡，从这侧点亮压浪灯，折返燕尾渡。',
   },{
     id:'main-thunder',title:'长雷换防',goal:'亲自穿过雷鸣灯或压浪灯海峡，在长雷洋的避雷港递交到站记录。',
-    hazardousSea:'长雷洋',checks:[eitherCrossing('雷鸣灯','压浪灯')],desk:'避雷港',reward:{coins:2,item:'ray'},
+    hazardousSea:'长雷洋',checks:[eitherCrossing('雷鸣灯','压浪灯')],desk:'避雷港',reward:{coins:2,item:'ray',aid:'calmSeas'},
     course:'长雷洋现已开放。雷鸣灯通海燕水道，压浪灯通黑帆海峡。穿峡后到避雷港补给。',
   },{
     id:'main-island-post',title:'鹰嘴接驳',goal:'从避礁埠取海峡班表，经鹰嘴灯海峡送到风剪海峡的鹰嘴渡。',

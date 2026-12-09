@@ -1,4 +1,4 @@
-import { gear, isAid, itemGrade, type Gear } from '../game/campaign.ts';
+import { aids, gear, isAid, itemGrade, type Gear } from '../game/campaign.ts';
 import { chartFragment } from './chart-fragments.ts';
 import { el, write } from './dom.ts';
 import { slotQuantity } from './harbor.ts';
@@ -14,11 +14,12 @@ const illustrations:readonly Gear[]=[
 export type BagItem=Gear|Blueprint|typeof chartFragment.id;
 
 function itemInfo(id:BagItem){
-  if(id===chartFragment.id)return {...chartFragment,sprite:null};
-  if(isBlueprint(id))return {name:blueprints[id].name,kind:'改装图页',effect:'',sprite:11};
+  if(id===chartFragment.id)return {...chartFragment,sprite:null,unlock:''};
+  if(isBlueprint(id))return {name:blueprints[id].name,kind:'改装图页',effect:'',sprite:11,unlock:''};
   const kind=isAid(id)?'永久技能':itemGrade(id)+'道具';
   const index=illustrations.indexOf(id);
-  return {name:gear[id].name,kind,effect:gearEffects[id],sprite:index<0?11:index};
+  const sprite=index<0&&!isAid(id)?11:index;
+  return {name:gear[id].name,kind,effect:gearEffects[id],sprite,unlock:isAid(id)?aids[id].unlock:''};
 }
 
 function makeCell(id:BagItem){
@@ -26,13 +27,16 @@ function makeCell(id:BagItem){
   button.type='button';
   button.className='gear-cell';
   button.dataset.gear=id;
-  const {name:label,kind,effect,sprite}=itemInfo(id);
+  const {name:label,kind,effect,sprite,unlock}=itemInfo(id);
   button.dataset.kind=kind;
 
   const art=document.createElement('span'),name=document.createElement('span');
   art.setAttribute('aria-hidden','true');
   if(sprite===null)art.className='chart-paper';
-  else{
+  else if(sprite<0){
+    art.className='gear-art gear-skill-art';
+    art.dataset.skill=id;
+  }else{
     art.className='gear-art';
     art.style.backgroundPosition=(sprite%4)*100/3+'% '+Math.floor(sprite/4)*50+'%';
   }
@@ -42,7 +46,7 @@ function makeCell(id:BagItem){
   slot.className='gear-slot';quantity.className='gear-quantity';
   button.append(art,name,slot,quantity);
   row.append(button);
-  return {id,kind,row,button,name,slot,quantity,effect,details:''};
+  return {id,kind,row,button,name,slot,quantity,effect,unlock,details:''};
 }
 type Cell=ReturnType<typeof makeCell>;
 
@@ -74,6 +78,12 @@ function updateCell(cell:Cell,w:World){
     const ammo=s.rounds[slot]?'（本舱余 '+s.rounds[slot]+' 轮）':'';
     return slotNames[slot]+packed+ammo;
   });
+  if(isAid(id)){
+    const learned=w.progress.aids.includes(id);
+    cell.button.dataset.learned=String(learned);
+    if(!equipped.length)cell.slot.textContent=learned?'已学':'未学';
+    status.unshift(learned?'已学会':'未学会');
+  }
   if(stock)status.unshift('持有 '+stock+' 件');
   if(gear[id].cooldown)status.push('冷却 '+gear[id].cooldown/1000+' 秒');
   cell.details=status.join(' · ');
@@ -103,7 +113,8 @@ export function createGearGrid(){
     if(active!==cell)active?.button.removeAttribute('aria-describedby');
     active=cell;
     write('gear-tip-name',cell.name.textContent??'');
-    write('gear-tip-kind',cell.kind);
+    write('gear-tip-kind',cell.id==='calmSeas'?'永久技能 · 高级':cell.kind);
+    write('gear-tip-unlock',cell.unlock?'获取方式 · '+cell.unlock:'');
     write('gear-tip-effect',cell.effect);
     write('gear-tip-status',cell.details);
     tip.hidden=false;
@@ -133,7 +144,7 @@ export function createGearGrid(){
   window.addEventListener('resize',place);
   dialog.addEventListener('close',hide);
 
-  return (list:HTMLElement,ids:BagItem[],w:World,minimumSlots:number)=>{
+  return (list:HTMLElement,ids:readonly BagItem[],w:World,minimumSlots:number)=>{
     const entries=ids.map(getCell);
     for(const cell of entries)updateCell(cell,w);
     const current=list.querySelectorAll('button');

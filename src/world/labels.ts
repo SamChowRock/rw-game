@@ -35,6 +35,13 @@ export const gearEffects:Record<Gear,string>={
   cruise:'靠近航线时发动，邮船会顺着船头接入航线，自动通过弯道和岔口。已选目的地且航路已测通时会驶向标记。手动掌舵可随时接管。',
   survey:aids.survey.effect+'。',
   bearing:'找回见过的灯塔，补点暗灯或交接乘客。在有小地图的海区发动，沿船旁的青色箭头掌舵。默认找最近的已知航标，出海按 J 可换目标。指引持续 5 秒。',
+  aboutFace:aids.aboutFace.effect,
+  grapple:aids.grapple.effect,
+  patchHull:aids.patchHull.effect,
+  rescueBoat:aids.rescueBoat.effect,
+  soundReefs:aids.soundReefs.effect,
+  ballast:aids.ballast.effect,
+  calmSeas:aids.calmSeas.effect,
 };
 export function counts(p:Progress){
   const {seas,lights}=worldCoverage(p);

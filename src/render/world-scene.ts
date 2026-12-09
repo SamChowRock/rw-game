@@ -11,6 +11,7 @@ import { enemyRange, lookoutRules, lookoutShot, shellRadius } from '../world/enc
 import { hostileShore } from '../world/pirates.ts';
 import { activeSeaMonster } from '../world/sea-monster.ts';
 import { hazardRadius, passageCatalog, type DepartingFisher, type PassageKind } from '../world/passage-events.ts';
+import { soundingHalfAngle, soundingRadius } from '../world/sounding.ts';
 import { placeName } from '../world/labels.ts';
 import { windFor, windMotion } from '../world/wind.ts';
 import { shotPoint } from '../game/fishing.ts';
@@ -58,9 +59,13 @@ function coastData(r:Region){
   };
 }
 const geometries=new WeakMap<Region,ReturnType<typeof coastData>>();
-function coastline(c:Pen,r:Region,v:View,w:World){
+function regionGeometry(r:Region){
   let data=geometries.get(r);
   if(!data){data=coastData(r);geometries.set(r,data);}
+  return data;
+}
+function coastline(c:Pen,r:Region,v:View,w:World){
+  const data=regionGeometry(r);
   for(const land of data.land){
     if(!intersects(v,land.left-16,land.top-16,land.right+16,land.bottom+16))continue;
     for(const [width,color] of [[24,'#88d3b124'],[15,'#a0d5b740'],[6,'#c3d4ae'],[2,'#f4ddab']] as const){
@@ -366,6 +371,16 @@ function hull(c:Pen,x:number,y:number,angle:number,enemy:boolean){
   line(c,[[0,-7],[0,5]],'#705d43');c.restore();
 }
 
+function towDinghy(c:Pen){
+  line(c,[[-13,0],[-20,1],[-28,0]],'#f1d9a6',1.2);
+  const boat=outline([[-27,0],[-31,-4],[-40,-4.3],[-44,-2],[-44,2],[-40,4.3],[-31,4]]);
+  c.fillStyle='#c39767';c.fill(boat);c.strokeStyle='#293c3d';c.lineWidth=1.3;c.stroke(boat);
+  polygon(c,[[-29,0],[-32,-2.6],[-41,-2.8],[-42,0],[-41,2.8],[-32,2.6]],'#695e4a');
+  line(c,[[-39,-3],[-39,3]],'#dab680',1.2);
+  ring(c,-35,0,2.7,'#e8854c',1,true);
+  ring(c,-34.2,-.5,1.5,'#ffdaaa',1,true);
+}
+
 function passageIcon(c:Pen,eventKind:PassageKind,seconds:number,wave:number,rowing?:DepartingFisher['direction']) {
   const info=passageCatalog[eventKind],kind=info.family==='wildlife'?info.illustration:eventKind;
   switch(kind){
@@ -584,10 +599,68 @@ function actionEffects(c:Pen,w:World,wind:Weather){
     c.restore();
   }
   c.rotate(s.heading);
+  if(s.voyage.towedSurvivor)towDinghy(c);
   if(s.shield||s.charge||(s.phase==='sailing'&&s.anchorUntil>now))ring(c,0,0,20,s.charge?'#fbd47c':'#abe6d4',1.6);
   if(s.escort)polygon(c,[[-14,13],[-18,17],[-24,16],[-19,13],[-20,11]],'#8fcacb');
   c.restore();hull(c,x,y,s.heading,false);
 }
+
+function drawSounding(c:Pen,s:Ship,r:Region,scale:number){
+  const scan=s.voyage.sounding;
+  if(!scan||scan.region!==r.id||s.voyage.ms>=scan.until)return;
+  const [x,y]=scan.origin,start=scan.heading-soundingHalfAngle,end=scan.heading+soundingHalfAngle;
+  const sector=new Path2D();
+  sector.moveTo(x,y);sector.arc(x,y,soundingRadius,start,end);sector.closePath();
+  c.save();
+  const water=new Path2D(),area={x:x-soundingRadius,y:y-soundingRadius,width:2*soundingRadius,height:2*soundingRadius};
+  water.rect(0,0,r.width,r.height);
+  for(const bank of regionGeometry(r).land){
+    if(intersects(area,bank.left,bank.top,bank.right,bank.bottom))water.addPath(bank.path);
+  }
+  c.clip(water,'evenodd');
+  c.fillStyle='#92e2cd38';c.fill(sector);
+  c.strokeStyle='#b4eee0df';c.lineWidth=1.6/scale;c.stroke(sector);
+  c.save();c.clip(sector);
+  for(const fraction of [1/3,2/3]){
+    c.beginPath();c.arc(x,y,soundingRadius*fraction,start,end);
+    c.strokeStyle='#c2eee373';c.lineWidth=1/scale;c.stroke();
+  }
+  for(const {id,reef} of r.places){
+    if(!reef||!scan.reefIds.includes(id)||s.voyage.cleared.includes(id))continue;
+    const edge=outline(reef.polygon);
+    c.fillStyle='#ed9a5138';c.fill(edge);
+    c.strokeStyle='#704a35';c.lineWidth=4.5/scale;c.stroke(edge);
+    c.strokeStyle='#ffad62';c.lineWidth=2.8/scale;c.stroke(edge);
+  }
+  c.restore();
+  if(!scan.reefIds.length){
+    const reach=soundingRadius*.57;
+    label(c,'水深充足',x+reach*Math.cos(scan.heading),y+reach*Math.sin(scan.heading),scale);
+  }
+  c.restore();
+}
+
+function drawGrapple(c:Pen,s:Ship){
+  const hook=s.voyage.grappleMarker;
+  if(!hook||hook.region!==s.region||s.voyage.ms>=hook.until)return;
+  const length=distance(hook.origin,hook.target);
+  c.save();c.globalAlpha*=Math.min(1,(hook.until-s.voyage.ms)/240);
+  c.translate(...hook.origin);
+  c.rotate(Math.atan2(hook.target[1]-hook.origin[1],hook.target[0]-hook.origin[0]));
+  if(length>24){
+    const rope:Point[]=[[13,0],[length-11,0]];
+    line(c,rope,'#304644',2.8);line(c,rope,'#e6c48b',1.35);
+  }
+  c.translate(length,0);
+  const iron=new Path2D();
+  iron.moveTo(-10,0);iron.lineTo(-2,0);iron.bezierCurveTo(7,0,6,-11,0,-11);
+  iron.quadraticCurveTo(-4,-11,-4,-6);
+  c.strokeStyle='#24494b';c.lineWidth=4.6;c.stroke(iron);
+  c.strokeStyle='#fff1ba';c.lineWidth=2.4;c.stroke(iron);
+  polygon(c,[[-6,-8],[-4,-4],[-1,-8]],'#fff1ba');
+  ring(c,-11,0,1.8,'#ffdfa2',1.2);c.restore();
+}
+
 function guidance(c:Pen,w:World,scale:number){
   const s=w.ship,marker=w.progress.markers.find(m=>m.id===w.progress.destination);
   const destination=marker?.region===s.region?marker.point:
@@ -671,7 +744,9 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
     if(path){c.lineWidth=1.8;c.strokeStyle='#b9dec6';c.stroke(path);}
     coastline(c,r,v,w);
     paintReefWaters(c,r,w.progress,s.voyage.cleared,scale,true);
-    c.restore();c.restore();
+    c.restore();
+    drawSounding(c,s,r,scale);
+    c.restore();
     // Keep the actual outer bank distinct from the open navigable passages.
     c.save();c.clip(knownWater(w,r,v));
     const gate=litTideGate(r,w.progress.lights),mouths=gate?[...r.exits,gate.mouth]:r.exits;
@@ -715,7 +790,7 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
       c.restore();
     }
     drawSeaMonster(c,s,scale,seconds);
-    guidance(c,w,scale);actionEffects(c,w,wind);
+    guidance(c,w,scale);actionEffects(c,w,wind);drawGrapple(c,s);
   }
   return draw;
 }

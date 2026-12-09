@@ -108,6 +108,48 @@ test('an island saves the respite after a sea monster, and stale pursuit data ca
   assert.equal(repaired.ship.berth,'青帆集');assert.equal(repaired.ship.voyage.seaMonster,undefined);
 });
 
+test('island saves retain valid skill effects and drop damaged or expired effects individually',()=>{
+  const store=memory(),w=newWorld('normal');
+  ashore(w);
+  const s=w.ship,r=regions[s.region],raft='西湾救生圈1',origin=[...s.point];
+  const reef=r.places.find(p=>p.reef)!;
+  s.aboard=2;
+  w.progress.rescued.push(raft);
+  w.progress.quests['side-shuangwei']='claimed';
+  s.credited.push('quest/side-shuangwei');
+  const raw=JSON.parse(JSON.stringify(w)),v=raw.ship.voyage;
+  v.ms=2000;
+  raw.ship.loadout[0]='rescueBoat';
+  v.towedSurvivor=raft;
+  v.patchedHull=true;
+  v.turnabout={at:1700,heading:0.5,speed:25};
+  v.ballastGuard={region:r.id,mouth:r.exits[0].id,until:7500};
+  v.calmUntil=16000;
+  v.grappleMarker={region:r.id,origin,target:[origin[0]+10,origin[1]],until:2500};
+  v.sounding={region:r.id,origin,heading:0,reefIds:[reef.id],until:5800};
+  store.setItem(auto,JSON.stringify(raw));
+  const resumed=loadWorld(store);
+  assert.equal(resumed.id,w.id);
+  assert.deepEqual(resumed.ship.voyage,v);
+  v.ballastGuard.mouth=r.tideGate!.mark.id;
+  store.setItem(auto,JSON.stringify(raw));
+  assert.deepEqual(loadWorld(store).ship.voyage.ballastGuard,v.ballastGuard);
+
+  v.towedSurvivor='不存在的人';
+  v.patchedHull='yes';
+  v.turnabout.at=900;
+  v.ballastGuard.mouth='不存在的航口';
+  v.calmUntil=1999;
+  v.grappleMarker.target=[null,0];
+  v.sounding.reefIds=['不存在的礁'];
+  store.setItem(auto,JSON.stringify(raw));
+  const repaired=loadWorld(store);
+  assert.equal(repaired.id,w.id);
+  assert.equal(repaired.ship.aboard,2);
+  assert.deepEqual(repaired.progress.rescued,[raft]);
+  assert.deepEqual(repaired.ship.voyage,{...s.voyage,ms:2000});
+});
+
 test('only a docked port or a landed island can replace the last playable save point',()=>{
   const store=memory(),w=loadWorld(store);
   assert.ok(startGame(w,'hard'));assert.ok(acceptQuest(w,'main-first'));assert.ok(saveWorld(store,w));

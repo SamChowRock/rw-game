@@ -30,18 +30,23 @@ export function windAt(s:Ship,point:Point) {
   const type=bands&&forecast==='clear'?'overcast':forecast;
   const speed=bands&&type==='overcast'?conditions.overcast.windSpeed[1]:windSpeed(s.seed,index,reach,fraction,type);
   const band=bands?{number:Math.floor(position*sections)+1,total:sections,turning}:undefined;
-  return {heading,bearing:(heading-90)*Math.PI/180,type,speed,force:speed/conditions.storm.windSpeed[1],band};
+  // The four fixed wind bands each get their own clear-weather draw, including at the turning edges.
+  const clearSpeed=type==='clear'?speed:windSpeed(s.seed,index,reach,band?(band.number-.5)/windSections:fraction,'clear');
+  return {heading,bearing:(heading-90)*Math.PI/180,type,speed,force:speed/conditions.storm.windSpeed[1],band,clearSpeed};
 }
 
 export function windFor(w:World) {
   const s=w.ship;
-  const cruiseSpeed=cruisingSpeed(w.progress);
+  const rigSpeed=cruisingSpeed(w.progress);
+  const cruiseSpeed=s.voyage.towedSurvivor?rigSpeed*.8:rigSpeed;
   const fullDrive=cruiseSpeed*(s.boostUntil>s.voyage.ms?fastSail.multiplier:1);
-  return {...windAt(s,s.point),current:moonCurrent(w),cruiseSpeed,fullDrive,linked:onLinkedLane(w)};
+  const wind=windAt(s,s.point);
+  const calmSpeed=(s.voyage.calmUntil??0)>s.voyage.ms?wind.clearSpeed:undefined;
+  return {...wind,current:moonCurrent(w),rigSpeed,cruiseSpeed,fullDrive,linked:onLinkedLane(w),calmSpeed};
 }
 
 type Wind=ReturnType<typeof windFor>;
-const driftSpeed=(s:Ship,wind:Wind)=>s.anchorUntil>s.voyage.ms?0:wind.speed/4;
+const driftSpeed=(s:Ship,wind:Wind)=>s.anchorUntil>s.voyage.ms?0:(wind.calmSpeed??wind.speed)/4;
 
 // Full ordinary propulsion along the bow, after removing the wind's own
 // movement. Wind and current continue to carry a hull with its helm released.
@@ -49,11 +54,13 @@ function sailThrust(wind:Wind,heading:number,drift:number) {
   if(!drift)return wind.cruiseSpeed;
   const relative=wind.bearing-heading,alignment=Math.cos(relative);
   const following=Math.max(0,alignment);
-  const aided=wind.cruiseSpeed+wind.speed*following;
-  const headLoss=wind.speed*Math.min(0,alignment)**2;
+  const localSpeed=wind.calmSpeed??wind.speed;
+  const aided=wind.rigSpeed+localSpeed*following;
+  const headLoss=localSpeed*Math.min(0,alignment)**2;
   const speed=wind.linked?aided*(1+.2*following)-.75*headLoss:aided-headLoss;
   const across=drift*Math.sin(relative);
-  return Math.sqrt(speed*speed-across*across)-drift*alignment;
+  const thrust=Math.sqrt(speed*speed-across*across)-drift*alignment;
+  return thrust*(wind.cruiseSpeed/wind.rigSpeed);
 }
 
 export function openWaterMotion(s:Ship,wind:Wind,drive:number) {

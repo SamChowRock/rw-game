@@ -235,13 +235,27 @@ function populateApproaches(r:Region){
 Object.values(regions).forEach(populateApproaches);
 for(const [i,x] of [290,640,1170].entries())place(village,'raft','西湾救生圈'+i,[x,500],{name:'遇险者'});
 
-function inPolygon([x,y]:Point,poly:Point[]){
+export function inPolygon([x,y]:Point,poly:Point[]){
   let inside=false;
   for(let i=0,j=poly.length-1;i<poly.length;j=i++){
     const [ax,ay]=poly[i],[bx,by]=poly[j];
     if((ay>y)!==(by>y)&&x<(bx-ax)*(y-ay)/(by-ay)+ax)inside=!inside;
   }
   return inside;
+}
+
+// Closed segments also meet when they touch a vertex or run along the same edge.
+export function segmentsTouch(a:Point,b:Point,c:Point,d:Point) {
+  const epsilon=1e-8;
+  for(const axis of [0,1] as const){
+    if(Math.max(a[axis],b[axis])+epsilon<Math.min(c[axis],d[axis])||
+       Math.max(c[axis],d[axis])+epsilon<Math.min(a[axis],b[axis]))return false;
+  }
+  const side=(p:Point,q:Point,r:Point)=>{
+    const cross=(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);
+    return Math.abs(cross)<=epsilon?0:Math.sign(cross);
+  };
+  return side(a,b,c)*side(a,b,d)<=0&&side(c,d,a)*side(c,d,b)<=0;
 }
 type Bounds=[number,number,number,number];
 

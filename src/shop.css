@@ -41,7 +41,7 @@
   flex:none;position:relative;display:block;width:45px;height:45px;border:1px solid #cbd1ba;border-radius:5px;
   background:radial-gradient(ellipse at 35% 25%,#f9f5dc,#e5e6c7);overflow:hidden;
 }
-.shop-art .gear-art{inset:3%;width:94%}
+.shop-art .gear-art,.shop-art .gear-skill-art{position:absolute;inset:3%;width:94%}
 .shop-card[data-kind=chart] .shop-art{border-color:#cfbd8c;background:#efe7ca}
 .shop-art .chart-paper{inset:7px 5px}
 .chart-paper{

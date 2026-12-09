@@ -1,15 +1,15 @@
-import { aids, gear, isConsumable, slots, skillIds, type Skill } from '../game/campaign.ts';
+import { aids, gear, isAid, isConsumable, slots, skillIds, type Skill } from '../game/campaign.ts';
 import { isDifficulty, type Difficulty } from '../game/game.ts';
 import { packedInventory, readIslandCheckpoint, decodeLogbook } from '../game/save.ts';
 import { regions } from './atlas.ts';
 import { lookoutRules } from './encounters.ts';
 import { monsterRules } from './sea-monster.ts';
-import { creditAwards, fit, issueStarterSails, newWorld, returnToLastPort, savePointName, settlePortVoyage, slotCapacity, spareItemCount, stockFastSails } from './harbor.ts';
-import { passageCatalog, passageFamilies, stockCargo, type PassageState, type Sighting } from './passage-events.ts';
+import { creditAwards, fit, issueStarterSails, newWorld, passengerCount, returnToLastPort, savePointName, settlePortVoyage, slotCapacity, spareItemCount, stockFastSails } from './harbor.ts';
+import { grappleMarkerMs, passageCatalog, passageFamilies, stockCargo, type PassageState, type Sighting } from './passage-events.ts';
 import { creditQuestRewards, normalizeQuestLog } from './quests.ts';
 import { outerChapters, restoreDispatch } from './outer-chapters.ts';
 import { restorePost } from './post.ts';
-import { blueprintPagePrice, chartFragmentPrice } from './shop-ledger.ts';
+import { blueprintPagePrice, chartFragmentPrice, grapplePrice } from './shop-ledger.ts';
 import { blueprintIds, blueprints, collectFragment, isBlueprint, localBlueprints, shipLimit, syncFittings, upgradeTracks } from './ship-upgrades.ts';
 import { cleanMarkers, hasChartedWorld } from './survey.ts';
 import type { Point, Region, Ship, ShopBook, World } from './types.ts';
@@ -84,16 +84,24 @@ function readShopBook(raw:unknown):ShopBook {
     if(!isBlueprint(entry?.id)||!blueprints[entry.id].pages.some(page=>page.sea===entry.sea))continue;
     if(!pages.some(page=>page.id===entry.id&&page.sea===entry.sea))pages.push({id:entry.id,sea:entry.sea});
   }
-  return {chartBought,chartSpent,pages};
+  const book:ShopBook={chartBought,chartSpent,pages};
+  if(saved.grappleBought===true)book.grappleBought=true;
+  return book;
 }
 
 function restoreShopPurchases(w:World,atSave=w.progress.shop) {
-  const {chartBought,pages}=w.progress.shop;
+  const {chartBought,pages,grappleBought}=w.progress.shop;
   // The island wallet already paid for every receipt present at that save point.
   let due=Math.max(0,chartBought-atSave.chartBought)*chartFragmentPrice;
   for(const [index,{id,sea}] of pages.entries()){
     collectFragment(w,id,sea);
     if(index>=atSave.pages.length)due+=blueprintPagePrice(index);
+  }
+  if(grappleBought){
+    if(!w.progress.aids.includes('grapple'))w.progress.aids.push('grapple');
+    if(!atSave.grappleBought)due+=grapplePrice;
+  }else{
+    w.progress.aids=w.progress.aids.filter(id=>id!=='grapple');
   }
   w.ship.coins=Math.max(0,w.ship.coins-due);
 }
@@ -105,6 +113,28 @@ function mergeRescues(...lists:unknown[]):string[] {
     for(const id of list)if(raftIds.has(id))rescued.add(id);
   }
   return [...rescued];
+}
+
+function restoreSkillEffects(w:World){
+  const s=w.ship,v=s.voyage,r=regions[s.region];
+  const active=(until:unknown,duration:number)=>finite(until)&&until>v.ms&&until<=v.ms+duration;
+  const localEffect=(effect:{region:string;origin:Point;until:number},duration:number)=>
+    object(effect)&&effect.region===r.id&&pointInRegion(effect.origin,r)&&active(effect.until,duration);
+
+  if(typeof v.patchedHull!=='boolean')delete v.patchedHull;
+  const turn=v.turnabout;
+  if(turn!==undefined&&(!object(turn)||!finite(turn.at)||turn.at<0||turn.at>v.ms||turn.at+aids.aboutFace.duration<=v.ms||
+    !finite(turn.heading)||!finite(turn.speed)||turn.speed<0))delete v.turnabout;
+  const guard=v.ballastGuard;
+  if(guard!==undefined&&(!object(guard)||guard.region!==r.id||!active(guard.until,aids.ballast.duration)||!string(guard.mouth)||
+    !r.exits.some(exit=>exit.id===guard.mouth)&&r.tideGate?.mark.id!==guard.mouth))delete v.ballastGuard;
+  if(!active(v.calmUntil,aids.calmSeas.duration))delete v.calmUntil;
+
+  const marker=v.grappleMarker;
+  if(marker!==undefined&&(!localEffect(marker,grappleMarkerMs)||!pointInRegion(marker.target,r)))delete v.grappleMarker;
+  const scan=v.sounding;
+  if(scan!==undefined&&(!localEffect(scan,aids.soundReefs.duration)||!finite(scan.heading)||!strings(scan.reefIds)||
+    !scan.reefIds.every(id=>r.places.some(p=>p.id===id&&p.reef))))delete v.sounding;
 }
 
 function restoreOldPatrols(s:Ship) {
@@ -134,6 +164,21 @@ function restoreSlotReserves(w:World) {
       s.slotReserves[slot]=Math.min(extra,slotCapacity-1,spareItemCount(w,id));
     }
   }
+}
+
+// Resolve equipped skills only after the quest rewards and shop receipts have been applied.
+function restoreSkillSlots(w:World) {
+  const s=w.ship,v=s.voyage,available=new Set(w.progress.aids);
+  for(const [slot,id] of s.loadout.entries()){
+    if(!id||!isAid(id))continue;
+    if(!available.delete(id))s.loadout[slot]=null;
+    s.rounds[slot]=0;
+    s.slotReserves[slot]=0;
+  }
+  if(v.towedSurvivor!==undefined&&(!w.progress.rescued.includes(v.towedSurvivor)||!s.loadout.includes('rescueBoat')))delete v.towedSurvivor;
+  const keeper=v.keeper;
+  if(keeper!==undefined&&(!keeper||!finite(keeper.since)||keeper.since<0||keeper.since>v.ms||
+    !(keeper.stage==='aboard'&&passengerCount(s)>0||keeper.stage==='atLamp'&&w.progress.lights['湾口灯'])))delete v.keeper;
 }
 
 function validShip(w:World) {
@@ -204,6 +249,7 @@ function parseWorld(raw:string|null):World|null {
       !Array.isArray(p.aids)||!p.aids.every(id=>Object.hasOwn(aids,id))||
       !count(p.practice.calm)||!count(p.practice.swift))return null;
     p.blueprints=Array.isArray(p.blueprints)?[...new Set(p.blueprints.filter(isBlueprint))]:[];
+    p.aids=[...new Set(p.aids)];
     restoreOldPatrols(w.ship);
     if(!validShip(w))return null;
     restoreSlotReserves(w);
@@ -216,9 +262,7 @@ function parseWorld(raw:string|null):World|null {
       monster.until<=voyage.ms||monster.until>voyage.ms+monsterRules.cooldownMs))delete voyage.seaMonster;
     p.rescued=mergeRescues(p.rescued,voyage.rescued);
     delete voyage.rescued;
-    const keeper=voyage.keeper;
-    if(keeper!==undefined&&(!keeper||!finite(keeper.since)||keeper.since<0||keeper.since>voyage.ms||
-      !(keeper.stage==='aboard'&&w.ship.aboard>0||keeper.stage==='atLamp'&&p.lights['湾口灯'])))delete voyage.keeper;
+    restoreSkillEffects(w);
     const fragments=w.ship.fragments;
     w.ship.fragments={};
     if(object(fragments))for(const id of blueprintIds){
@@ -238,7 +282,8 @@ function parseWorld(raw:string|null):World|null {
     creditQuestRewards(w);
     issueStarterSails(w.ship);
     syncFittings(w);
-    if(w.ship.phase==='port'&&w.ship.aboard){
+    restoreSkillSlots(w);
+    if(w.ship.phase==='port'&&passengerCount(w.ship)){
       w.ship.message=settlePortVoyage(w,w.ship.lastPort,w.ship.settlement);
     }
     cleanMarkers(p);
@@ -257,6 +302,7 @@ function restoreIslandProgress(island:World,current:World){
   const rescued=mergeRescues(current.progress.rescued,island.progress.rescued);
   const islandShop=island.progress.shop;
   island.progress=structuredClone(current.progress);
+  if(islandShop.grappleBought)island.progress.shop.grappleBought=true;
   island.progress.blueprints=[...knownBlueprints];
   island.progress.rescued=rescued;
   cleanMarkers(island.progress);
@@ -264,6 +310,7 @@ function restoreIslandProgress(island:World,current:World){
   creditQuestRewards(island);
   restoreShopPurchases(island,islandShop);
   syncFittings(island);
+  restoreSkillSlots(island);
 }
 
 // Setup holds only the unstarted profile, including assets migrated from early versions.

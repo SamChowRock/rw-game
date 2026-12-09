@@ -73,7 +73,7 @@ const originalWorld:QuestDefinition={
 };
 const chapters:(Chapter|typeof firstPostChapter)[]=[
   {
-    id:'main-first',title:'湾口试航',goal:'从西湾邮埠驶入引航港，取得外海航行许可。',reward:{coins:2,item:'turtle'},
+    id:'main-first',title:'湾口试航',goal:'从西湾邮埠驶入引航港，取得外海航行许可。',reward:{coins:2,item:'turtle',aid:'aboutFace'},
     charts:['潮门湾'],
     objectives:p=>[{label:'引航许可',value:Number(p.tutorial),target:1}],
     hint:westBayHint,

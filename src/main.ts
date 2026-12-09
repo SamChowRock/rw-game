@@ -16,7 +16,7 @@ import { activeSeaMonster, monsterRules } from './world/sea-monster.ts';
 import { createChartDialog } from './world/chart-dialog.ts';
 import { dockControls } from './world/dock-ui.ts';
 import { button, choices, el, select, write } from './world/dom.ts';
-import { board, castOff, deliveryRewardText, depart, goAshore, newWorld, recover, savePointName, slotQuantity, startGame } from './world/harbor.ts';
+import { board, castOff, deliveryRewardText, depart, goAshore, newWorld, passengerCount, recover, savePointName, slotQuantity, startGame } from './world/harbor.ts';
 import { cruisingSpeed, fastSail, localBlueprints, shipLimit, shipSlots, slotForKey, type ShipSlot } from './world/ship-upgrades.ts';
 import { bearingDegrees, compassDegrees, compassName, counts, destinationBearing, gearEffects, sailingTime } from './world/labels.ts';
 import { lampWaterCue, starWaterOffer } from './world/lighthouse.ts';
@@ -410,8 +410,9 @@ function startSession(savePoint:World,checkpoint=false){
       const bandLabel=band?(band.turning?' · 风带交界转向':' · 风带 '+band.number+'/'+band.total):'';
       write('wind-effect',windEffect+bandLabel);
     }
-    const seats=shipLimit(world,'berths');
-    write('hp',s.hp+'/'+shipLimit(world,'hull'));write('aboard',s.aboard+'/'+seats);
+    const seats=shipLimit(world,'berths'),passengers=passengerCount(s);
+    write('hp',s.hp+'/'+shipLimit(world,'hull'));
+    write('aboard',v.towedSurvivor?'舱内 '+s.aboard+' 人 · 拖艇 1 人':s.aboard+'/'+seats);
     write('supplies',s.supplies+'/'+shipLimit(world,'supplies'));write('coins',String(s.coins));
     write('location',p==='moored'?'停泊 · '+(s.berth?.includes('/岸/')?'中立岛岸':s.berth??s.region):
       difficulties[s.difficulty].name+' · '+v.score+' 分 · 已交接 '+v.delivered+' 人');
@@ -432,15 +433,17 @@ function startSession(savePoint:World,checkpoint=false){
       return;
     }
     const offCourse=offRoute(r,s.point,world.progress.lights);
-    write('ration-rate',(offCourse?'偏航':'沿线')+' · 补给 '+supplyRate(s.aboard,offCourse)+' 点 / 10 秒');
+    write('ration-rate',(offCourse?'偏航':'沿线')+' · 补给 '+supplyRate(passengers,offCourse)+' 点 / 10 秒');
     const raft=nearbyRaft(world);
     el('rescue-offer').hidden=!raft;
     if(raft){
       const full=s.aboard>=seats;
       write('rescue-title',raft===keeperRaft(world)?'有人举灯求救':'遇险者求救');
       button('rescue').disabled=full;
-      write('rescue-terms',full?'救援舱已满。交接后可回来接人。':
-        '也可稍后回来。接人后每 10 秒耗 '+supplyRate(s.aboard+1,offCourse)+' 点补给。送到灯塔、友岛或正式港可得 '+deliveryRewardText(1)+'。');
+      const rescueSlot=s.loadout.indexOf('rescueBoat');
+      const fullHint=rescueSlot>=0&&!v.towedSurvivor?'救援舱已满。靠近至 45 单位，按 Shift+'+(rescueSlot+1)+' 放艇救人。':'救援舱已满。交接后可回来接人。';
+      write('rescue-terms',full?fullHint:
+        '也可稍后回来。接人后每 10 秒耗 '+supplyRate(passengers+1,offCourse)+' 点补给。送到灯塔、友岛或正式港可得 '+deliveryRewardText(1)+'。');
     }
     const cue=passageCue(world);
     const card=el('passage-cue');
@@ -471,7 +474,8 @@ function startSession(savePoint:World,checkpoint=false){
     const power=Math.max(0,Math.min(100,Math.round(1000*s.speed/wind.fullDrive)/10));
     write('helm-hint','按住方向键或拖舵 · 从静止到全速 '+(boosted?accelerationSeconds.sailfish:accelerationSeconds.cruise)+' 秒');
     let mode='随风漂航';
-    if(s.cruise)mode='自动巡航 '+power+'%';
+    if(v.turnabout)mode='收帆掉头';
+    else if(s.cruise)mode='自动巡航 '+power+'%';
     else if(s.helm!==null){
       if(s.speed<wind.fullDrive-.001)mode='持续加速 '+power+'%';
       else if(s.speed>wind.fullDrive+.001)mode='快帆收速';
@@ -489,8 +493,8 @@ function startSession(savePoint:World,checkpoint=false){
     write('ground-speed',motion.speed.toFixed(2));write('full-speed',motion.topSpeed.toFixed(2));
     el('helm-bow').style.transform='rotate('+s.heading+'rad)';
     const water=starWaterOffer(world);
-    write('action',water?water.label+(water.amount?'（空格）':''):already?(s.aboard?'交接 '+s.aboard+' 人（空格）':'航标已亮 · 空舱'):'点灯（空格）');
-    const primary=button('action');primary.hidden=!lamp&&!water;primary.disabled=water?!water.amount:!!already&&!s.aboard;
+    write('action',water?water.label+(water.amount?'（空格）':''):already?(passengers?'交接 '+passengers+' 人（空格）':'航标已亮 · 空舱'):'点灯（空格）');
+    const primary=button('action');primary.hidden=!lamp&&!water;primary.disabled=water?!water.amount:!!already&&!passengers;
     el('instruments').hidden=!lamp||!!already;
     if(lamp&&!already){
       write('target',lamp.name);
@@ -550,8 +554,17 @@ function startSession(savePoint:World,checkpoint=false){
       if(!id)continue;
       const quantity=isAid(id)?'':' ×'+slotQuantity(s,slot);
       const rounds=s.rounds[slot]?' · 余 '+s.rounds[slot]+' 轮':'';
-      write('gear-name-'+slot,gear[id].name+quantity+rounds+(wait?' · '+wait+' 秒':''));
-      b.disabled=wait>0;b.title=gearEffects[id];
+      let status='';
+      if(id==='calmSeas'&&wind.calmSpeed!==undefined)
+        status='本船受风 '+wind.calmSpeed+' · 剩余 '+Math.ceil((v.calmUntil!-v.ms)/1000)+' 秒';
+      if(id==='ballast'&&v.ballastGuard&&v.ballastGuard.until>v.ms)
+        status='已压舱 · 剩余 '+Math.ceil((v.ballastGuard.until-v.ms)/1000)+' 秒';
+      const inUse=id==='rescueBoat'&&!!v.towedSurvivor;
+      const spent=id==='patchHull'&&!!v.patchedHull;
+      if(inUse)status='拖艇载客 1 人';
+      if(spent)status='本航次已用';
+      write('gear-name-'+slot,[gear[id].name+quantity+rounds,status,wait?'冷却 '+wait+' 秒':''].filter(Boolean).join(' · '));
+      b.disabled=wait>0||inUse||spent;b.title=gearEffects[id];
     }
     const bearingSlot=s.loadout.indexOf('bearing');
     const range=bearingSlot>=0&&!missingChartQuest(world.progress,s.region);

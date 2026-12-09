@@ -1,5 +1,5 @@
 import { basicItems, fish, itemGrade, skillIds, type Skill } from '../game/campaign.ts';
-import { coastDistance, distance, fogAt, landAt, sight, village, westBayLookout } from './atlas.ts';
+import { coastDistance, distance, fogAt, landAt, regions, segmentsTouch, sight, village, westBayLookout } from './atlas.ts';
 import { lookoutRules } from './encounters.ts';
 import { activeSeaMonster, monsterRules } from './sea-monster.ts';
 import { observe } from './survey.ts';
@@ -49,6 +49,8 @@ export interface PassageState {
 }
 
 export const findRadius=45, hazardRadius=19, lowSupplies=6;
+export const grappleMarkerMs=1200;
+const grappleRange=120;
 const rowingSpeed=14, fisherHullRadius=18;
 export const passageFamilies:readonly Family[]=['find','wildlife','hazard'];
 const finds:readonly PassageKind[]=['mailbag','cargo','fisher'];
@@ -175,6 +177,14 @@ export function advancePassage(w:World,r:Region,from:Point,dt=0) {
   state.remaining=210+roll(state)*120;
 }
 
+// A usable find grants this much food, including zero for non-food rewards.
+function findRefill(w:World,event:PassageEvent):number|undefined {
+  if(passageCatalog[event.kind].family!=='find')return;
+  if(event.kind!=='supplyBarrel')return 0;
+  const space=shipLimit(w,'supplies')-w.ship.supplies;
+  if(space>0)return Math.min(passageCatalog.supplyBarrel.supplies,space);
+}
+
 export function passageCue(w:World) {
   const s=w.ship;
   if(s.phase!=='sailing')return;
@@ -182,23 +192,25 @@ export function passageCue(w:World) {
   for(const event of s.voyage.passage?.active??[]){
     const gap=distance(s.point,event.point);
     if(gap>sight || event.expiresAt<=s.voyage.ms)continue;
-    const barrel=event.kind==='supplyBarrel';
-    const refill=barrel?Math.min(passageCatalog.supplyBarrel.supplies,shipLimit(w,'supplies')-s.supplies):0;
-    const ready=passageCatalog[event.kind].family==='find' && gap<=findRadius && (!barrel||refill>0);
-    if(!best || ready&&!best.ready || ready===best.ready&&gap<best.gap)best={event,gap,ready,refill};
+    const refill=findRefill(w,event),ready=refill!==undefined && gap<=findRadius;
+    if(!best || ready&&!best.ready || ready===best.ready&&gap<best.gap)best={event,gap,ready,refill:refill??0};
   }
   return best;
 }
 export function usePassageFind(w:World) {
   const s=w.ship,state=s.voyage.passage,cue=passageCue(w);
   if(!state || !cue?.ready)return false;
-  const event=cue.event;
+  return collectFind(w,state,cue.event,cue.refill);
+}
+
+function collectFind(w:World,state:PassageState,event:PassageEvent,refill:number) {
+  const s=w.ship;
   noteSighting(w,event.kind);
   switch(event.kind){
     case 'mailbag': s.voyage.score+=40;s.message='捞起了封蜡完好的邮袋，航次得分 +40。';break;
     case 'supplyBarrel':
-      s.supplies+=cue.refill;
-      s.message='捞起漂流补给桶，补给 +'+cue.refill+'（'+s.supplies+'/'+shipLimit(w,'supplies')+'）。';break;
+      s.supplies+=refill;
+      s.message='捞起漂流补给桶，补给 +'+refill+'（'+s.supplies+'/'+shipLimit(w,'supplies')+'）。';break;
     case 'cargo': {
       const item=stockCargo(state,event);
       s.coins++;
@@ -215,5 +227,30 @@ export function usePassageFind(w:World) {
   }
   if(event.fragment)s.message+=collectFragment(w,event.fragment);
   state.active.splice(state.active.indexOf(event),1);
+  return true;
+}
+
+function ropeReaches(r:Region,from:Point,to:Point) {
+  if(to[0]<0||to[0]>r.width||to[1]<0||to[1]>r.height||landAt(r,from))return false;
+  return !r.land.some(({polygon})=>polygon.some((b,i)=>segmentsTouch(from,to,b,polygon[(i+1)%polygon.length])));
+}
+
+export function useGrapple(w:World):boolean {
+  const s=w.ship,v=s.voyage,state=v.passage;
+  if(s.phase!=='sailing')return false;
+  let best:{event:PassageEvent; gap:number; refill:number}|undefined;
+  for(const event of state?.active??[]){
+    if(event.expiresAt<=v.ms||event.kind!=='mailbag'&&event.kind!=='cargo'&&event.kind!=='supplyBarrel')continue;
+    const gap=distance(s.point,event.point);
+    if(gap>grappleRange||best&&gap>=best.gap)continue;
+    const refill=findRefill(w,event);
+    if(refill!==undefined&&ropeReaches(regions[s.region],s.point,event.point))best={event,gap,refill};
+  }
+  if(!state||!best){
+    s.message=grappleRange+' 单位内没有钩绳能直达的可打捞物。';
+    return false;
+  }
+  collectFind(w,state,best.event,best.refill);
+  v.grappleMarker={region:s.region,origin:[...s.point],target:[...best.event.point],until:v.ms+grappleMarkerMs};
   return true;
 }

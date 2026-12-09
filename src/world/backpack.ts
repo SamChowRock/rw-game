@@ -1,4 +1,4 @@
-import { gear, isAid, skillIds, type Gear } from '../game/campaign.ts';
+import { aidIds, gear, isAid, skillIds, type Gear } from '../game/campaign.ts';
 import { chartFragment, chartFragmentUseReason, useChartFragment } from './chart-fragments.ts';
 import { button, choices, el, select, write } from './dom.ts';
 import { createDiscardControls } from './discard-controls.ts';
@@ -48,13 +48,13 @@ export function backpackControls(act:(command:(w:World)=>unknown)=>void){
     const reason=chartFragmentUseReason(w);
     use.disabled=!!reason;
     write('chart-fragment-hint',fragments?(reason||'消耗 1 片，随机抄录'+ship.region+'的一幅海图。已绘图幅也可能抽中。'):'');
-    const skills=[...new Set(w.progress.aids.filter(isAid))];
+    const learned=aidIds.filter(id=>w.progress.aids.includes(id));
     for(const slot of shipSlots){
       const equipped=ship.loadout[slot],control=select('equip-'+slot),quantity=select('equip-count-'+slot);
       control.closest<HTMLElement>('.equip-slot')!.hidden=slot>=ship.loadout.length;
       if(slot>=ship.loadout.length)continue;
       const options:[string,string][]=[['','空槽']];
-      for(const id of [...items,...skills]){
+      for(const id of [...items,...learned]){
         if(id!==equipped&&!canFit(w,slot,id))continue;
         const rounds=equipped===id?ship.rounds[slot]:0;
         const detail=rounds?' · 余 '+rounds+' 轮':isAid(id)?' · 技能':'';
@@ -75,16 +75,16 @@ export function backpackControls(act:(command:(w:World)=>unknown)=>void){
     const notes:string[]=[];
     if(!atShipyard(w))notes.push('到正式港或登上任一友岛即可换装。');
     if(ship.rounds.some(n=>n>0))notes.push('打完当前飞鱼舱的余弹后，靠岸即可调整该槽。');
+    if(ship.voyage.towedSurvivor)notes.push('拖艇载着 1 名乘客，「放艇救人」所在的槽已锁定。交接乘客后即可在岸上换装。');
     write('outfit-note',notes.join(''));
     el('outfit-note').hidden=!notes.length;
     write('bag-item-count',bagItems.length+' 种');
-    write('bag-skill-count',skills.length+' 项');
+    write('bag-skill-count','已学 '+learned.length+' / '+aidIds.length);
     const itemGrid=el('bag-items');
     updateGrid(itemGrid,bagItems,w,30);
-    updateGrid(el('bag-skills'),skills,w,10);
+    updateGrid(el('bag-skills'),aidIds,w,10);
     write('bag-space','空余 '+(itemGrid.childElementCount-bagItems.length)+' 格');
     updateDiscard(w);
     el('bag-empty').hidden=bagItems.length>0;
-    el('skills-empty').hidden=skills.length>0;
   };
 }

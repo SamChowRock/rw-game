@@ -25,7 +25,10 @@ function makeCard(template:HTMLTemplateElement, offer:ShopOffer, transact:Transa
 
   const illustration=row.querySelector('i')!;
   if(offer.kind==='chart')illustration.className='chart-paper';
-  else if(offer.kind==='gear'){
+  else if(offer.kind==='aid'){
+    illustration.className='gear-skill-art';
+    illustration.dataset.skill=offer.art;
+  }else if(offer.kind==='gear'){
     const cell=skillIds.indexOf(offer.art);
     illustration.className='gear-art';
     illustration.style.backgroundPosition=(cell%4)*100/3+'% '+Math.floor(cell/4)*50+'%';
@@ -41,9 +44,10 @@ function makeCard(template:HTMLTemplateElement, offer:ShopOffer, transact:Transa
       effect.textContent=item.detail;
       stock.textContent=item.status;
       price.textContent=String(item.price);
-      buy.textContent=item.unavailable??'买入';
+      const action=item.kind==='aid'?'学习':'买入';
+      buy.textContent=item.unavailable??action;
       buy.setAttribute('aria-disabled',String(!!item.unavailable));
-      buy.setAttribute('aria-label','买入'+item.title+'，'+item.price+' 金币'+(item.unavailable?'，'+item.unavailable:''));
+      buy.setAttribute('aria-label',action+item.title+'，'+item.price+' 金币'+(item.unavailable?'，'+item.unavailable:''));
       resale.hidden=!item.resale;
       if(item.resale){
         spare.textContent='可售 '+item.resale.available+' 件';

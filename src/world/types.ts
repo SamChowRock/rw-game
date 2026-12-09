@@ -40,6 +40,7 @@ export interface QuestDefinition {
 }
 export interface ShopBook {
   chartBought:number; chartSpent:number;
+  grappleBought?:true;
   pages:{id:Blueprint;sea:string}[];
 }
 export interface Progress {
@@ -62,7 +63,14 @@ export interface PirateContact extends Contact {
 }
 export interface Voyage {
   ms:number; score:number; delivered:number; lights:number; groundings:number;
+  towedSurvivor?:string;
+  patchedHull?:boolean;
+  turnabout?:{at:number; heading:number; speed:number};
+  ballastGuard?:{region:string; mouth:string; until:number};
+  calmUntil?:number;
   reefImpact?:{at:number; damage:number; lit:boolean};
+  grappleMarker?:{region:string; origin:Point; target:Point; until:number};
+  sounding?:{region:string; origin:Point; heading:number; reefIds:string[]; until:number};
   stormPassages?:number;
   keeper?:{stage:'aboard'|'atLamp'; since:number};
   passage?:PassageState; seaMonster?:SeaMonsterState; starWaterTaken?:boolean;

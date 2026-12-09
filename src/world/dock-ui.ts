@@ -3,7 +3,7 @@ import { difficulties } from '../game/game.ts';
 import { islandMail } from '../game/islands.ts';
 import { regions, startPort } from './atlas.ts';
 import { button, choices, el, select, write } from './dom.ts';
-import { buySupplies, deliveryRewardText, handoverAtIsland, mail, repair, signal, upgrade } from './harbor.ts';
+import { buySupplies, deliveryRewardText, handoverAtIsland, mail, passengerCount, repair, signal, upgrade } from './harbor.ts';
 import { islandQuests } from './island-quests.ts';
 import { firstPostChapter, selectedPostRoute } from './post.ts';
 import { placeName, sealHints, seals } from './labels.ts';
@@ -122,8 +122,9 @@ export function dockControls(act:(command:Command)=>void){
       write('practice-best','缓潮最高 '+w.progress.practice.calm+' 分　急潮最高 '+w.progress.practice.swift+' 分');
     }
     if(!island)return;
-    write('island-deliver',s.aboard?'交接 '+s.aboard+' 人 · '+deliveryRewardText(s.aboard):'交接乘客（空舱）');
-    button('island-deliver').disabled=s.aboard===0;
+    const passengers=passengerCount(s);
+    write('island-deliver',passengers?'交接 '+passengers+' 人 · '+deliveryRewardText(passengers):'交接乘客（空舱）');
+    button('island-deliver').disabled=passengers===0;
     const added=Math.min(6,shipLimit(w,'supplies')-s.supplies);
     write('buy-supplies',added?'购买补给 +'+added+'（1 金币）':'补给已满');
     button('buy-supplies').disabled=!added||s.coins<1;

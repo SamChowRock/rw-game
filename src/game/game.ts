@@ -10,7 +10,7 @@ import { trimLimit, windHeading, windSections, type Trim } from './wind.ts';
 import { aligned, channel, channelName } from './channels.ts';
 import { blankChart, observeCourse, charted, sightRadius, tracks } from './exploration.ts';
 import { waters } from './waters.ts';
-import { reaches, stages, gear, surveyRadius, type Gear, type Loadout, type Slot, emptyInventory, type Inventory, skillIds, type Encounter, type Lane, type Skill } from './campaign.ts';
+import { reaches, stages, legacyGear as gear, surveyRadius, type LegacyGear as Gear, type Loadout, type Slot, emptyInventory, type Inventory, skillIds, type Encounter, type Lane, type Skill } from './campaign.ts';
 import { NEVER, concat, defer, distinctUntilChanged, map, merge, of, scan, startWith, switchMap, takeUntil, takeWhile } from 'rxjs';
 import type { Observable } from 'rxjs';
 

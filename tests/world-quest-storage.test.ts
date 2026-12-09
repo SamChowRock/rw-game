@@ -4,6 +4,7 @@ import { portLocation, regions, village } from '../src/world/atlas.ts';
 import { arrive, board, castOff, depart, goAshore, mail, newWorld, startGame, trade } from '../src/world/harbor.ts';
 import { acceptQuest, claimQuest, creditQuestRewards, missingChartQuest, questJournal } from '../src/world/quests.ts';
 import { choosePostRoute } from '../src/world/post.ts';
+import { outerChapters } from '../src/world/outer-chapters.ts';
 import { advancePassage, usePassageFind, type PassageKind } from '../src/world/passage-events.ts';
 import { flash, moor } from '../src/world/sailing.ts';
 import { createAchievementFeed, victoryRecord } from '../src/world/achievement-feed.ts';
@@ -91,6 +92,70 @@ test('malformed quest records are discarded independently of valid quests and ot
     assert.equal(back.progress.lights['北风灯'],'lit');
     assert.deepEqual(back.progress.quests,expected);
   }
+});
+
+test('old paid quests teach their permanent skills once without recreating spent rewards',()=>{
+  const store=memory(),old=newWorld('normal');
+  const chapters=['main-first','main-inner','main-four','main-far',...outerChapters.map(q=>q.id)];
+  for(const id of [...chapters,'side-shanmu','side-shuangwei']){
+    old.progress.quests[id]='claimed';
+    old.ship.credited.push('quest/'+id);
+  }
+  old.ship.coins=9;
+  old.progress.aids=['cruise','survey','bearing','survey'];
+  store.setItem(autoKey,JSON.stringify(old));
+  const expected=['cruise','survey','bearing','aboutFace','soundReefs','ballast','calmSeas','patchHull','rescueBoat'];
+  for(let i=0;i<2;i++){
+    const w=loadWorld(store);
+    assert.equal(w.id,old.id);
+    assert.deepEqual([...w.progress.aids].sort(),[...expected].sort());
+    assert.equal(w.ship.coins,9);
+    assert.deepEqual(w.ship.inventory,old.ship.inventory);
+    assert.ok(saveWorld(store,w));
+  }
+  old.progress.quests['main-porcelain']='active';
+  old.progress.quests['side-shanmu']='ready';
+  old.progress.quests['side-shuangwei']='active';
+  store.setItem(autoKey,JSON.stringify(old));
+  const partiallyClaimed=loadWorld(store);
+  assert.deepEqual(partiallyClaimed.progress.aids.sort(),['aboutFace','bearing','cruise','survey']);
+});
+
+test('old saved slots keep one copy of each equipped skill after its legitimate grants are restored',()=>{
+  const store=memory(),old=newWorld('normal');
+  old.progress.quests['main-first']='claimed';
+  old.ship.credited.push('quest/main-first');
+  old.progress.aids.push('bearing'); // Migrated from the ten-port game before world quests existed.
+  old.ship.loadout=['aboutFace','bearing'];
+  store.setItem(autoKey,JSON.stringify(old));
+  assert.deepEqual(loadWorld(store).ship.loadout,['aboutFace','bearing']);
+
+  old.ship.loadout=['aboutFace','aboutFace'];
+  old.ship.rounds=[0,1];
+  store.setItem(autoKey,JSON.stringify(old));
+  const deduplicated=loadWorld(store);
+  assert.deepEqual(deduplicated.ship.loadout,['aboutFace',null]);
+  assert.deepEqual(deduplicated.ship.rounds,[0,0]);
+
+  assert.ok(depart(old));
+  landAtQingfan(old);
+  old.ship.loadout=['rescueBoat','aboutFace'];
+  old.ship.voyage.towedSurvivor='西湾救生圈1';
+  old.progress.rescued.push('西湾救生圈1');
+  old.progress.quests['side-shuangwei']='ready';
+  store.setItem(autoKey,JSON.stringify(old));
+  // The island copy owned the rescue skill but the current record still awaits hand-in.
+  old.progress.quests['side-shuangwei']='claimed';
+  store.setItem(islandKey,JSON.stringify(old));
+  const locked=loadWorld(store);
+  assert.deepEqual(locked.ship.loadout,[null,'aboutFace']);
+  assert.equal(locked.ship.voyage.towedSurvivor,undefined);
+  assert.deepEqual(locked.progress.rescued,['西湾救生圈1']);
+
+  const rewind=loadCheckpoint(store,locked);
+  assert.ok(rewind);
+  assert.deepEqual(rewind.ship.loadout,[null,'aboutFace']);
+  assert.equal(rewind.ship.voyage.towedSurvivor,undefined);
 });
 
 test('old third chapters keep their status and lit entrances, and only a real new postal route can offer a reply',()=>{

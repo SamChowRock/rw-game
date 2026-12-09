@@ -1,6 +1,7 @@
 import type { World } from './types.ts';
 
 export const chartFragmentPrice=2;
+export const grapplePrice=12;
 
 export function chartFragmentCount(w:World) {
   return w.progress.shop.chartBought-w.progress.shop.chartSpent;

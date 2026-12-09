@@ -24,15 +24,47 @@ export const fish = {
 } as const;
 
 export const surveyRadius = 620;
+export const legacyAids = {
+  cruise: { name:'自动巡航', effect:'靠近航线时开启寻迹，转舵退出', cooldown:8000, seal:null,
+    unlock:'开局即已学会。' },
+  survey: { name:'登高瞭望', effect:'从桅顶瞭望，将船周围半径 '+surveyRadius+' 单位内的水域和地标绘入海图', cooldown:15000, seal:'dolphin',
+    unlock:'交付第二章「两路通邮」，或在同一航次交接至少 2 人、零触礁抵港，取得「空海归航」印记。' },
+  bearing: { name:'航标测距', effect:'在五秒内提示已发现的下一座航标的方位和到达时间', cooldown:10000, seal:'sailfish',
+    unlock:'交付第三章「第一条外海邮路」，或在同一航次驶近 5 座不同的已亮海峡航标并抵港，取得「五星连珠」印记。' },
+} as const;
+export const legacyGear = {...fish,...legacyAids};
+export type LegacyGear = keyof typeof legacyGear;
+
+// Insertion order is the permanent shelf order in the backpack.
 export const aids = {
-  cruise: { name:'自动巡航', effect:'靠近航线时开启寻迹，转舵退出', cooldown:8000, seal:null },
-  survey: { name:'登高瞭望', effect:'从桅顶瞭望，将船周围半径 '+surveyRadius+' 单位内的水域和地标绘入海图', cooldown:15000, seal:'dolphin' },
-  bearing: { name:'航标测距', effect:'在五秒内提示已发现的下一座航标的方位和到达时间', cooldown:10000, seal:'sailfish' }
+  ...legacyAids,
+  aboutFace: { name:'收帆掉头', cooldown:18000, duration:1000, seal:null,
+    unlock:'在任一正式港交付第一章「湾口试航」。',
+    effect:'1 秒内调转船头 180°，推进速度降至发动时的一半。若正在自动巡航，立即交回手动舵。' },
+  grapple: { name:'抛钩打捞', cooldown:20000, seal:null,
+    unlock:'在潮门湾的青帆集，到帆具集市花 12 金币学习。',
+    effect:'钩起 120 单位内沿水面可直达的最近一件邮袋、补给桶或货匣，立即领取打捞奖励。' },
+  patchHull: { name:'海上补漏', cooldown:0, seal:null,
+    unlock:'在北汊水道的杉木坞交付友岛任务「船匠留的干衣」。',
+    effect:'每用 1 点补给修复 1 点船体，单次最多修 3 点，至少留 1 点补给。每航次限用一次，回正式港整备后恢复。' },
+  rescueBoat: { name:'放艇救人', cooldown:0, seal:null,
+    unlock:'在暮色浅滩的双桅埠交付友岛任务「两碗热鱼汤」。',
+    effect:'救援舱满时，用小艇接起 45 单位内最近的 1 名遇险者。拖艇乘客也耗补给，拖带时推进上限降低 20%。交接后收艇，可再次使用。' },
+  soundReefs: { name:'投锤探礁', cooldown:24000, duration:4000, seal:null,
+    unlock:'在任一正式港交付第十章「青瓷测深」。',
+    effect:'探测船头前方 120 单位、张角 90° 的扇区，持续显示 4 秒。礁缘用橙线标出，清水提示「水深充足」。目视航行也能用。' },
+  ballast: { name:'压舱过浪', cooldown:40000, duration:6000, seal:null,
+    unlock:'在燕尾渡交付第十九章「雷区报汛」。',
+    effect:'峡口出现暴雨警报时发动。6 秒内穿过警示航口，若遇巨浪，本次浪击伤害减半，6 点减至 3 点，12 点减至 6 点。' },
+  calmSeas: { name:'风平浪静', cooldown:60000, duration:15000, seal:null,
+    unlock:'在避雷港交付第二十章「长雷换防」。',
+    effect:'15 秒内，本船按所在风区的晴天风速（2–10）计算顺风助推、逆风阻力、横风偏移和松舵漂移。手动掌舵与自动巡航均生效。' },
 } as const;
 export type Aid = keyof typeof aids;
+export const aidIds:readonly Aid[] = Object.keys(aids) as Aid[];
 export type Gear = Skill | Aid;
 export type Slot = 0 | 1;
-export type Loadout = [Gear | null, Gear | null];
+export type Loadout = [LegacyGear | null, LegacyGear | null];
 export const slots = [0,1] as const;
 export const gear = {...fish,...aids};
 export function isAid(id: Gear): id is Aid { return Object.hasOwn(aids,id); }

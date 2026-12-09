@@ -1,4 +1,4 @@
-import { gear, aids, slots, isAid, type Gear, type Slot, fish, stages, skillIds } from './game/campaign.ts';
+import { legacyGear as gear, legacyAids as aids, slots, isAid, type LegacyGear as Gear, type Slot, fish, stages, skillIds } from './game/campaign.ts';
 import { difficulties, health, rescueGoal, passed, type State } from './game/game.ts';
 import { canEquip, packedInventory, type Logbook } from './game/save.ts';
 import { waters } from './game/waters.ts';

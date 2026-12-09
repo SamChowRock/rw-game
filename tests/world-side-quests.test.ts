@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { portLocation, regions } from '../src/world/atlas.ts';
-import { arrive, board, castOff, depart, goAshore, handoverAtIsland, mail, newWorld, recover, signal } from '../src/world/harbor.ts';
+import { arrive, board, castOff, depart, fit, goAshore, handoverAtIsland, mail, newWorld, recover, signal } from '../src/world/harbor.ts';
 import { acceptQuest, claimQuest, questJournal } from '../src/world/quests.ts';
 import { flash, moor, rescue, steer, step } from '../src/world/sailing.ts';
 import { observe } from '../src/world/survey.ts';
@@ -91,7 +91,9 @@ test('Shanmu needs an actual island handover with at least one passenger',()=>{
   pickUp(w,1);visitIsland(w,'杉木坞');
   assert.ok(handoverAtIsland(w));assert.equal(w.progress.quests[id],'ready');
   assert.equal(w.ship.coins,4);assert.equal(w.ship.inventory.turtle,0);
+  assert.equal(fit(w,0,'patchHull'),false);
   assert.ok(claimQuest(w,id));assert.equal(w.ship.coins,6);assert.equal(w.ship.inventory.turtle,1);
+  assert.ok(fit(w,0,'patchHull'));
 });
 
 test('the Bailu signal order completes only on the last correct beat to a surveyed local exit',()=>{
@@ -141,7 +143,9 @@ test('Shuangwei needs two people handed over together at its own quay',()=>{
   pickUp(w,2);visitIsland(w,'双桅埠');
   assert.ok(handoverAtIsland(w));assert.equal(w.progress.quests[id],'ready');
   assert.equal(w.ship.coins,8);assert.equal(w.ship.inventory.dolphin,0);
+  assert.equal(fit(w,0,'rescueBoat'),false);
   assert.ok(claimQuest(w,id));assert.equal(w.ship.coins,12);assert.equal(w.ship.inventory.dolphin,1);
+  assert.ok(fit(w,0,'rescueBoat'));
 });
 
 for(const [id,island,target,other,coins,item] of [

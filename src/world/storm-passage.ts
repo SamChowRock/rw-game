@@ -1,3 +1,4 @@
+import { aids } from '../game/campaign.ts';
 import { mixWindSeed } from '../game/wind.ts';
 import { distance, regions, village, westBayLamp } from './atlas.ts';
 import { hazardousSeas } from './hazardous-seas.ts';
@@ -37,13 +38,33 @@ export function stormPassageWarning(w:World,approach=nearbyPassage(w)) {
     (permanent?'可靠岸等顺风再过峡。':'可继续过峡或靠岸等风。');
 }
 
+// A tidal shortcut and its ordinary strait share a beacon, but have separate mouths.
+function mouthId(s:Ship,mouth:Exit){
+  const gate=regions[s.region].tideGate;
+  return gate?.mouth===mouth?gate.mark.id:mouth.id;
+}
+
+export function braceForPassage(w:World){
+  const s=w.ship,approach=nearbyPassage(w);
+  if(!approach||!stormPassageRisk(w,approach.mouth)){
+    s.message='驶近出现暴雨警报的峡口后可压舱。';
+    return false;
+  }
+  s.voyage.ballastGuard={region:s.region,mouth:mouthId(s,approach.mouth),until:s.voyage.ms+aids.ballast.duration};
+  s.message='已压舱，6 秒内穿过'+approach.name+'可减半浪击伤害。';
+  return true;
+}
+
 // Only an actual storm crossing consumes a draw. Waiting, warnings and
 // rendering never advance the sequence kept in the voyage snapshot.
-export function stormWaveDamage(s:Ship,risk:number) {
+export function stormWaveDamage(s:Ship,mouth:Exit,risk:number) {
+  const guard=s.voyage.ballastGuard;
+  const braced=guard&&guard.region===s.region&&guard.mouth===mouthId(s,mouth)&&s.voyage.ms<=guard.until;
+  delete s.voyage.ballastGuard;
   if(!risk)return 0;
   const crossing=(s.voyage.stormPassages??0)+1;
   s.voyage.stormPassages=crossing;
   const roll=mixWindSeed(s.seed^Math.imul(crossing,0x9e3779b1)^0xa511e9b3)/0x100000000*100;
-  if(roll<risk/5)return 12;
-  return roll<risk?6:0;
+  const damage=roll<risk/5?12:roll<risk?6:0;
+  return braced?damage/2:damage;
 }

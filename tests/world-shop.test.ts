@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { regions } from '../src/world/atlas.ts';
-import { newWorld, trade } from '../src/world/harbor.ts';
+import { fit, newWorld, trade } from '../src/world/harbor.ts';
 import { buyAtShop, localShop, sellAtShop } from '../src/world/shop.ts';
 import { pageShops } from '../src/world/shop-stock.ts';
 import { collectFragment } from '../src/world/ship-upgrades.ts';
@@ -49,6 +49,7 @@ test('all 55 shores stock chart fragments and together stock all 37 distinct sou
       assert.ok(shop, place.id);
       names.add(shop.name);
       assert.equal(shop.offers.find(o => o.id === 'chart-fragment')?.price, 2, place.id);
+      assert.equal(shop.offers.some(o => o.id === 'aid:grapple'), place.id === '青帆集', place.id);
       for (const offer of shop.offers.filter(o => o.kind === 'blueprint')) pages.add(region.id + '/' + offer.id);
     }
   }
@@ -65,6 +66,34 @@ test('all 55 shores stock chart fragments and together stock all 37 distinct sou
   w.ship.coins = 30;
   assert.equal(buyAtShop(w, 'gear:flyingfish'), false);
   assert.equal(w.ship.coins, 30);
+});
+
+test('the Qingfan market teaches grappling on payment and keeps the learned offer visible', () => {
+  const w = newWorld('normal');
+  const id = 'aid:grapple';
+  w.ship.coins = 24;
+  visitShop(w, '双桅埠');
+  assert.equal(buyAtShop(w,id), false);
+  visitShop(w, '青帆集');
+  const offer = () => localShop(w)!.offers.find(o => o.id === id);
+  assert.equal(offer()?.price, 12);
+  w.ship.coins = 11;
+  assert.equal(buyAtShop(w,id), false);
+  assert.equal(w.ship.coins,11);
+  assert.equal(fit(w,0,'grapple'), false);
+  w.ship.coins = 24;
+  w.ship.phase = 'moored';
+  assert.equal(buyAtShop(w,id), false);
+  w.ship.phase = 'ashore';
+  assert.ok(buyAtShop(w,id));
+  assert.equal(w.ship.coins, 12);
+  assert.ok(fit(w,0,'grapple'));
+  assert.equal(fit(w,1,'grapple'), false);
+  assert.match(offer()!.status, /已学会/);
+  assert.ok(offer()!.unavailable);
+  assert.equal(buyAtShop(w,id), false);
+  assert.equal(sellAtShop(w,id), false);
+  assert.equal(w.ship.coins, 12);
 });
 
 test('chart fragments can be stocked without a local chart and never reveal cells on purchase', () => {
