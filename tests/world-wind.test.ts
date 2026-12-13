@@ -126,7 +126,7 @@ test('a beam wind changes the ground track, releasing the helm removes propulsio
 
 test('the windlass cancels drift for its sailing time, and a tied boat stays put',()=>{
   const w=boat(39,Math.PI);w.ship.inventory.windlass=1;w.ship.loadout[0]='windlass';
-  assert.ok(cast(w,0));step(w,1500);
+  assert.ok(cast(w,0));step(w,6000);
   close(w.ship.point[0],800);close(w.ship.point[1],480);
   step(w,500);close(w.ship.point[0],803.5);
   for(const phase of ['paused','moored','ashore','port'] as const){

@@ -6,6 +6,7 @@ import { regions, portLocation, startPort } from '../src/world/atlas.ts';
 import { cast, rescue, step } from '../src/world/sailing.ts';
 import { blueprints, collectFragment } from '../src/world/ship-upgrades.ts';
 import { createAchievementFeed } from '../src/world/achievement-feed.ts';
+import { skillIds } from '../src/game/campaign.ts';
 import { newLogbook } from '../src/game/save.ts';
 import type { World } from '../src/world/types.ts';
 
@@ -22,6 +23,39 @@ function dock(w:World,id:string) {
   const port=portLocation(id);
   Object.assign(w.ship,{region:port.region,point:[...port.place.point],phase:'sailing',latch:null});arrive(w,id);
 }
+
+test('an old first-departure save gets one hull plate and remembers when the player discards it',()=>{
+  const store=storage(),old=newWorld('normal');
+  old.ship.inventory.turtle=0;
+  old.ship.credited=old.ship.credited.filter(receipt=>receipt!=='outfit/starter-shield');
+  store.setItem('fog-harbor-world-v1',JSON.stringify(old));
+  const loaded=loadWorld(store);
+  assert.equal(loaded.ship.inventory.turtle,1);
+  assert.ok(discardItem(loaded,'turtle',1));
+  assert.ok(saveWorld(store,loaded));
+  assert.equal(loadWorld(store).ship.inventory.turtle,0);
+});
+
+test('a migrated voyage without a hull plate can equip one for its first departure',()=>{
+  const store=storage();
+  const book=newLogbook();book.voyage.inventory.turtle=0;
+  store.setItem('fog-harbor-logbook-v1',JSON.stringify(book));
+  const w=loadWorld(store);
+  assert.ok(startGame(w,'normal'));
+  assert.ok(fit(w,0,'turtle'));
+});
+
+test('a novice who loses a plate can refit one after rescue at the village',()=>{
+  const w=newWorld('normal'),s=w.ship;
+  assert.ok(fit(w,0,'turtle'));
+  assert.ok(depart(w));
+  assert.ok(cast(w,0));
+  assert.equal(s.inventory.turtle,0);
+  lose(w,'测试救援');
+  assert.ok(recover(w));
+  assert.equal(s.inventory.turtle,1);
+  assert.ok(fit(w,0,'turtle'));
+});
 
 test('a slot reserves up to three copies and only unpacked stock can be sold or discarded',()=>{
   const w=newWorld('normal'),s=w.ship;
@@ -277,6 +311,8 @@ test('island handovers pay each new passenger and count toward double and safe r
 
 test('every ocean port can award its own eight non-repeatable seals over multiple voyages',()=>{
   const w=newWorld('normal');
+  w.progress.harborReefCleared=true;
+  const initial={...w.ship.inventory};
   const oceanPorts=Object.values(regions).filter(r=>r.id!=='西湾新手村').flatMap(r=>r.places.filter(p=>p.kind==='port'));
   assert.equal(oceanPorts.length,46);
   for(const port of oceanPorts){
@@ -286,7 +322,7 @@ test('every ocean port can award its own eight non-repeatable seals over multipl
     depart(w);Object.assign(w.ship.voyage,{groundings:1,paidRepair:true});dock(w,port.id);
     assert.equal(w.progress.seals[port.id].length,8);
   }
-  assert.ok(Object.entries(w.ship.inventory).every(([id,n])=>n===oceanPorts.length+(id==='sailfish'?2:0)));
+  for(const id of skillIds)assert.equal(w.ship.inventory[id]-initial[id],oceanPorts.length,id);
   assert.equal(w.ship.credited.filter(id=>!id.startsWith('outfit/')).length,oceanPorts.length*8);
 });
 

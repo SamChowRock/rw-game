@@ -89,7 +89,7 @@ function updateCell(cell:Cell,w:World){
   cell.details=status.join(' · ');
 }
 
-export function createGearGrid(){
+export function createGearGrid(equip:(id:Gear)=>void){
   const dialog=el<HTMLDialogElement>('backpack-dialog'),body=el('backpack-body'),tip=el('gear-tooltip');
   const cells=new Map<BagItem,Cell>();
   let active:Cell|null=null;
@@ -126,7 +126,10 @@ export function createGearGrid(){
     if(existing)return existing;
     const cell=makeCell(id),button=cell.button;
     button.onmouseenter=button.onfocus=()=>show(cell);
-    button.onclick=()=>show(cell);
+    button.onclick=()=>{
+      show(cell);
+      if(id!==chartFragment.id&&!isBlueprint(id)&&!button.closest('.discarding'))equip(id);
+    };
     button.onmouseleave=()=>{
       if(active!==cell)return;
       const focused=body.querySelector<HTMLButtonElement>('.gear-cell:focus-visible');

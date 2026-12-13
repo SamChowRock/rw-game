@@ -3,11 +3,12 @@ import test from 'node:test';
 import type { Difficulty } from '../src/game/game.ts';
 import { weatherAt } from '../src/game/weather.ts';
 import { windSpeed } from '../src/game/wind.ts';
-import { bearing, regions } from '../src/world/atlas.ts';
+import { bearing, harborReef, portLocation, regions } from '../src/world/atlas.ts';
 import { hazardousPassageWarning } from '../src/world/hazardous-seas.ts';
-import { arrive, depart, newWorld } from '../src/world/harbor.ts';
+import { arrive, depart, fit, goAshore, newWorld } from '../src/world/harbor.ts';
 import { placeName } from '../src/world/labels.ts';
-import { cast, step } from '../src/world/sailing.ts';
+import { takePassageSpare } from '../src/world/passage-gear.ts';
+import { cast, flash, moor, steer, step } from '../src/world/sailing.ts';
 import { nearbyPassage, stormPassageRisk, stormPassageWarning } from '../src/world/storm-passage.ts';
 import type { Point, World } from '../src/world/types.ts';
 import { openWaterMotion, windAt, windFor } from '../src/world/wind.ts';
@@ -104,19 +105,24 @@ test('a hazardous mouth warns before discovery and updates its chart label when 
   assert.doesNotMatch(cleared,/12/);
 });
 
-test('the ice battery fires at 180 units, causing four hull damage only inside its marked splash',()=>{
+test('the ice battery fires at 180 units and its four hull damage can be dodged or blocked',()=>{
   const w=newWorld('normal'),s=w.ship,r=sea('裂冰峡');
   const fort=r.places.find(p=>p.kind==='fort')!;
-  depart(w);Object.assign(s,{region:r.id,point:[fort.point[0]-181,fort.point[1]],anchorUntil:10000});
+  assert.ok(fit(w,0,'turtle'));depart(w);
+  Object.assign(s,{region:r.id,point:[fort.point[0]-181,fort.point[1]],anchorUntil:10000});
   step(w,100);assert.equal(s.enemyId,null);
   s.point=[fort.point[0]-180,fort.point[1]];
   step(w,100);assert.equal(s.contact?.phase,'warning');
   const dodge=structuredClone(w);
   dodge.ship.point=[s.point[0],s.point[1]+13];
+  const guarded=structuredClone(w);assert.ok(cast(guarded,0));
   step(w,1700);assert.equal(s.hp,12);
   step(w,100);assert.equal(s.hp,8);
   step(dodge,1800);assert.equal(dodge.ship.hp,12);
   assert.ok(dodge.ship.voyage.evadedShell);
+  step(guarded,1800);assert.equal(guarded.ship.hp,12);
+  assert.equal(guarded.ship.shield,false);
+  assert.equal(guarded.ship.voyage.evadedShell,false);
 });
 
 test('黑帆海峡 launches a pair of ships and the lead pirate takes three hits to sink',()=>{
@@ -133,6 +139,74 @@ test('黑帆海峡 launches a pair of ships and the lead pirate takes three hits
     assert.equal(s.pirates.length,hits===3?1:2);
   }
 });
+
+test('浪齿埠只能在用锤鲨清开封港礁后靠港，后来返港沿用已开通的水道',()=>{
+  const w=newWorld('normal'),s=w.ship,r=sea('碎浪群礁');
+  const quay=r.places.find(p=>p.id==='浪齿埠')!;
+  s.inventory.breaker=1;assert.ok(fit(w,0,'breaker'));assert.ok(depart(w));
+  Object.assign(s,{region:r.id,point:[...quay.point]});
+  assert.equal(arrive(w,quay.id),false);
+  assert.equal(s.phase,'sailing');
+  const reef=r.places.find(p=>p.name==='封港礁')!;
+  s.point=[reef.point[0],reef.point[1]-91];s.heading=Math.PI/2;
+  assert.equal(cast(w,0),false);assert.equal(s.inventory.breaker,1);
+  s.point=[reef.point[0],reef.point[1]-70];s.heading=Math.PI/2;
+  assert.ok(cast(w,0));assert.equal(s.inventory.breaker,0);
+  s.point=[...quay.point];assert.ok(arrive(w,quay.id));
+  assert.ok(depart(w));s.latch=null;s.point=[...quay.point];
+  assert.ok(arrive(w,quay.id));
+});
+
+test('帆羽灯要在电鳐蓄能后才能首次点亮，单纯装配和完美时机都不代替蓄能',()=>{
+  const w=newWorld('normal'),s=w.ship,r=sea('月牙环礁');
+  const lamp=r.places.find(p=>p.kind==='beacon'&&p.id==='帆羽灯')!;
+  s.inventory.ray=1;assert.ok(fit(w,0,'ray'));assert.ok(depart(w));
+  Object.assign(s,{region:r.id,point:[...lamp.point]});s.voyage.ms=2000;
+  assert.equal(flash(w),false);
+  assert.equal(w.progress.lights[lamp.id],undefined);
+  assert.equal(s.inventory.ray,1);
+  assert.ok(cast(w,0));assert.ok(flash(w));
+  assert.equal(w.progress.lights[lamp.id],'perfect');
+  assert.equal(s.inventory.ray,0);
+});
+
+test('关键航段用完的道具可分别在正式港和友岛补领，手上有备件或航段完成时不能再领',()=>{
+  const w=newWorld('normal'),s=w.ship;
+  const coral=portLocation('珊瑚港');
+  assert.ok(depart(w));Object.assign(s,{region:coral.region,point:[...coral.place.point]});
+  assert.ok(arrive(w,coral.place.id));
+  assert.equal(takePassageSpare(w),false);
+  w.progress.quests['main-shoal-marks']='claimed';
+  assert.ok(takePassageSpare(w));assert.equal(s.inventory.breaker,1);
+  assert.equal(takePassageSpare(w),false);
+  s.inventory.breaker=0;w.progress.harborReefCleared=true;
+  assert.equal(takePassageSpare(w),false);
+
+  const island=sea('月牙环礁').places.find(p=>p.id==='弦沙岛')!;
+  assert.ok(depart(w));Object.assign(s,{region:'月牙环礁',point:[...island.point]});
+  w.progress.quests['main-thunder']='claimed';
+  assert.ok(moor(w));assert.equal(takePassageSpare(w),false);
+  assert.ok(goAshore(w));assert.ok(takePassageSpare(w));assert.equal(s.inventory.ray,1);
+  assert.equal(takePassageSpare(w),false);
+  s.inventory.ray=0;w.progress.lights['帆羽灯']='perfect';
+  assert.equal(takePassageSpare(w),false);
+});
+
+for(const [difficulty,remaining] of [['easy',6],['normal',4],['hard',2]] as const){
+  test(`a quick sail avoids Black Sail boarding damage on ${difficulty}`,()=>{
+    const w=newWorld(difficulty),s=w.ship,r=sea('黑帆海峡');
+    const berth=r.places.find(p=>p.kind==='pirate')!;
+    assert.ok(fit(w,0,'sailfish'));assert.ok(depart(w));
+    Object.assign(s,{region:r.id,point:[berth.point[0]+450,berth.point[1]],anchorUntil:10000});
+    step(w,100);assert.equal(s.pirates.length,2);
+    const escaping=structuredClone(w);
+    steer(escaping,-Math.PI/2);assert.ok(cast(escaping,0));
+    step(w,4500);step(escaping,4500);
+    assert.equal(s.hp,remaining);
+    assert.equal(escaping.ship.hp,12);
+    assert.ok(escaping.ship.voyage.escaped);
+  });
+}
 
 test('each marked reef channel in 碎浪群礁 admits a ship between two damaging shelves',()=>{
   const r=sea('碎浪群礁');
@@ -251,6 +325,8 @@ for(const [from,to,previousChapter] of approaches){
       const resumed=structuredClone(runner);
       step(resumed,250);assert.equal(resumed.ship.hp,4);
       const port=sea(to).places.find(place=>place.kind==='port')!;
+      // The quay test starts with any local berth obstacle already cleared.
+      if(port.id===harborReef.port)resumed.progress.harborReefCleared=true;
       resumed.ship.point=[...port.point];
       assert.ok(arrive(resumed,port.id));
       assert.ok(depart(resumed));
@@ -266,5 +342,19 @@ for(const [from,to,previousChapter] of approaches){
       approach(cleared,from,to);step(cleared,50);
       assert.equal(cleared.ship.region,to);assert.equal(cleared.ship.hp,12);
     }
+  });
+}
+
+for(const port of ['南帆港','浮标站']){
+  test(port+' supplies one replacement plate until the twin-sail platform is repaired',()=>{
+    const w=newWorld('normal'),s=w.ship,{region,place}=portLocation(port);
+    assert.ok(depart(w));Object.assign(s,{region,point:[...place.point]});
+    assert.ok(arrive(w,port));s.inventory.turtle=0;
+    assert.equal(takePassageSpare(w),false);
+    w.progress.quests['main-first']='claimed';
+    assert.ok(takePassageSpare(w));assert.equal(s.inventory.turtle,1);
+    assert.equal(takePassageSpare(w),false);
+    s.inventory.turtle=0;w.progress.lights['双帆灯']='lit';
+    assert.equal(takePassageSpare(w),false);
   });
 }

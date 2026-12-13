@@ -1,4 +1,5 @@
-import {bearing,distance,landAt,regions,routeRadius,segmentFraction,sight,village} from './atlas.ts';
+import {bearing,distance,harborReef,landAt,regions,routeRadius,segmentFraction,sight,village} from './atlas.ts';
+import {harborReefOpen} from './passage-gear.ts';
 import {cruisingSpeed} from './ship-upgrades.ts';
 import type {Exit,Marker,Place,Point,Progress,Region,Ship,Survey} from './types.ts';
 
@@ -15,6 +16,7 @@ export function isRescuedRaft(progress:Progress,place:Place){
   return place.kind==='raft'&&progress.rescued.includes(place.id);
 }
 export function chartShowsPlace(progress:Progress,region:string,place:Place){
+  if(place.id===harborReef.id)return !harborReefOpen(progress)&&isMapped(progress,region,place.point);
   if(place.reef)return !!progress.lights?.[place.reef.lamp]&&isMapped(progress,region,place.point);
   return !!progress.charts[region]?.places.includes(place.id)&&!isRescuedRaft(progress,place);
 }

@@ -175,6 +175,7 @@ test('an island rewind preserves chart knowledge and paid pages, charging only p
 
 test('when a pre-shop island has fewer coins than later purchases, restoring settles quest payouts before shop costs',()=>{
   const store=memory(),w=newWorld('normal');
+  const starterPlates=w.ship.inventory.turtle;
   landAtQingfan(w);
   w.ship.coins=1;
   store.setItem(islandKey,JSON.stringify(w,(key,value)=>key==='shop'?undefined:value));
@@ -189,7 +190,7 @@ test('when a pre-shop island has fewer coins than later purchases, restoring set
     const back=loadCheckpoint(store,current);
     assert.ok(back);
     assert.equal(back.ship.coins,0);
-    assert.equal(back.ship.inventory.turtle,1);
+    assert.equal(back.ship.inventory.turtle,starterPlates+1);
     assert.deepEqual(back.ship.fragments.frames,['鸣钟群岛']);
     assert.deepEqual(back.progress.shop,w.progress.shop);
     assert.ok(saveWorld(store,back));

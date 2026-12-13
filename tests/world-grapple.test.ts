@@ -41,16 +41,16 @@ test('the grapple pulls only the nearest eligible object and pays the full cargo
 test('a full barrel and an expired mailbag leave the grapple ready until a catch comes in range',()=>{
   const barrel:PassageEvent={kind:'supplyBarrel',point:[822,500],expiresAt:2000};
   const expired:PassageEvent={kind:'mailbag',point:[823,500],expiresAt:1000};
-  const far:PassageEvent={kind:'mailbag',point:[940.01,500],expiresAt:2000};
+  const far:PassageEvent={kind:'mailbag',point:[975.01,500],expiresAt:2000};
   const w=withGrapple([barrel,expired,far]),s=w.ship;
   assert.equal(cast(w,0),false);
   assert.equal(s.readyAt.grapple,undefined);
   assert.ok(!Object.hasOwn(s.voyage,'grappleMarker'));
   assert.equal(s.voyage.passage!.active.length,3);
-  far.point=[940,500];
+  far.point=[975,500];
   assert.ok(cast(w,0));
   assert.equal(s.voyage.score,40);
-  assert.deepEqual(s.voyage.grappleMarker?.target,[940,500]);
+  assert.deepEqual(s.voyage.grappleMarker?.target,[975,500]);
   assert.deepEqual(s.voyage.passage!.active,[barrel,expired]);
   assert.equal(usePassageFind(w),false);
 });

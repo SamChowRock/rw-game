@@ -24,6 +24,13 @@ export const fish = {
 } as const;
 
 export const surveyRadius = 620;
+export const worldGearTuning={
+  signalWindowBonus:400,
+  windlassDuration:6000,
+  grappleRange:155,
+  patchLimit:4,
+  towPenalty:10,
+} as const;
 export const legacyAids = {
   cruise: { name:'自动巡航', effect:'靠近航线时开启寻迹，转舵退出', cooldown:8000, seal:null,
     unlock:'开局即已学会。' },
@@ -43,16 +50,16 @@ export const aids = {
     effect:'1 秒内调转船头 180°，推进速度降至发动时的一半。若正在自动巡航，立即交回手动舵。' },
   grapple: { name:'抛钩打捞', cooldown:20000, seal:null,
     unlock:'在潮门湾的青帆集，到帆具集市花 12 金币学习。',
-    effect:'钩起 120 单位内沿水面可直达的最近一件邮袋、补给桶或货匣，立即领取打捞奖励。' },
+    effect:'钩起 '+worldGearTuning.grappleRange+' 单位内沿水面可直达的最近一件邮袋、补给桶或货匣，立即领取打捞奖励。' },
   patchHull: { name:'海上补漏', cooldown:0, seal:null,
     unlock:'在北汊水道的杉木坞交付友岛任务「船匠留的干衣」。',
-    effect:'每用 1 点补给修复 1 点船体，单次最多修 3 点，至少留 1 点补给。每航次限用一次，回正式港整备后恢复。' },
+    effect:'每用 1 点补给修复 1 点船体，单次最多修 '+worldGearTuning.patchLimit+' 点，至少留 1 点补给。每航次限用一次，回正式港整备后恢复。' },
   rescueBoat: { name:'放艇救人', cooldown:0, seal:null,
     unlock:'在暮色浅滩的双桅埠交付友岛任务「两碗热鱼汤」。',
-    effect:'救援舱满时，用小艇接起 45 单位内最近的 1 名遇险者。拖艇乘客也耗补给，拖带时推进上限降低 20%。交接后收艇，可再次使用。' },
-  soundReefs: { name:'投锤探礁', cooldown:24000, duration:4000, seal:null,
+    effect:'救援舱满时，用小艇接起 45 单位内最近的 1 名遇险者。拖艇乘客也耗补给，拖带时推进上限降低 '+worldGearTuning.towPenalty+'%。交接后收艇，可再次使用。' },
+  soundReefs: { name:'投锤探礁', cooldown:24000, duration:8000, seal:null,
     unlock:'在任一正式港交付第十章「青瓷测深」。',
-    effect:'探测船头前方 120 单位、张角 90° 的扇区，持续显示 4 秒。礁缘用橙线标出，清水提示「水深充足」。目视航行也能用。' },
+    effect:'探测船头前方 120 单位、张角 90° 的扇区。8 秒内用橙线标出礁缘，也可接着用破礁锤清掉一片。清水提示「水深充足」。' },
   ballast: { name:'压舱过浪', cooldown:40000, duration:6000, seal:null,
     unlock:'在燕尾渡交付第十九章「雷区报汛」。',
     effect:'峡口出现暴雨警报时发动。6 秒内穿过警示航口，若遇巨浪，本次浪击伤害减半，6 点减至 3 点，12 点减至 6 点。' },

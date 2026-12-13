@@ -22,9 +22,9 @@
       <form id="start-form" hidden>
         <fieldset class="start-choices" aria-describedby="difficulty-note">
           <legend>航行难度</legend>
-          <label><span><strong>简单</strong><small>暴雨 3% · 触礁损伤 暗灯 5 / 亮灯 3</small></span><input type="radio" name="difficulty" value="easy"></label>
-          <label><span><strong>普通</strong><small>暴雨 17% · 触礁损伤 暗灯 6 / 亮灯 4</small></span><input type="radio" name="difficulty" value="normal" checked></label>
-          <label><span><strong>困难</strong><small>暴雨 35% · 触礁损伤 暗灯 8 / 亮灯 6</small></span><input type="radio" name="difficulty" value="hard"></label>
+          <label><span><strong>简单</strong><small>暴雨 3% · 触礁损伤 暗灯 5 / 亮灯 3 · 后续齐射 2</small></span><input type="radio" name="difficulty" value="easy"></label>
+          <label><span><strong>普通</strong><small>暴雨 17% · 触礁损伤 暗灯 6 / 亮灯 4 · 后续齐射 3</small></span><input type="radio" name="difficulty" value="normal" checked></label>
+          <label><span><strong>困难</strong><small>暴雨 35% · 触礁损伤 暗灯 8 / 亮灯 6 · 后续齐射 4</small></span><input type="radio" name="difficulty" value="hard"></label>
         </fieldset>
         <p id="difficulty-note">开始后将锁定本局难度。</p>
         <div class="start-actions">
@@ -98,7 +98,7 @@
               </div>
               <p id="lamp-water" class="context-card" hidden></p>
               <div id="instruments" class="context-card" hidden>
-                <div class="meter-head"><b id="target"></b><span>绿区按空格</span></div>
+                <div class="meter-head"><b id="target"></b><span id="signal-timing">绿区按空格</span></div>
                 <div class="track"><i id="zone" class="zone"></i><i id="center" class="center"></i><i id="needle" class="needle"></i></div>
               </div>
               <div class="context-buttons">
@@ -318,7 +318,8 @@
             <label class="field equip-count" hidden><span>数量</span><select id="equip-count-2" aria-label="槽三装入数量"></select></label>
           </div>
         </div>
-        <p class="bag-hint">在正式港或友岛换装，每槽可装 1 项永久技能或最多 3 件同类道具。选好数量，航行时按 Shift 加槽位数字键发动。</p>
+        <p class="bag-hint">在正式港或登上友岛后，点击已获得的道具或技能可装入空槽。也可在下拉菜单里换装，每槽装 1 项技能或最多 3 件同类道具。航行时按 Shift 加槽位数字键发动。</p>
+        <button type="button" id="take-passage-spare" hidden></button>
         <p id="outfit-note" hidden></p>
       </section>
       <section id="inventory" aria-labelledby="bag-items-title">

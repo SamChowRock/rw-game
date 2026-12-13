@@ -1,8 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {distance,landAt,lampBranch,portLocation,reefAt,regions,routeDistance,village} from '../src/world/atlas.ts';
-import {board,castOff,depart,goAshore,mail,newWorld,upgrade} from '../src/world/harbor.ts';
-import {flash as signalLamp,moor,nearbyBeacon,steer,step as advance} from '../src/world/sailing.ts';
+import {bearing,distance,harborReef,landAt,lampBranch,portLocation,reefAt,regions,routeDistance,village} from '../src/world/atlas.ts';
+import {board,castOff,depart,fit,goAshore,mail,newWorld,upgrade} from '../src/world/harbor.ts';
+import {breakableReef,cast,flash as signalLamp,moor,nearbyBeacon,steer,step as advance} from '../src/world/sailing.ts';
+import {batteryShot,enemyRange} from '../src/world/encounters.ts';
+import {chargedBeacon,harborReefOpen} from '../src/world/passage-gear.ts';
 import {stormPassageRisk} from '../src/world/storm-passage.ts';
 import {acceptQuest,claimQuest,questJournal} from '../src/world/quests.ts';
 import {choosePostRoute} from '../src/world/post.ts';
@@ -13,14 +15,18 @@ import {fairPassageWinds,steerAlong} from './world-pilot.ts';
 
 // A chart-reading test pilot selects waypoints. All position, time, resources,
 // encounters, lighthouse ratings and world progress come from normal gameplay.
-function course(r:Region,from:Point,to:Point,allow:string[]){
+function course(r:Region,from:Point,to:Point,allow:string[],openHarbor:boolean,avoidBatteries=true):Point[]{
   const obstacles=r.places.filter(p=>!allow.includes(p.id)&&['island','port','shore','pirate','fort'].includes(p.kind));
   function safe(p:Point){
     if(p[0]<4||p[1]<4||p[0]>r.width-4||p[1]>r.height-4)return false;
-    if(obstacles.some(s=>distance(p,s.point)<(s.kind==='pirate'||s.kind==='fort'?106:62)))return false;
+    if(obstacles.some(site=>{
+      if(site.kind==='fort'&&avoidBatteries&&r.id!==village)return distance(p,site.point)<Math.max(106,enemyRange(site.id)+12);
+      return distance(p,site.point)<(site.kind==='pirate'||site.kind==='fort'?106:62);
+    }))return false;
     return ![[0,0],[10,0],[-10,0],[0,10],[0,-10]].some(([x,y])=>{
       const sample:Point=[p[0]+x,p[1]+y];
-      return landAt(r,sample)||reefAt(r,sample);
+      const reef=reefAt(r,sample);
+      return landAt(r,sample)||(reef&&!(openHarbor&&reef.id===harborReef.id));
     });
   }
   function clear(a:Point,b:Point){
@@ -59,13 +65,22 @@ function course(r:Region,from:Point,to:Point,allow:string[]){
       prev.set(next,k);queue.push(next);
     }
   }
+  if(avoidBatteries&&r.places.some(p=>p.kind==='fort'))return course(r,from,to,allow,openHarbor,false);
   assert.fail('No charted course in '+r.id+' from '+from+' to '+to);
 }
 
 test('a new captain sails all 24 chapters, earns each dangerous passage and lights the entire world',t=>{
   const w=newWorld('normal'),s=w.ship;
-  let sailedMs=0,departures=0,passages=0,victory='';
+  let sailedMs=0,departures=0,passages=0,victory='',plateUses=0,reefUses=0,chargeUses=0;
   const completed:string[]=[];
+  const gearUses=new Map<string,number>(),voyagesWithGearUse=new Set<number>();
+  function use(slot:0|1){
+    const id=s.loadout[slot];
+    if(!id||!cast(w,slot))return false;
+    gearUses.set(id,(gearUses.get(id)??0)+1);
+    voyagesWithGearUse.add(departures);
+    return true;
+  }
   function checkJournal(){
     const current=()=>questJournal(w).find(q=>q.kind==='main'&&q.state!=='claimed');
     for(let q=current();q;q=current()){
@@ -84,8 +99,26 @@ test('a new captain sails all 24 chapters, earns each dangerous passage and ligh
     }
   }
   function tick(ms:number){advance(w,ms);sailedMs+=ms;checkWin('crossing');}
-  function signal(){const lamp=nearbyBeacon(w);signalLamp(w);checkWin(lamp?.id??'lamp');}
-  function launch(seed=departures+1){checkJournal();assert.ok(depart(w));s.seed=seed;departures++;}
+  function signal(){
+    const lamp=nearbyBeacon(w);
+    if(lamp?.id==='双帆灯'&&!w.progress.lights[lamp.id]&&!s.shield){
+      if(s.loadout[0]!=='turtle')return;
+      assert.ok(use(0));plateUses++;
+    }
+    if(lamp?.id===chargedBeacon&&!w.progress.lights[lamp.id]&&!s.charge){
+      if(s.loadout[1]!=='ray')return;
+      assert.ok(use(1));chargeUses++;
+    }
+    signalLamp(w);checkWin(lamp?.id??'lamp');
+  }
+  function launch(seed=departures+1){
+    checkJournal();
+    if(w.progress.quests['main-first']==='claimed'&&!w.progress.lights['双帆灯'])assert.ok(fit(w,0,'turtle'));
+    if(w.progress.quests['main-inner']==='claimed')assert.ok(fit(w,0,s.inventory.turtle?'turtle':'sailfish'));
+    if(w.progress.quests['main-shoal-marks']==='claimed'&&!harborReefOpen(w.progress))assert.ok(fit(w,0,'breaker'));
+    if(w.progress.quests['main-thunder']==='claimed'&&!w.progress.lights[chargedBeacon])assert.ok(fit(w,1,'ray'));
+    assert.ok(depart(w));s.seed=seed;departures++;
+  }
   function drive(to:Point,done:()=>boolean,context:string){
     const from=s.point;
     for(let i=0;i<4000;i++){
@@ -93,6 +126,10 @@ test('a new captain sails all 24 chapters, earns each dangerous passage and ligh
       if(s.phase==='moored')assert.ok(castOff(w));
       assert.equal(s.phase,'sailing',context+' '+s.region+' '+s.point+' '+s.message);
       steerAlong(w,from,to);
+      const incoming=batteryShot(w);
+      if(s.region!==village&&incoming?.phase==='locked'){
+        if(!s.shield&&(s.loadout[0]==='turtle'||s.loadout[0]==='sailfish'))use(0);
+      }
       const lamp=nearbyBeacon(w);
       if(lamp&&!w.progress.lights[lamp.id])signal();
       tick(250);
@@ -100,7 +137,7 @@ test('a new captain sails all 24 chapters, earns each dangerous passage and ligh
     assert.fail('Unreached '+context+' '+s.point+' heading '+s.heading);
   }
   function navigate(to:Point,allow:string[],done:()=>boolean,context:string){
-    const r=regions[s.region],path=course(r,s.point,to,allow);
+    const r=regions[s.region],path=course(r,s.point,to,allow,harborReefOpen(w.progress));
     for(let i=0;i<path.length;i++){
       const p=path[i],last=i===path.length-1;
       drive(p,()=>done()||(!last && distance(s.point,p)<12),context);
@@ -110,6 +147,15 @@ test('a new captain sails all 24 chapters, earns each dangerous passage and ligh
   function visit(port:Place){
     if(s.phase==='port'&&s.lastPort===port.id)return;
     if(s.phase==='port')launch();
+    if(port.id===harborReef.port&&!harborReefOpen(w.progress)){
+      const approach:Point=[harborReef.point[0]-20,harborReef.point[1]-68];
+      navigate(approach,[s.latch??'',port.id],()=>distance(s.point,approach)<10,harborReef.id);
+      for(let i=0;i<20&&breakableReef(w)?.id!==harborReef.id;i++){
+        steer(w,bearing(s.point,harborReef.point));tick(50);
+      }
+      assert.equal(breakableReef(w)?.id,harborReef.id);
+      assert.ok(use(0));assert.ok(harborReefOpen(w.progress));reefUses++;
+    }
     navigate(port.point,[s.latch??'',port.id],()=>s.phase==='port'&&s.lastPort===port.id,port.id);
   }
   function lightExit(e:Exit){
@@ -241,5 +287,7 @@ test('a new captain sails all 24 chapters, earns each dangerous passage and ligh
   assert.equal(w.progress.quests['side-post-reply'],'claimed');
   assert.deepEqual(completed,['main-first','main-inner','main-four','main-far',...outerChapters.map(q=>q.id),'main-world']);
   assert.equal(completed.length,24);
+  assert.equal(plateUses,1);assert.equal(reefUses,1);assert.equal(chargeUses,1);
+  t.diagnostic(voyagesWithGearUse.size+' voyages with gear activations: '+JSON.stringify(Object.fromEntries(gearUses)));
   t.diagnostic(departures+' departures, '+passages+' sea crossings, '+Math.round(sailedMs/1000)+' simulated seconds; victory at '+victory);
 });

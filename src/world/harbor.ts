@@ -1,12 +1,13 @@
 import { aids, emptyInventory, fish, isAid, isConsumable, type Gear, type Skill } from '../game/campaign.ts';
 import { isDifficulty, type Difficulty } from '../game/game.ts';
 import { mailReward, resalePrice } from '../game/islands.ts';
-import { distance, portLocation, regions, startPort } from './atlas.ts';
+import { distance, harborReef, portLocation, regions, startPort, westBayLamp } from './atlas.ts';
 import { recordIslandQuest } from './island-quests.ts';
 import { collectFirstLetter } from './post.ts';
 import { collectDispatch } from './outer-chapters.ts';
+import { harborReefOpen } from './passage-gear.ts';
 import { gearPrices, stockAtBerth } from './shop-stock.ts';
-import { blueprints, creditQuestPages, fastSail, shipLimit, supplyOffer, syncFittings, upgradeTracks, type ShipSlot } from './ship-upgrades.ts';
+import { blueprints, creditQuestPages, fastSail, shipLimit, shipSlots, supplyOffer, syncFittings, upgradeTracks, type ShipSlot } from './ship-upgrades.ts';
 import { observe } from './survey.ts';
 import type { Place, Settlement, Ship, Voyage, World } from './types.ts';
 
@@ -40,7 +41,7 @@ export function newWorld(difficulty?:Difficulty):World {
       used:0,coins:0,aboard:0,inventory:emptyInventory(),fragments:{},
       loadout:[null,null],slotReserves:[0,0],rounds:[0,0],credited:[],voyage:voyage(),difficulty:'normal',seed:newSeed(),
       settlement:null,message:'已在西湾邮埠备齐补给。'}};
-  issueStarterSails(world.ship);
+  issueStarterGear(world);
   observe(world.progress,region,place.point);
   if(difficulty)startGame(world,difficulty);
   return world;
@@ -67,12 +68,21 @@ export function stockFastSails(s:Ship) {
   s.inventory.sailfish=Math.max(fastSail.portStock,s.inventory.sailfish);
 }
 
-// This receipt travels with the ship so reloading after using or discarding a sail keeps that choice.
-export function issueStarterSails(s:Ship) {
-  const receipt='outfit/starter-sails';
-  if(s.credited.includes(receipt))return;
-  stockFastSails(s);
-  s.credited.push(receipt);
+function needsFirstPassageGear(w:World) {
+  return w.ship.lastPort===startPort&&!w.progress.tutorial&&!w.progress.lights[westBayLamp.id];
+}
+
+// Keep the receipts with the ship so reloading does not replace items the player used or discarded.
+export function issueStarterGear(w:World) {
+  const s=w.ship,sails='outfit/starter-sails',shield='outfit/starter-shield';
+  if(!s.credited.includes(sails)){
+    stockFastSails(s);
+    s.credited.push(sails);
+  }
+  if(needsFirstPassageGear(w)&&!s.credited.includes(shield)){
+    s.inventory.turtle=Math.max(1,s.inventory.turtle);
+    s.credited.push(shield);
+  }
 }
 export function depart(w:World) {
   const s=w.ship;
@@ -109,7 +119,12 @@ export function returnToLastPort(w:World) {
 export function recover(w:World) {
   if(w.ship.phase!=='lost') return false;
   returnToLastPort(w);
-  w.ship.message='救援船已送你返回'+w.ship.lastPort+'，船体和补给已补满。';
+  const s=w.ship;
+  s.message='救援船已送你返回'+s.lastPort+'，船体和补给已补满。';
+  if(needsFirstPassageGear(w)&&!s.inventory.turtle){
+    s.inventory.turtle=1;
+    s.message+='已补发龟甲护板 ×1，按 B 装配。';
+  }
   return true;
 }
 function earned(v:Voyage):Skill[] {
@@ -152,6 +167,10 @@ export function arrive(w:World,id:string) {
   if(s.supplies<=0||s.hp<=0){lose(w,s.supplies<=0?'补给耗尽，船只迷航。':'船体受损，船只迷航。');return false;}
   const port=regions[s.region].places.find(place=>place.kind==='port'&&place.id===id);
   if(!port||s.latch===id||distance(s.point,port.point)>32)return false;
+  if(id===harborReef.port&&!harborReefOpen(p)){
+    s.message='浪齿埠尚未开放。驶回封港礁前，用锤鲨破礁锤清出进港水道。';
+    return false;
+  }
   const delivery=settlePortVoyage(w,id);
   if(!p.ports.includes(id))p.ports.push(id);
   if(id==='引航港')p.tutorial=true;
@@ -300,4 +319,9 @@ export function fit(w:World,slot:ShipSlot,id:Gear|null,quantity=id===null?0:1){
   w.ship.loadout[slot]=id;
   w.ship.slotReserves[slot]=Math.max(0,quantity-1);
   return true;
+}
+export function fitEmptySlot(w:World,id:Gear){
+  if(w.ship.loadout.includes(id))return false;
+  const slot=shipSlots.find(slot=>!w.ship.loadout[slot]&&canFit(w,slot,id));
+  return slot!==undefined&&fit(w,slot,id,maxFitQuantity(w,slot,id));
 }

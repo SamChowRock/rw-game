@@ -1,6 +1,5 @@
 import { button, el, write } from './dom.ts';
 import type { Phase, World } from './types.ts';
-import { missingChartQuest } from './quests.ts';
 import { stockAtBerth } from './shop-stock.ts';
 
 const pages=['overview','services','shop','notebook','guide'] as const;
@@ -45,7 +44,7 @@ export function createStationPanel(){
     sync(w:World,heading:string){
       const {phase,berth,loadout}=w.ship;
       const port=phase==='port',ashore=phase==='ashore';
-      const services=port||ashore||phase==='sailing'&&loadout.includes('bearing')&&!missingChartQuest(w.progress,w.ship.region);
+      const services=port||ashore||phase==='sailing'&&loadout.includes('bearing');
       button('station-services').hidden=!services;
       button('station-shop').hidden=!stockAtBerth(w);
       write('station-services',port?'港口整备':ashore?'岛务与补给':'航标测距');

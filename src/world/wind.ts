@@ -1,3 +1,4 @@
+import { worldGearTuning } from '../game/campaign.ts';
 import { conditions, weatherAt } from '../game/weather.ts';
 import { windHeading, windSections, windSpeed } from '../game/wind.ts';
 import { regions } from './atlas.ts';
@@ -38,7 +39,7 @@ export function windAt(s:Ship,point:Point) {
 export function windFor(w:World) {
   const s=w.ship;
   const rigSpeed=cruisingSpeed(w.progress);
-  const cruiseSpeed=s.voyage.towedSurvivor?rigSpeed*.8:rigSpeed;
+  const cruiseSpeed=s.voyage.towedSurvivor?rigSpeed*(1-worldGearTuning.towPenalty/100):rigSpeed;
   const fullDrive=cruiseSpeed*(s.boostUntil>s.voyage.ms?fastSail.multiplier:1);
   const wind=windAt(s,s.point);
   const calmSpeed=(s.voyage.calmUntil??0)>s.voyage.ms?wind.clearSpeed:undefined;

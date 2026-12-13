@@ -78,6 +78,7 @@ test('only a newly signed letter at Qingfan advances its order',()=>{
 
 test('Shanmu needs an actual island handover with at least one passenger',()=>{
   const w=newWorld('normal'),id='side-shanmu';
+  const starterPlates=w.ship.inventory.turtle;
   visitIsland(w,'杉木坞');pickUp(w,1);visitIsland(w,'杉木坞');
   assert.ok(handoverAtIsland(w));assert.equal(w.progress.quests[id],undefined);
   assert.ok(acceptQuest(w,id));
@@ -90,9 +91,9 @@ test('Shanmu needs an actual island handover with at least one passenger',()=>{
   assert.ok(handoverAtIsland(w));assert.equal(w.progress.quests[id],'active');
   pickUp(w,1);visitIsland(w,'杉木坞');
   assert.ok(handoverAtIsland(w));assert.equal(w.progress.quests[id],'ready');
-  assert.equal(w.ship.coins,4);assert.equal(w.ship.inventory.turtle,0);
+  assert.equal(w.ship.coins,4);assert.equal(w.ship.inventory.turtle,starterPlates);
   assert.equal(fit(w,0,'patchHull'),false);
-  assert.ok(claimQuest(w,id));assert.equal(w.ship.coins,6);assert.equal(w.ship.inventory.turtle,1);
+  assert.ok(claimQuest(w,id));assert.equal(w.ship.coins,6);assert.equal(w.ship.inventory.turtle,starterPlates+1);
   assert.ok(fit(w,0,'patchHull'));
 });
 

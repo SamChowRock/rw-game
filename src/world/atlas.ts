@@ -5,6 +5,7 @@ export const village='西湾新手村',startPort='西湾邮埠',baseSpeed=30,sig
 export const actionRadius=45;
 export const routeRadius=180;
 export const westBayLookout='西湾哨岛';
+export const harborReef={region:'碎浪群礁',port:'浪齿埠',id:'浪齿埠封港礁',point:[1485,1390] as Point,range:90};
 export const regions:Record<string,Region>={};
 export const distance=(a:Point,b:Point)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 export const bearing=(a:Point,b:Point)=>Math.atan2(b[1]-a[1],b[0]-a[0]);
@@ -524,6 +525,10 @@ for(const {id,port:[name,point,side,landmark]} of outerSeas){
   dock(id,'port',name,point,normals[side],{landmark});
   route(id,hubs[id],point);
 }
+place(harborReef.region,'reef',harborReef.id,harborReef.point,{name:'封港礁',reef:{lamp:'浪齿灯',polygon:[
+  [1400,1376],[1427,1361],[1474,1366],[1516,1358],[1560,1377],[1588,1398],
+  [1564,1421],[1518,1428],[1468,1416],[1425,1420],[1404,1405],
+]}});
 dock('裂冰峡','fort','冰壁炮台',[1705,1380],normals.E,{tier:3});
 dock('黑帆海峡','pirate','锁链礁黑帆泊地',[1200,650],normals.W,{tier:3});
 for(const [index,{id}] of outerSeas.entries()){
@@ -540,3 +545,7 @@ for(const [index,{id}] of outerSeas.entries()){
   }
   sculptRegion(r,originalSeas.length+index);
 }
+// These batteries overlook existing fairways. Append their shores so charted coast IDs stay stable.
+dock('珊瑚泻湖','fort','白礁炮台',[1320,1210],normals.E);
+dock('长雷洋','fort','雷岬炮台',[1475,1170],normals.N);
+dock('回风海','fort','双岬炮台',[1605,1230],normals.S);

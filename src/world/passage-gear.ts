@@ -1,0 +1,34 @@
+import { fish, type Skill } from '../game/campaign.ts';
+import { distance, harborReef, sight } from './atlas.ts';
+import type { Progress, World } from './types.ts';
+
+export const reefBeacon='双帆灯';
+export const chargedBeacon='帆羽灯';
+
+export function harborReefOpen(p:Progress){
+  return p.harborReefCleared===true||p.ports.includes(harborReef.port);
+}
+
+export function sightedHarborReef(w:World){
+  if(w.ship.region!==harborReef.region||harborReefOpen(w.progress))return;
+  const gap=distance(w.ship.point,harborReef.point);
+  if(gap<=sight)return gap;
+}
+
+export function passageSpare(w:World):Skill|undefined {
+  const {ship:s,progress:p}=w;
+  if(s.phase==='port'&&(s.berth==='南帆港'||s.berth==='浮标站')&&
+    p.quests['main-first']==='claimed'&&!p.lights[reefBeacon]&&!s.inventory.turtle)return 'turtle';
+  if(s.phase==='port'&&(s.berth==='珊瑚港'||s.berth==='鹰嘴渡')&&
+    p.quests['main-shoal-marks']==='claimed'&&!harborReefOpen(p)&&!s.inventory.breaker)return 'breaker';
+  if((s.phase==='port'&&s.berth==='弦月渡'||s.phase==='ashore'&&s.berth==='弦沙岛')&&
+    p.quests['main-thunder']==='claimed'&&!p.lights[chargedBeacon]&&!s.charge&&!s.inventory.ray)return 'ray';
+}
+
+export function takePassageSpare(w:World){
+  const id=passageSpare(w);
+  if(!id)return false;
+  w.ship.inventory[id]++;
+  w.ship.message='已补领'+fish[id].name+' ×1。可在背包装配。';
+  return true;
+}

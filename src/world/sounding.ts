@@ -1,9 +1,15 @@
 import { aids } from '../game/campaign.ts';
-import { inPolygon, regions, segmentFraction, segmentsTouch } from './atlas.ts';
-import type { Point, World } from './types.ts';
+import { harborReef, inPolygon, regions, segmentFraction, segmentsTouch } from './atlas.ts';
+import { harborReefOpen } from './passage-gear.ts';
+import type { Point, Ship, World } from './types.ts';
 
 export const soundingRadius=120, soundingHalfAngle=Math.PI/4;
 const angleCos=Math.cos(soundingHalfAngle);
+
+export function activeSounding(s:Ship) {
+  const scan=s.voyage.sounding;
+  if(scan?.region===s.region&&scan.until>s.voyage.ms)return scan;
+}
 
 export function soundReefs(w:World):boolean {
   const s=w.ship;
@@ -23,7 +29,7 @@ export function soundReefs(w:World):boolean {
   }
   const reefIds:string[]=[];
   for(const {id,reef} of regions[s.region].places){
-    if(!reef||s.voyage.cleared.includes(id))continue;
+    if(!reef||s.voyage.cleared.includes(id)||(id===harborReef.id&&harborReefOpen(w.progress)))continue;
     const polygon=reef.polygon;
     if(inPolygon(origin,polygon)||polygon.some((a,i)=>edgeInSector(a,polygon[(i+1)%polygon.length])))reefIds.push(id);
   }

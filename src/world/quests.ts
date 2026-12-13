@@ -61,10 +61,10 @@ function innerBayCourse({progress:p,ship:s}:World){
   if(s.region==='北汊水道')
     return {nextStop:'白桩水道',hint:'从本区南侧的北风灯湾循白桩候潮，可直达双帆灯所在的潮门湾东航道。也可从原航口折返。'};
   if(p.lights['双帆灯'])return {nextStop:'浮标群岛',hint:'从潮门湾的东航口穿过双帆灯海峡。'};
-  if(s.region==='浮标群岛')return {nextStop:'双帆灯',hint:'向西驶近双帆灯航口，在雾前转进本侧灯湾。'};
+  if(s.region==='浮标群岛')return {nextStop:'双帆灯',hint:'在浮标站装好龟甲护板，再向西进双帆灯湾，展开护板贴礁校灯。'};
   if(s.region==='潮门湾'&&(s.lastPort==='南帆港'||known.includes('双帆灯')||known.includes('白桩水道')))
-    return {nextStop:'双帆灯',hint:'在潮门湾东航口的雾前岔口转进北侧灯湾，点灯后向东穿峡。'};
-  return {nextStop:'南帆港',hint:'从潮门湾向东南到港，再沿东航道找双帆灯。'};
+    return {nextStop:'双帆灯',hint:'先在南帆港装好龟甲，东航口雾前向北进双帆灯湾，展开护板校灯后向东穿峡。'};
+  return {nextStop:'南帆港',hint:'从潮门湾向东南到南帆港装龟甲护板，用尽可补领。再沿东航道去双帆灯。'};
 }
 
 const finaleReward={coins:8,item:'sailfish'} as const;
@@ -79,7 +79,7 @@ const chapters:(Chapter|typeof firstPostChapter)[]=[
     hint:westBayHint,
   },
   {
-    id:'main-inner',title:'两路通邮',goal:'驶入北汊水道和浮标群岛，点亮北风灯、双帆灯。',reward:{coins:3,aid:'survey'},
+    id:'main-inner',title:'两路通邮',goal:'驶入北汊水道和浮标群岛，点亮北风灯，展开龟甲护板贴礁校正双帆灯。',reward:{coins:3,aid:'survey'},
     charts:[...innerSeas,'暮色浅滩'],
     objectives:p=>[
       {label:'内湾支线海区',value:innerSeas.filter(id=>p.visited.includes(id)).length,target:2},

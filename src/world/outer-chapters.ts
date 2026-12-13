@@ -35,7 +35,7 @@ export const outerChapters:OuterChapter[]=[
   },{
     id:'main-ice',title:'冰缝试航',goal:'经裂冰灯或寒鸦灯亲自穿峡，在裂冰峡的冰缝港取得试航签字。',
     hazardousSea:'裂冰峡',checks:[eitherCrossing('裂冰灯','寒鸦灯')],desk:'冰缝港',reward:{coins:2,item:'turtle'},
-    course:'裂冰峡现已开放。可由霜桥水道经裂冰灯进入，也可由雪松海湾经寒鸦灯进入。',
+    course:'裂冰峡现已开放。可由霜桥水道经裂冰灯进入，也可由雪松海湾经寒鸦灯进入。裂冰灯一侧主航道在冰壁炮台射程内，可装龟甲护板挡一轮，红圈定住后转舵。',
   },{
     id:'main-fog-post',title:'雾笛转邮',goal:'从霜桥港取北岸封邮，穿过雾笛灯海峡，把封邮送到蓝瓷海的瓷湾港。',
     dispatch:{from:'霜桥港',name:'北岸封邮'},checks:[crossings('雾笛灯')],desk:'瓷湾港',reward:{coins:1},
@@ -51,7 +51,7 @@ export const outerChapters:OuterChapter[]=[
   },{
     id:'main-black-sail',title:'黑帆护邮',goal:'点亮黑旗灯并穿峡，把两岸通航记录交给黑帆海峡的锁链港。',
     hazardousSea:'黑帆海峡',checks:[lights('黑旗灯'),crossings('黑旗灯')],desk:'锁链港',reward:{coins:2,item:'net'},
-    course:'黑帆海峡现已开放。从海燕水道找到黑旗灯，沿该航口进海峡。',
+    course:'黑帆海峡现已开放。从海燕水道找到黑旗灯，沿该航口进海峡。出港前可装快帆、缠网浮标或飞鱼舱应对夹击。',
   },{
     id:'main-south-post',title:'南港开汛',goal:'在红树渡取采珠季的开汛信，经珠母灯海峡送到珍珠浅湾的采珠港。',
     dispatch:{from:'红树渡',name:'开汛信'},checks:[crossings('珠母灯')],desk:'采珠港',reward:{coins:1},
@@ -59,15 +59,15 @@ export const outerChapters:OuterChapter[]=[
   },{
     id:'main-coral',title:'泻湖点灯',goal:'点亮珊瑚灯并穿过航口，在珊瑚港登记泻湖支线。',
     checks:[lights('珊瑚灯'),crossings('珊瑚灯')],desk:'珊瑚港',reward:{coins:1},
-    course:'在珍珠浅湾找到珊瑚灯，从雾前岔口进灯湾，穿峡后驶向珊瑚港。',
+    course:'在珍珠浅湾找到珊瑚灯，从雾前岔口进灯湾，穿峡后驶向珊瑚港。白礁炮台扼住进港航道，备好护板或快帆，红圈落定后变向。',
   },{
-    id:'main-shoal-marks',title:'礁外报潮',goal:'从碎浪群礁外侧点亮浪齿灯和回声灯，回任一正式港领取礁区通行许可。',
-    checks:[lights('浪齿灯','回声灯')],reward:{coins:1},
+    id:'main-shoal-marks',title:'礁外报潮',goal:'从碎浪群礁外侧点亮浪齿灯和回声灯，回任一正式港领取礁区通行许可和锤鲨破礁锤。',
+    checks:[lights('浪齿灯','回声灯')],reward:{coins:1,item:'breaker'},
     course:'浪齿灯可从珊瑚泻湖点亮。沿珍珠浅湾、月牙环礁到风剪海峡，在这侧点亮回声灯。',
   },{
-    id:'main-breakers',title:'浪齿接班',goal:'从浪齿灯或回声灯穿进碎浪群礁，驶到浪齿埠向值班引航员报到。',
-    hazardousSea:'碎浪群礁',checks:[eitherCrossing('浪齿灯','回声灯')],desk:'浪齿埠',reward:{coins:2,item:'breaker'},
-    course:'碎浪群礁现已开放。从珊瑚泻湖经浪齿灯，或从风剪海峡经回声灯，进入礁区后沿航线到港。',
+    id:'main-breakers',title:'浪齿接班',goal:'穿进碎浪群礁，用锤鲨破礁锤清开封港礁，再到浪齿埠报到。',
+    hazardousSea:'碎浪群礁',checks:[eitherCrossing('浪齿灯','回声灯')],desk:'浪齿埠',reward:{coins:2},
+    course:'先装配上一章领到的锤鲨破礁锤，耗尽可在珊瑚港或鹰嘴渡补领。经浪齿灯或回声灯进礁区，对准浪齿埠外的封港礁，进入 90 单位后发动。',
   },{
     id:'main-moon-post',title:'月轮夜邮',goal:'在外环埠取星历，穿过月轮灯海峡，送到远星洋的长帆渡。',
     dispatch:{from:'外环埠',name:'夜航星历'},checks:[crossings('月轮灯')],desk:'长帆渡',reward:{coins:1},
@@ -83,19 +83,19 @@ export const outerChapters:OuterChapter[]=[
   },{
     id:'main-thunder',title:'长雷换防',goal:'亲自穿过雷鸣灯或压浪灯海峡，在长雷洋的避雷港递交到站记录。',
     hazardousSea:'长雷洋',checks:[eitherCrossing('雷鸣灯','压浪灯')],desk:'避雷港',reward:{coins:2,item:'ray',aid:'calmSeas'},
-    course:'长雷洋现已开放。雷鸣灯通海燕水道，压浪灯通黑帆海峡。穿峡后到避雷港补给。',
+    course:'长雷洋现已开放。雷鸣灯通海燕水道，压浪灯通黑帆海峡。出发前装好压舱过浪，另一槽可带护板。避雷港外的雷岬炮台会连续齐射。',
   },{
     id:'main-island-post',title:'鹰嘴接驳',goal:'从避礁埠取海峡班表，经鹰嘴灯海峡送到风剪海峡的鹰嘴渡。',
     dispatch:{from:'避礁埠',name:'海峡班表'},checks:[crossings('鹰嘴灯')],desk:'鹰嘴渡',reward:{coins:1},
     course:'避礁埠在断桅群礁。经本区南口的鹰嘴灯进入风剪海峡，再沿航线去鹰嘴渡。',
   },{
-    id:'main-return-lamps',title:'双岸候风',goal:'从回风海外侧点亮风眼灯和帆羽灯，回任一正式港领取回风海通行许可。',
+    id:'main-return-lamps',title:'双岸候风',goal:'从回风海外侧点亮风眼灯，再用电鳐蓄能点亮帆羽灯。两灯亮起后回任一正式港领取通行许可。',
     checks:[lights('风眼灯','帆羽灯')],reward:{coins:1},
-    course:'在碎浪群礁一侧可点亮风眼灯，在月牙环礁一侧可点亮帆羽灯。两灯的灯湾都位于入峡雾带之前。',
+    course:'风眼灯可从碎浪群礁点亮。帆羽灯在月牙环礁，靠近后先发动电鳐蓄能灯，再等绿区发信。电鳐由第 20 章发放，耗尽可到弦月渡或登上弦沙岛补领。',
   },{
     id:'main-return-wind',title:'风眼合航',goal:'靠过回风海的风眼港，亲自穿过风眼灯、帆羽灯两道海峡，回任一正式港交航程簿。',
     hazardousSea:'回风海',checks:[ports('风眼港'),crossings('风眼灯','帆羽灯')],reward:{coins:2,item:'windlass'},
-    course:'回风海现已开放。从碎浪群礁或月牙环礁一侧进海，在风眼港靠港，再从另一侧出海。',
+    course:'回风海现已开放。从碎浪群礁或月牙环礁一侧进海，风眼港外当心双岬炮台的连续齐射。在风带里看清红圈再转舵，靠港后从另一侧出海。',
   },
 ];
 

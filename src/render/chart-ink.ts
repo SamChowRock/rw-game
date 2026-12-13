@@ -1,5 +1,7 @@
 import type { Region, Point, Place, Progress } from '../world/types.ts';
 import { missingChartQuest } from '../world/quests.ts';
+import { harborReef } from '../world/atlas.ts';
+import { harborReefOpen } from '../world/passage-gear.ts';
 
 type Chart = { region: Region; cells: Path2D; bounds: [number, number, number, number] };
 const water = '#a5c9b9';
@@ -20,7 +22,8 @@ function polygon(points: Point[]) {
 export function paintReefWaters(ctx:CanvasRenderingContext2D,region:Region,progress:Progress,cleared:readonly string[],scale:number,atSea:boolean){
   for(const site of region.places){
     const reef=site.reef;
-    if(!reef||!progress.lights[reef.lamp]||cleared.includes(site.id))continue;
+    if(!reef||cleared.includes(site.id))continue;
+    if(site.id===harborReef.id?harborReefOpen(progress):!progress.lights[reef.lamp])continue;
     const shape=polygon(reef.polygon);
     ctx.save();
     ctx.fillStyle=atSea?'#bbae617a':'#b09456a8';

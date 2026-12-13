@@ -47,6 +47,7 @@ export interface Progress {
   tutorial:boolean; visited:string[]; ports:string[]; crossings:string[]; rescued:string[];
   sightings:Sighting[];
   lights:Record<string,Rating>; won:boolean; charts:Record<string,Survey>;
+  harborReefCleared?:true;
   originalWorldVictory?:'earned'|'claimed';
   markers:Marker[]; destination:string|null;
   seals:Record<string,Skill[]>; best:Record<string,number>;
@@ -77,7 +78,7 @@ export interface Voyage {
   doubleDelivery:boolean; paidRepair:boolean; approached:string[]; crossedLit:string[]; deliveredAt:string[];
   cleared:string[]; struck:string|null;
   islandWork:Record<string,{mail:boolean;signals:number}>;
-  enemies:Record<string,{confronted:boolean;hits:number[];volley?:{round:number;grazed:boolean}}>; escaped:boolean; evadedShell:boolean;
+  enemies:Record<string,{confronted:boolean;hits:number[];volley?:{round:number}}>; escaped:boolean; evadedShell:boolean;
 }
 export type Phase='setup'|'port'|'sailing'|'moored'|'ashore'|'paused'|'away'|'lost';
 export interface Ship {

@@ -4,7 +4,7 @@ import { packedInventory, readIslandCheckpoint, decodeLogbook } from '../game/sa
 import { regions } from './atlas.ts';
 import { lookoutRules } from './encounters.ts';
 import { monsterRules } from './sea-monster.ts';
-import { creditAwards, fit, issueStarterSails, newWorld, passengerCount, returnToLastPort, savePointName, settlePortVoyage, slotCapacity, spareItemCount, stockFastSails } from './harbor.ts';
+import { creditAwards, fit, issueStarterGear, newWorld, passengerCount, returnToLastPort, savePointName, settlePortVoyage, slotCapacity, spareItemCount, stockFastSails } from './harbor.ts';
 import { grappleMarkerMs, passageCatalog, passageFamilies, stockCargo, type PassageState, type Sighting } from './passage-events.ts';
 import { creditQuestRewards, normalizeQuestLog } from './quests.ts';
 import { outerChapters, restoreDispatch } from './outer-chapters.ts';
@@ -212,7 +212,7 @@ function validShip(w:World) {
     !object(v.islandWork)||!Object.values(v.islandWork).every(work=>typeof work.mail==='boolean'&&count(work.signals))||
     !object(v.enemies)||!Object.values(v.enemies).every(e=>object(e)&&typeof e.confronted==='boolean'&&
       Array.isArray(e.hits)&&e.hits.length<=2&&e.hits.every(n=>count(n))&&
-      (e.volley===undefined||object(e.volley)&&count(e.volley.round,lookoutRules.dense.rounds)&&e.volley.round>=1&&typeof e.volley.grazed==='boolean'))) return false;
+      (e.volley===undefined||object(e.volley)&&count(e.volley.round,lookoutRules.dense.rounds)&&e.volley.round>=1))) return false;
   if(s.pirates.length){
     const place=regions[s.region].places.find(p=>p.kind==='pirate'&&p.id===s.enemyId);
     if(s.contact||!place||!s.pirates.every(p=>v.enemies[place.id]?.hits[p.patrolIndex]<(place.tier??1)))return false;
@@ -250,6 +250,7 @@ function parseWorld(raw:string|null):World|null {
       !count(p.practice.calm)||!count(p.practice.swift))return null;
     p.blueprints=Array.isArray(p.blueprints)?[...new Set(p.blueprints.filter(isBlueprint))]:[];
     p.aids=[...new Set(p.aids)];
+    if(p.harborReefCleared!==true)delete p.harborReefCleared;
     restoreOldPatrols(w.ship);
     if(!validShip(w))return null;
     restoreSlotReserves(w);
@@ -280,7 +281,7 @@ function parseWorld(raw:string|null):World|null {
     restorePost(w);
     restoreDispatch(w);
     creditQuestRewards(w);
-    issueStarterSails(w.ship);
+    issueStarterGear(w);
     syncFittings(w);
     restoreSkillSlots(w);
     if(w.ship.phase==='port'&&passengerCount(w.ship)){
@@ -320,7 +321,9 @@ function migrate(store:Storage,w:World) {
   const book=decodeLogbook(read(store,legacyKey))??readIslandCheckpoint(read(store,'fog-harbor-island-save'))?.book;
   if(book) {
     w.ship.coins=book.voyage.vouchers;
-    w.ship.inventory=packedInventory(book);
+    const inventory=packedInventory(book);
+    inventory.turtle=Math.max(inventory.turtle,w.ship.inventory.turtle);
+    w.ship.inventory=inventory;
     for(const aid of ['bearing','survey'] as const) {
       if(book.seals.some(seals=>seals.includes(aids[aid].seal)))w.progress.aids.push(aid);
     }

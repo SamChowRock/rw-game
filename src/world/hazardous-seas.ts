@@ -1,20 +1,22 @@
+import type { Difficulty } from '../game/game.ts';
 import { dangerousSeaClearance } from './outer-chapters.ts';
 import type { World } from './types.ts';
 
 type SeaHazard = {label:string; advice:string} & (
-  | {kind:'battery'; range:number; damage:number}
-  | {kind:'pirates'|'reefs'|'storm'}
+  | {kind:'battery'}
+  | {kind:'pirates'; collision:Record<Difficulty,number>}
+  | {kind:'reefs'|'storm'}
   | {kind:'wind-bands'; headings:readonly number[]}
 );
 
 export const hazardousSeas:Readonly<Partial<Record<string,SeaHazard>>>={
   裂冰峡:{
-    kind:'battery',label:'重炮封峡',range:180,damage:4,
-    advice:'绕开岸炮射界。红圈出现后立即横切，避开预判落点。',
+    kind:'battery',label:'重炮封峡',
+    advice:'冰壁炮台连发六轮。首轮预判航向，红圈锁定后横切，再看下一轮。出港前可装龟甲护板挡一次炮击。',
   },
   黑帆海峡:{
-    kind:'pirates',label:'黑帆夹击',
-    advice:'泊地的两艘海盗船会从不同方向追来。可绕过泊地、开快帆脱身，或用飞鱼回击。',
+    kind:'pirates',label:'黑帆夹击',collision:{easy:3,normal:4,hard:5},
+    advice:'两艘黑帆船会从不同方向夹击。可装快帆加速脱身、缠网拦一艘，或用飞鱼回击。',
   },
   碎浪群礁:{
     kind:'reefs',label:'连环暗礁',
@@ -22,15 +24,20 @@ export const hazardousSeas:Readonly<Partial<Record<string,SeaHazard>>>={
   },
   长雷洋:{
     kind:'storm',label:'常年暴雨',
-    advice:'整片海常年暴雨。过峡前点亮航标，留意航口的遇浪概率。',
+    advice:'整片海常年暴雨。过峡前留意遇浪概率。避雷港外有六轮岸炮，红圈定住后转舵。',
   },
   回风海:{
     kind:'wind-bands',label:'交替强风',headings:[270,90,270,90],
-    advice:'自西向东有四条风带，依次吹向西、东、西、东。跨带时跟着罗盘调整船头。',
+    advice:'自西向东有四条风带，依次吹向西、东、西、东。当心风眼港外的双岬炮台，跨带时看罗盘和炮弹落点。',
   },
 };
 
 export const hazardousEntryDamage=12;
+
+export function pirateCollisionDamage(sea:string,difficulty:Difficulty) {
+  const hazard=hazardousSeas[sea];
+  return hazard?.kind==='pirates'?hazard.collision[difficulty]:1;
+}
 
 export function hazardousPassageWarning(w:World,destination:string){
   const permit=dangerousSeaClearance(w.progress,destination),hazard=hazardousSeas[destination];

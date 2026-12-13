@@ -412,6 +412,7 @@ test('rewinding the island mail preserves the completed quest and its payout',()
 
 test('the notebook survives an older island checkpoint, cargo rewinds and the field guide pays once',()=>{
   const store=memory(),w=loadWorld(store),s=w.ship,quest='side-wildlife';
+  const starterPlates=s.inventory.turtle;
   function encounter(kind:PassageKind,region:string){
     s.region=region;s.point=[820,500];
     const sea=regions[region];
@@ -431,13 +432,13 @@ test('the notebook survives an older island checkpoint, cargo rewinds and the fi
   const saved=loadWorld(store);
   assert.equal(saved.progress.sightings.length,9);
   assert.deepEqual(saved.progress.sightings,w.progress.sightings);
-  assert.deepEqual([saved.ship.coins,saved.ship.inventory.turtle,saved.ship.inventory.dolphin],[6,1,1]);
+  assert.deepEqual([saved.ship.coins,saved.ship.inventory.turtle,saved.ship.inventory.dolphin],[6,starterPlates+1,1]);
   for(let i=0;i<2;i++){
     const restored=loadCheckpoint(store,loadWorld(store))!;
     assert.equal(restored.ship.berth,'青帆集');
     assert.deepEqual(restored.progress.sightings,w.progress.sightings);
     assert.equal(restored.progress.quests[quest],'claimed');
-    assert.deepEqual([restored.ship.coins,restored.ship.inventory.turtle,restored.ship.inventory.dolphin],[5,0,1]);
+    assert.deepEqual([restored.ship.coins,restored.ship.inventory.turtle,restored.ship.inventory.dolphin],[5,starterPlates,1]);
     assert.ok(saveWorld(store,restored));
   }
   const fresh=resetWorld(store,loadWorld(store))!;
@@ -458,6 +459,7 @@ test('notebook migration keeps the original first sea and skips invalid entries 
 
 test('an island checkpoint credits only later payouts and preserves rewards spent before the snapshot',()=>{
   const store=memory(), w=loadWorld(store);
+  const starterPlates=w.ship.inventory.turtle;
   assert.ok(startGame(w,'normal'));
   assert.ok(acceptQuest(w,'main-first'));
   assert.ok(depart(w));
@@ -480,7 +482,7 @@ test('an island checkpoint credits only later payouts and preserves rewards spen
     assert.ok(back);
     assert.deepEqual(back.progress.quests,{'main-first':'claimed','side-qingfan':'claimed'});
     assert.equal(back.ship.coins,8);
-    assert.equal(back.ship.inventory.turtle,1);
+    assert.equal(back.ship.inventory.turtle,starterPlates+1);
     assert.equal(back.ship.inventory.sailfish,2);
     assert.ok(saveWorld(store,back));
     current=loadWorld(store);
@@ -494,7 +496,7 @@ test('an island checkpoint credits only later payouts and preserves rewards spen
   assert.ok(afterSpending);
   assert.equal(afterSpending.ship.coins,0);
   assert.equal(afterSpending.ship.inventory.breaker,3);
-  assert.equal(afterSpending.ship.inventory.turtle,0);
+  assert.equal(afterSpending.ship.inventory.turtle,starterPlates);
   assert.equal(afterSpending.ship.inventory.sailfish,2);
   assert.equal(claimQuest(afterSpending,'side-qingfan'),false);
 });
@@ -514,13 +516,13 @@ test('a stale second claim cannot overwrite the winning save or reappear after s
   const winner=loadWorld(store);
   assert.equal(winner.progress.quests['main-first'],'claimed');
   assert.equal(winner.ship.coins,2);
-  assert.equal(winner.ship.inventory.turtle,1);
+  assert.equal(winner.ship.inventory.turtle,2);
 
   assert.ok(resetWorld(store,winner));
   assert.equal(saveWorld(store,first),false);
   const fresh=loadWorld(store);
   assert.deepEqual(fresh.progress.quests,{});
-  assert.deepEqual(fresh.ship.credited,['outfit/starter-sails']);
+  assert.deepEqual(fresh.ship.credited,['outfit/starter-sails','outfit/starter-shield']);
   assert.equal(fresh.ship.coins,0);
-  assert.equal(fresh.ship.inventory.turtle,0);
+  assert.equal(fresh.ship.inventory.turtle,1);
 });

@@ -1,6 +1,7 @@
 import { chaseDuration, enemyTick, moveEnemy } from '../game/enemies.ts';
 import { resolveFishingGear } from '../game/fishing.ts';
 import { bearing, distance, openWater } from './atlas.ts';
+import { pirateCollisionDamage } from './hazardous-seas.ts';
 import type { PirateContact, Place, Point, Region, Ship } from './types.ts';
 
 export const pirateRange=450;
@@ -30,11 +31,11 @@ function patrolOrigins(r:Region,ship:Point,home:Point):Point[] {
 }
 
 function movePirate(c:PirateContact|null,r:Region,home:Point,ship:Point,now:number) {
-  if(!c || c.snaredUntil>now || c.since===now)return {next:c,damage:0};
+  if(!c || c.snaredUntil>now || c.since===now)return {next:c,hit:false};
   if(c.phase==='return'){
     const position=moveEnemy(c.position,home,66);
     const docked=position===home || !openWater(r,c.position,position);
-    return {next:docked?null:{...c,position,target:home},damage:0};
+    return {next:docked?null:{...c,position,target:home},hit:false};
   }
   const position=moveEnemy(c.position,ship,chaseSpeed);
   const retreat=now-c.since>=chaseDuration || distance(ship,home)>homeLimit ||
@@ -42,7 +43,7 @@ function movePirate(c:PirateContact|null,r:Region,home:Point,ship:Point,now:numb
   const hit=!retreat && distance(position,ship)<15;
   const next:PirateContact={...c,position:retreat?c.position:position,
     target:retreat||hit?home:ship,phase:retreat||hit?'return':'chase'};
-  return {next,damage:Number(hit)};
+  return {next,hit};
 }
 
 export function pirateCombat(s:Ship,r:Region,place:Place,now:number) {
@@ -61,16 +62,16 @@ export function pirateCombat(s:Ship,r:Region,place:Place,now:number) {
 
   const targets=(record?.hits??[]).map((hits,index)=>{
     const current=s.pirates.find(p=>p.patrolIndex===index)??null;
-    const {next,damage}=movePirate(current,r,home,s.point,now);
+    const {next,hit}=movePirate(current,r,home,s.point,now);
     const before=current?.position??home;
-    return {current,next,damage,before,after:next?.position??before,atSea:!!current,hits,snaredUntil:current?.snaredUntil??0};
+    return {current,next,hit,before,after:next?.position??before,atSea:!!current,hits,snaredUntil:current?.snaredUntil??0};
   });
   if(s.net || s.shots.length)Object.assign(s,resolveFishingGear(s,targets,tier,now,now-enemyTick));
 
-  let damage=0,sunk=false;
+  let collisions=0,sunk=false;
   s.pirates=[];
   for(const [index,target] of targets.entries()){
-    const {current,next,hits,snaredUntil}=target;
+    const {current,next,hit,hits,snaredUntil}=target;
     if(hits!==record.hits[index]){
       record.hits[index]=hits;
       if(hits>=tier)sunk=true;
@@ -80,12 +81,13 @@ export function pirateCombat(s:Ship,r:Region,place:Place,now:number) {
       s.pirates.push({...current,snaredUntil});
     }else if(next){
       s.pirates.push(next);
-      damage+=target.damage;
-      if(current.phase==='chase' && next.phase==='return' && !target.damage)s.voyage.escaped=true;
+      if(hit)collisions++;
+      else if(current.phase==='chase' && next.phase==='return')s.voyage.escaped=true;
     }
   }
-  if(damage){
-    s.hp=Math.max(0,s.hp-damage);
+  if(collisions){
+    const damage=Math.min(s.hp,collisions*pirateCollisionDamage(r.id,s.difficulty));
+    s.hp-=damage;
     s.message='海盗撞中船舷，船体损失 '+damage+' 点。';
   }else if(sunk)s.message=hostileShore(s,place)?'已击沉一艘海盗船。':'海盗船已全部击沉，泊地恢复中立。';
   s.enemyId=s.pirates.length?place.id:null;

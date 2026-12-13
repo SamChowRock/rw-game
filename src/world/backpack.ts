@@ -3,17 +3,25 @@ import { chartFragment, chartFragmentUseReason, useChartFragment } from './chart
 import { button, choices, el, select, write } from './dom.ts';
 import { createDiscardControls } from './discard-controls.ts';
 import { createGearGrid, type BagItem } from './gear-grid.ts';
-import { atShipyard, canFit, fit, maxFitQuantity, slotCapacity, slotQuantity } from './harbor.ts';
+import { atShipyard, canFit, fit, fitEmptySlot, maxFitQuantity, slotCapacity, slotQuantity } from './harbor.ts';
 import { gearEffects } from './labels.ts';
+import { passageSpare, takePassageSpare } from './passage-gear.ts';
 import { chartFragmentCount } from './shop-ledger.ts';
 import { blueprintIds, hasFitting, shipSlots } from './ship-upgrades.ts';
 import type { World } from './types.ts';
 
 export function backpackControls(act:(command:(w:World)=>unknown)=>void){
-  const updateGrid=createGearGrid();
+  let shownWorld:World|undefined;
+  const updateGrid=createGearGrid(id=>{
+    if(shownWorld&&atShipyard(shownWorld))act(w=>fitEmptySlot(w,id));
+  });
   const updateDiscard=createDiscardControls(act);
   const bag=el<HTMLDialogElement>('backpack-dialog'),use=button('use-chart-fragment'),result=el('chart-fragment-result');
-  let shownWorld:World|undefined;
+  const spare=button('take-passage-spare');
+  spare.onclick=()=>{
+    act(takePassageSpare);
+    if(spare.hidden)el('bag-items-title').focus();
+  };
   use.onclick=()=>act(w=>{
     useChartFragment(w);
     write('chart-fragment-result',w.ship.message);
@@ -39,6 +47,9 @@ export function backpackControls(act:(command:(w:World)=>unknown)=>void){
     const ship=w.ship;
     if(!bag.open||w!==shownWorld)write('chart-fragment-result','');
     shownWorld=w;
+    const spareId=passageSpare(w);
+    spare.hidden=!spareId;
+    if(spareId)write('take-passage-spare','补领'+gear[spareId].name+' ×1');
     const items=skillIds.filter(id=>ship.inventory[id]>0||ship.loadout.includes(id));
     const bagItems:BagItem[]=[...items];
     const fragments=chartFragmentCount(w);

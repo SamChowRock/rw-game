@@ -1,17 +1,19 @@
 import { createGPU } from './gpu.js';
 import { paintReefWaters } from './chart-ink.ts';
 import { Mesh } from './mesh.js';
-import { distance, regions, sight, westBayLamp, westBayLookout, withinLane } from '../world/atlas.ts';
+import { distance, harborReef, regions, sight, westBayLamp, withinLane } from '../world/atlas.ts';
 import { cellSize, isRescuedRaft, nextKnownExit } from '../world/survey.ts';
 import { activeBearing, keeperRaft, nearbyRaft } from '../world/sailing.ts';
 import { gateTide, linkedTrunks, litTideGate, moonWidth } from '../world/lighthouse.ts';
 import { shipLimit } from '../world/ship-upgrades.ts';
 import { missingChartQuest } from '../world/quests.ts';
-import { enemyRange, lookoutRules, lookoutShot, shellRadius } from '../world/encounters.ts';
+import { reefBeacon } from '../world/passage-gear.ts';
+import { enemyRange, lookoutRules, batteryShot, shellRadius } from '../world/encounters.ts';
 import { hostileShore } from '../world/pirates.ts';
 import { activeSeaMonster } from '../world/sea-monster.ts';
 import { hazardRadius, passageCatalog, type DepartingFisher, type PassageKind } from '../world/passage-events.ts';
-import { soundingHalfAngle, soundingRadius } from '../world/sounding.ts';
+import { sightedHarborReef } from '../world/passage-gear.ts';
+import { activeSounding, soundingHalfAngle, soundingRadius } from '../world/sounding.ts';
 import { placeName } from '../world/labels.ts';
 import { windFor, windMotion } from '../world/wind.ts';
 import { shotPoint } from '../game/fishing.ts';
@@ -185,10 +187,10 @@ function site(c:Pen,w:World,r:Region,p:Place,scale:number,rescueTarget:Place|und
       if(p.kind==='island')flag(c,false);
       if(p.kind==='pirate'||p.kind==='fort'){
         if(hostileShore(s,p)){
-          if(p.id!==westBayLookout||!s.voyage.enemies[p.id]?.confronted||s.enemyId===p.id){
+          if(p.kind==='pirate'||!s.voyage.enemies[p.id]?.confronted||s.enemyId===p.id){
             c.setLineDash([4,6]);ring(c,0,0,enemyRange(p.id),'#f597708a',1.3);c.setLineDash([]);
           }
-          if(p.id===westBayLookout){
+          if(p.kind==='fort'){
             c.save();c.rotate(Math.atan2(s.point[1]-p.point[1],s.point[0]-p.point[0]));
             ring(c,0,0,7,'#62675d',1,true);ring(c,0,0,7,'#293b3e',1.5);
             line(c,[[0,0],[10,0]],'#293b3e',5);line(c,[[1,-1],[10,-1]],'#b7b5a3',1.4);c.restore();
@@ -201,6 +203,11 @@ function site(c:Pen,w:World,r:Region,p:Place,scale:number,rescueTarget:Place|und
     case 'beacon':{
       const lit=!!w.progress.lights[p.id],col=lit?'#ffde8a':'#a8e9df';
       c.setLineDash([2,6]);ring(c,0,0,45,col+'9e');c.setLineDash([]);
+      if(!lit&&p.id===reefBeacon){
+        for(const [x,y] of [[-15,9],[11,12],[18,3]]){
+          line(c,[[x-4,y],[x,y-5],[x+3,y]],'#d6b290',1.7);
+        }
+      }
       const diamond=outline([[0,-10],[8,0],[0,10],[-8,0]]);
       if(lit){ring(c,0,0,15,'#ffe6a126',1,true);c.fillStyle=col;c.fill(diamond);}
       else{c.fillStyle='#204e59';c.fill(diamond);}
@@ -525,7 +532,7 @@ function drawSeaMonster(c:Pen,s:Ship,scale:number,seconds:number){
   const belowWake=13+Math.max(0,-Math.sin(angle))*32;
   label(c,chasing?'追击海怪':'逼近的水迹',x,y+belowWake+10/scale,scale);
 }
-function drawLookoutShell(c:Pen,shot:NonNullable<ReturnType<typeof lookoutShot>>,[x,y]:Point){
+function drawBatteryShell(c:Pen,shot:NonNullable<ReturnType<typeof batteryShot>>,[x,y]:Point){
   const [ox,oy]=shot.contact.position;
   const radius=lookoutRules.radius;
   c.save();
@@ -555,9 +562,9 @@ function drawLookoutShell(c:Pen,shot:NonNullable<ReturnType<typeof lookoutShot>>
 function actionEffects(c:Pen,w:World,wind:Weather){
   const s=w.ship,[x,y]=s.point,now=s.voyage.ms,contact=s.contact;
   if(contact){
-    const incoming=lookoutShot(w);
+    const incoming=batteryShot(w);
     if(incoming){
-      for(const target of incoming.targets)drawLookoutShell(c,incoming,target);
+      for(const target of incoming.targets)drawBatteryShell(c,incoming,target);
     }
     else if(contact.phase==='warning'||contact.phase==='impact'){
       const [tx,ty]=contact.target;
@@ -606,8 +613,8 @@ function actionEffects(c:Pen,w:World,wind:Weather){
 }
 
 function drawSounding(c:Pen,s:Ship,r:Region,scale:number){
-  const scan=s.voyage.sounding;
-  if(!scan||scan.region!==r.id||s.voyage.ms>=scan.until)return;
+  const scan=activeSounding(s);
+  if(!scan)return;
   const [x,y]=scan.origin,start=scan.heading-soundingHalfAngle,end=scan.heading+soundingHalfAngle;
   const sector=new Path2D();
   sector.moveTo(x,y);sector.arc(x,y,soundingRadius,start,end);sector.closePath();
@@ -771,6 +778,7 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
     drawLinkedLights(c,w,r,seconds);
     drawLampWaters(c,w,r,scale,seconds);
     c.setLineDash([2,6]);ring(c,...s.point,sight,'#d9ead78f',.9);c.setLineDash([]);
+    if(sightedHarborReef(w)!==undefined)label(c,'封港礁',...harborReef.point,scale);
     const known=w.progress.charts[r.id]?.places??[],rescueTarget=nearbyRaft(w),keeper=keeperRaft(w);
     for(const p of r.places){
       if(p.kind==='reef'||p.kind==='seamark'||isRescuedRaft(w.progress,p))continue;

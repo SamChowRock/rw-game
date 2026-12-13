@@ -26,7 +26,7 @@ test('sounding detects a hidden reef edge in uncharted water even when every ver
   const scan=s.voyage.sounding!;
   assert.deepEqual(scan.reefIds,['潮门湾/reef/4']);
   assert.equal(scan.region,s.region);
-  assert.equal(scan.until,5000);
+  assert.equal(scan.until,9000);
   assert.equal(s.readyAt.soundReefs,25000);
   s.point[0]+=50;s.heading=Math.PI;
   assert.deepEqual(scan.origin,[893,812]);
@@ -35,6 +35,22 @@ test('sounding detects a hidden reef edge in uncharted water even when every ver
   const reef=regions[s.region].places.find(p=>p.id==='潮门湾/reef/4')!;
   assert.equal(chartShowsPlace(w.progress,s.region,reef),false);
   assert.equal(cast(w,0),false);
+});
+
+test('a breaker can clear a still-unlit reef during the eight-second sounding, without revealing it on the chart',()=>{
+  const w=withSounding([893,812]),s=w.ship;
+  s.loadout[1]='breaker';s.inventory.breaker=1;
+  assert.equal(cast(w,1),false);
+  assert.equal(s.inventory.breaker,1);
+  assert.ok(cast(w,0));
+  const expired=structuredClone(w);expired.ship.voyage.ms=9000;
+  assert.equal(cast(expired,1),false);
+  s.voyage.ms=8000;
+  assert.ok(cast(w,1));
+  assert.deepEqual(s.voyage.cleared,['潮门湾/reef/4']);
+  assert.equal(s.inventory.breaker,0);
+  const reef=regions[s.region].places.find(p=>p.id==='潮门湾/reef/4')!;
+  assert.equal(chartShowsPlace(w.progress,s.region,reef),false);
 });
 
 test('sounding includes contact on both 45-degree rays and at 120 units, with clear water just outside',()=>{

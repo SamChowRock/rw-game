@@ -35,6 +35,39 @@ const sources=[
   ['calmSeas',/避雷港.*第二十章.*长雷换防/],
 ] as const;
 
+test('西湾邮埠提示在首航前装护板，航海快捷键可以展开一件护板',async t=>{
+  const page=await enterGame(t);
+  assert.match(await page.locator('#brief').innerText(),/龟甲护板/);
+  await page.locator('#quest-action').click();
+  await page.keyboard.press('b');
+  await page.locator('#bag-items [data-gear=turtle]').hover();
+  assert.match(await page.getByRole('tooltip').innerText(),/岸炮命中或触礁/);
+  await page.selectOption('#equip-0','turtle');
+  await page.locator('#backpack-close').click();
+  await page.locator('#action').click();
+  await page.keyboard.press('Shift+Digit1');
+  assert.match(await page.locator('#feedback').innerText(),/龟甲护板已展开/);
+  await page.keyboard.press('b');
+  assert.equal(await page.locator('#bag-items [data-gear=turtle]').count(),0);
+});
+
+test('停港单击已获得的船具或技能可装进空槽，抛弃模式优先',async t=>{
+  const page=await enterGame(t);
+  await page.keyboard.press('b');
+  const item=page.locator('#bag-items [data-gear=sailfish]');
+  await page.locator('#discard-toggle').click();
+  await item.click();
+  assert.ok(await page.locator('#discard-dialog').isVisible());
+  assert.equal(await page.locator('#equip-0').inputValue(),'');
+  await page.locator('#discard-cancel').click();
+  await page.locator('#discard-toggle').click();
+  await item.click();
+  assert.equal(await page.locator('#equip-0').inputValue(),'sailfish');
+  assert.equal(await page.locator('#equip-count-0').inputValue(),'2');
+  await page.locator('#bag-skills [data-gear=cruise]').click();
+  assert.equal(await page.locator('#equip-1').inputValue(),'cruise');
+});
+
 test('开局可用鼠标和键盘查阅全部十种技能的来源，只有已学技能可以装配',async t=>{
   const page=await enterGame(t);
   await page.keyboard.press('b');
@@ -108,6 +141,8 @@ test('友岛交接后可换下放艇救人，学到抛钩时原格点亮且两�
   assert.equal(await page.locator('#equip-0').inputValue(),'grapple');
   assert.equal(await page.locator('#equip-1 option[value=grapple]').count(),0);
   assert.match(await grapple.innerText(),/槽一/);
+  await page.locator('#bag-skills [data-gear=cruise]').click();
+  assert.equal(await page.locator('#equip-1').inputValue(),'cruise');
   await page.click('#backpack-close');
   await page.getByRole('button',{name:'返回船上',exact:true}).click();
   await page.getByRole('button',{name:'离岸续航',exact:true}).click();

@@ -41,7 +41,7 @@ test('海上补漏只花实际修复所需的补给，靠岛后不能重复使�
   assert.ok(board(w));assert.ok(castOff(w));assert.equal(cast(w,0),false);
   const port=portLocation('潮门港');
   s.point=[...port.place.point];assert.ok(arrive(w,port.place.id));assert.ok(depart(w));
-  s.hp=6;assert.ok(cast(w,0));assert.deepEqual([s.hp,s.supplies],[9,33]);
+  s.hp=6;assert.ok(cast(w,0));assert.deepEqual([s.hp,s.supplies],[10,32]);
   s.latch=null;s.point=[...port.place.point];assert.ok(arrive(w,port.place.id));assert.ok(depart(w));
   s.hp=11;assert.ok(cast(w,0));assert.deepEqual([s.hp,s.supplies],[12,35]);
 });
@@ -59,10 +59,10 @@ test('放艇救人只拖一人，单独记载乘客、减速并消耗三人份�
   const w=towThirdSurvivor(),s=w.ship;
   assert.equal(s.aboard,2);assert.equal(s.voyage.towedSurvivor,'西湾救生圈2');
   assert.ok(w.progress.rescued.includes('西湾救生圈2'));assert.equal(cast(w,0),false);
-  near(windFor(w).fullDrive,24);near(s.speed,24);
+  near(windFor(w).fullDrive,27);near(s.speed,27);
   s.point=[800,480];s.anchorUntil=5000;s.heading=0;steer(w,0);
-  step(w,4000);near(s.speed,24);near(s.point[0],896);assert.equal(s.supplies,35);
-  s.boostUntil=s.voyage.ms+4000;near(windFor(w).fullDrive,72);
+  step(w,4000);near(s.speed,27);near(s.point[0],908);assert.equal(s.supplies,35);
+  s.boostUntil=s.voyage.ms+4000;near(windFor(w).fullDrive,81);
 });
 
 for(const where of ['岛','灯','港'] as const)test('放艇救人的拖艇在'+where+'与舱内乘客一起交接',()=>{

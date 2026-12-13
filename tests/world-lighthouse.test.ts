@@ -3,7 +3,7 @@ import { cruiseHeading, openWaterMotion, windFor } from "../src/world/wind.ts";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { arrive, newWorld, depart } from '../src/world/harbor.ts';
-import { flash, step } from '../src/world/sailing.ts';
+import { cast, flash, step } from '../src/world/sailing.ts';
 import { observe, worldCoverage } from '../src/world/survey.ts';
 import type { Point, World } from '../src/world/types.ts';
 import { steerAlong } from './world-pilot.ts';
@@ -192,7 +192,7 @@ test('a second strait answers on either shore, with benefits only along the conn
   const lamp=regions[s.region].places.find(p=>p.kind==='beacon'&&p.id==='双帆灯')!;
   s.point=lamp.point;s.voyage.ms=2000;
   w.progress.lights['北风灯']='lit';
-  assert.ok(flash(w));assert.match(s.message,/北风灯回闪/);
+  s.shield=true;assert.ok(flash(w));assert.match(s.message,/北风灯回闪/);
   assert.equal(windFor(w).linked,false);
   s.region='潮门湾';s.point=[1000,600];
   assert.equal(windFor(structuredClone(w)).linked,true);
@@ -222,3 +222,18 @@ test('linked lights assist full sail in following, beam and head winds, includin
   s.heading=cruiseHeading(s,storm,0);
   near(openWaterMotion(s,storm,drive).velocity[1],0);
 });
+
+for(const region of ['潮门湾','浮标群岛']){
+  test(region+' 双帆灯首次贴礁校灯需要展开护板，错过绿区可以再试',()=>{
+    const lamp=regions[region].places.find(p=>p.kind==='beacon'&&p.id==='双帆灯')!;
+    const w=sailing(region,lamp.point),s=w.ship;
+    s.loadout[0]='turtle';s.inventory.turtle=1;s.voyage.ms=2000;
+    assert.equal(flash(w),false);
+    assert.match(s.message,/龟甲/);assert.equal(s.inventory.turtle,1);
+    assert.ok(cast(w,0));s.voyage.ms=0;
+    assert.equal(flash(w),false);assert.ok(s.shield);
+    s.voyage.ms=2000;assert.ok(flash(w));assert.equal(s.shield,false);
+    assert.equal(s.hp,12);assert.equal(w.progress.lights[lamp.id],'perfect');
+    s.aboard=1;assert.ok(flash(w));assert.equal(s.aboard,0);
+  });
+}

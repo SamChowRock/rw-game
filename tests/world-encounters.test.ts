@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { baseSpeed, distance, landAt, portLocation, regions, village } from '../src/world/atlas.ts';
-import { lookoutShot } from '../src/world/encounters.ts';
+import { batteryShot } from '../src/world/encounters.ts';
 import { depart, fit, newWorld } from '../src/world/harbor.ts';
 import { cast, flash, nearbyRaft, steer, step } from '../src/world/sailing.ts';
 import { passageCue } from '../src/world/passage-events.ts';
@@ -147,8 +147,39 @@ function nearLookout(health = 12, lit = false) {
   return w;
 }
 
-for (const difficulty of ['easy', 'normal', 'hard'] as const) {
-  test(`the west bay crossing takes one barrage graze before reaching the dark lamp on ${difficulty}`, () => {
+test('staying inside successive dark barrages can sink an undamaged ship', () => {
+  const w = nearLookout(), s = w.ship;
+  step(w, 1000);
+  assert.equal(s.hp, 10, 'the opening barrage costs two hull points on normal');
+  step(w, 1900);
+  assert.equal(s.hp, 7, 'the next marked impact causes its own damage');
+  step(w, 5700);
+  assert.equal(s.phase, 'lost');
+  assert.equal(s.hp, 0);
+});
+
+test('an activated hull plate prevents the first lethal barrage without counting as a dodge', () => {
+  const w = newWorld('normal'), s = w.ship;
+  assert.ok(fit(w, 0, 'turtle'));
+  assert.ok(depart(w));
+  Object.assign(s, { point: [lookout().point[0], 500], hp: 2, anchorUntil: 60000 });
+  step(w, 100);
+  const bare = structuredClone(w);
+  assert.ok(cast(w, 0));
+  step(w, 1000);
+  step(bare, 1000);
+  assert.equal(bare.ship.phase, 'lost', 'fitting alone has no effect until the plate is activated');
+  assert.equal(s.phase, 'sailing');
+  assert.equal(s.hp, 2);
+  assert.equal(s.shield, false);
+  assert.equal(s.voyage.evadedShell, false);
+  assert.match(s.message, /龟甲护板.*挡/);
+  step(w, 1900);
+  assert.equal(s.phase, 'lost', 'the next barrage needs a fresh plate or a dodge');
+});
+
+for (const [difficulty,opening] of [['easy',1],['normal',2],['hard',3]] as const) {
+  test(`the west bay crossing can outrun the subsequent dark barrages on ${difficulty}`, () => {
     const w = newWorld(difficulty), s = w.ship, fort = lookout();
     const start = portLocation('西湾邮埠').place.point, finish = portLocation('引航港').place.point;
     const lamp = regions[village].places.find(p => p.id === '湾口灯')!;
@@ -170,7 +201,7 @@ for (const difficulty of ['easy', 'normal', 'hard'] as const) {
         if (c.phase === 'warning') launches.push(c.since);
         if (c.phase === 'impact' && !firstHit) {
           assert.ok(s.point[0] < lamp.point[0] - 45);
-          assert.equal(s.hp, 11);
+          assert.equal(s.hp, 12-opening);
           assert.equal(s.voyage.evadedShell, false);
           firstHit = true;
         }
@@ -180,7 +211,7 @@ for (const difficulty of ['easy', 'normal', 'hard'] as const) {
     assert.equal(s.lastPort, '引航港');
     assert.ok(firstHit);
     assert.ok(launches.length >= 3, 'several dense rounds fit into a straight crossing');
-    assert.equal(s.settlement?.health, 7, 'one graze and four points from the dark fog');
+    assert.equal(s.settlement?.health, 8-opening, 'opening damage and four points from the dark fog');
     assert.ok(w.progress.seals['引航港']?.includes('net'));
   });
 }
@@ -207,29 +238,10 @@ test('a previously lit Bay Lamp leaves a slow, dodgeable single shot', () => {
   assert.ok(s.voyage.evadedShell);
 });
 
-test('a dark-lamp barrage spends its one hull point once, even on a stationary or critically damaged ship', () => {
-  for (const health of [12, 1]) {
-    const w = nearLookout(health), s = w.ship;
-    step(w, 1000);
-    assert.equal(s.contact?.phase, 'impact');
-    assert.equal(s.hp, Math.max(1, health - 1));
-    step(w, 20000);
-    assert.equal(s.contact, null);
-    assert.equal(s.hp, Math.max(1, health - 1));
-    assert.equal(s.voyage.evadedShell, false);
-    s.point = [lookout().point[0] + 280, 500];
-    step(w, 500);
-    s.point = [lookout().point[0], 500];
-    step(w, 7000);
-    assert.equal(s.contact, null);
-    assert.equal(s.phase, 'sailing');
-  }
-});
-
 test('a captain inside a marked outer splash has not dodged the barrage', () => {
   const w = nearLookout(), s = w.ship;
   step(w, 2000);
-  const shot = lookoutShot(w)!;
+  const shot = batteryShot(w)!;
   assert.equal(shot.phase, 'locked');
   assert.equal(shot.targets.length, 3);
   const outer = shot.targets[0];
@@ -238,7 +250,7 @@ test('a captain inside a marked outer splash has not dodged the barrage', () => 
   step(w, shot.remainingMs);
   assert.equal(s.contact?.phase, 'impact');
   assert.equal(s.voyage.evadedShell, false);
-  assert.equal(s.hp, 11);
+  assert.equal(s.hp, 7);
 });
 
 test('sailing clear ends the sparse volley and the lookout shore lets a novice turn back to open water', () => {
@@ -257,12 +269,12 @@ test('sailing clear ends the sparse volley and the lookout shore lets a novice t
   assert.ok(distance(s.point, fort.point) > 45);
 });
 
-test('a fast sail crossing still takes its opening graze in the dark', () => {
+test('a fast sail crossing still takes the opening hit in the dark', () => {
   const w = newWorld('normal'), s = w.ship;
   assert.ok(fit(w, 0, 'sailfish')); assert.ok(depart(w));
   s.point = [lookout().point[0] - 160, 500]; s.speed = baseSpeed; s.anchorUntil = 10000;
   steer(w, 0); assert.ok(cast(w, 0)); step(w, 2200);
-  assert.equal(s.hp, 11);
+  assert.equal(s.hp, 10);
   assert.ok(s.point[0] < regions[village].places.find(p => p.id === '湾口灯')!.point[0]);
 });
 
@@ -272,27 +284,77 @@ for (const [at, rating] of [[2000, 'perfect'], [2900, 'lit']] as const) {
     assert.ok(depart(w));
     s.point = [1475, 482]; s.anchorUntil = 60000;
     step(w, at);
-    assert.equal(s.hp, 11);
-    assert.equal(lookoutShot(w)?.targets.length, 3);
+    assert.equal(s.hp, 10);
+    assert.equal(batteryShot(w)?.targets.length, 3);
     assert.ok(flash(w)); assert.equal(w.progress.lights['湾口灯'], rating);
-    assert.equal(lookoutShot(w)?.targets.length, 1);
+    assert.equal(batteryShot(w)?.targets.length, 1);
     assert.equal(s.contact?.phase, 'warning');
     assert.equal(s.contact?.since, at, 'any pending dense shot is withdrawn');
     assert.match(s.message, /炮火/);
     step(w, 3900); assert.equal(s.contact?.phase, 'warning');
     step(w, 100); assert.equal(s.contact?.phase, 'impact');
-    assert.equal(s.hp, 11, 'relieving the barrage does not reset the damage cap');
+    assert.equal(s.hp, 8, 'the new single shot uses the lit-lamp damage');
   });
 }
 
 test('lighting the lamp after the last barrage lands leaves the water clear', () => {
   const w = newWorld('normal'), s = w.ship;
   assert.ok(depart(w));
-  s.point = [1475, 482]; s.anchorUntil = 60000;
-  step(w, 14500);
-  assert.equal(s.contact?.phase, 'impact'); assert.equal(lookoutShot(w)?.round, 8);
+  s.point = [1445, 482]; s.anchorUntil = 60000;
+  step(w, 1100);
+  // Alternate between two spots outside each other's splash but inside the gun's range.
+  for(let round=2;round<=8;round++){
+    step(w, 1000);
+    assert.equal(batteryShot(w)?.phase, 'locked');
+    s.point=[round%2===0?1475:1445,482];
+    step(w, 900);
+  }
+  assert.equal(s.contact?.phase, 'impact'); assert.equal(batteryShot(w)?.round, 8);
+  assert.equal(s.hp, 10);
   assert.ok(flash(w));
   assert.equal(s.contact, null);
   step(w, 5000);
   assert.equal(s.contact, null);
 });
+
+// These are navigable points on the chapter approaches, outside the beaches and reefs.
+for(const [region,point,normalDamage] of [
+  ['裂冰峡',[1560,1380],4],['珊瑚泻湖',[1225,1210],3],
+  ['长雷洋',[1510,1270],4],['回风海',[1650,1200],4],
+] as const)for(const [difficulty,adjustment] of [['easy',-1],['normal',0],['hard',1]] as const){
+  test(region+' '+difficulty+' 主航道的连射能从满船体打沉，龟甲只挡一轮',()=>{
+    const damage=normalDamage+adjustment;
+    const w=newWorld(difficulty),s=w.ship;
+    assert.ok(fit(w,0,'turtle'));assert.ok(depart(w));
+    Object.assign(s,{region,point:[...point],anchorUntil:60000});
+    step(w,100);
+    assert.ok(batteryShot(w),region+' enters the battery firing lane');
+    const guarded=structuredClone(w);
+    assert.ok(cast(guarded,0));
+    for(let i=1;i<=Math.ceil(12/damage);i++){
+      for(let ms=0;ms<5000&&s.hp===12-(i-1)*damage;ms+=100){
+        step(w,100);step(guarded,100);
+      }
+      assert.equal(s.hp,Math.max(0,12-i*damage));
+      assert.equal(guarded.ship.hp,12-(i-1)*damage);
+    }
+    assert.equal(s.phase,'lost');assert.equal(guarded.ship.phase,'sailing');
+    assert.equal(guarded.ship.shield,false);
+  });
+}
+
+for(const [region,point,heading,damage] of [
+  ['长雷洋',[1510,1270],0,4],['回风海',[1650,1200],-Math.PI/2,4],['珊瑚泻湖',[1225,1210],0,3],
+] as const){
+  test(region+' 红圈锁定后从低速起步，快帆能在同样风况下抢出落点',()=>{
+    const w=newWorld('normal'),s=w.ship;
+    assert.ok(fit(w,0,'sailfish'));assert.ok(depart(w));
+    Object.assign(s,{region,point:[...point],heading,seed:1});
+    step(w,700);assert.equal(batteryShot(w)?.phase,'locked');
+    const boosted=structuredClone(w);
+    steer(w,heading);steer(boosted,heading);assert.ok(cast(boosted,0));
+    step(w,1400);step(boosted,1400);
+    assert.equal(s.hp,12-damage);assert.equal(boosted.ship.hp,12);
+    assert.ok(boosted.ship.voyage.evadedShell);
+  });
+}

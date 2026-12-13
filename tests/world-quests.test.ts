@@ -94,6 +94,7 @@ test('each of the ten new charts follows its regional commission, with Far Star 
 
 test('a new captain must accept a chapter in port and return to claim its reward',async()=>{
   const w=newWorld('normal');
+  const starterPlates=w.ship.inventory.turtle;
   assert.deepEqual(w.progress.quests,{});
   const {questJournal,acceptQuest,claimQuest}=await import('../src/world/quests.ts');
   const first=()=>questJournal(w).find(q=>q.id==='main-first');
@@ -110,7 +111,7 @@ test('a new captain must accept a chapter in port and return to claim its reward
   assert.equal(fit(w,0,'aboutFace'),false);
   assert.ok(depart(w));assert.equal(claimQuest(w,'main-first'),false);
   dock(w,'西湾邮埠');assert.equal(claimQuest(w,'main-first'),true);
-  assert.equal(w.ship.coins,2);assert.equal(w.ship.inventory.turtle,1);
+  assert.equal(w.ship.coins,2);assert.equal(w.ship.inventory.turtle,starterPlates+1);
   assert.ok(fit(w,0,'aboutFace'));
   assert.match(first()!.reward,/收帆掉头/);
   assert.equal(claimQuest(w,'main-first'),false);assert.equal(w.ship.coins,2);

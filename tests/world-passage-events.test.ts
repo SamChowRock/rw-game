@@ -2,20 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { baseSpeed, distance, landAt, portLocation, regions, startPort, village } from '../src/world/atlas.ts';
 import { arrive, depart, fit, newWorld } from '../src/world/harbor.ts';
-import { skillIds } from '../src/game/campaign.ts';
+import { basicItems, skillIds } from '../src/game/campaign.ts';
+import { lookoutShot } from '../src/world/encounters.ts';
 import { acceptQuest, claimQuest, questJournal } from '../src/world/quests.ts';
-import { step } from '../src/world/sailing.ts';
+import { cast, step } from '../src/world/sailing.ts';
 import { advancePassage, passageCatalog, passageCue, usePassageFind, type PassageKind } from '../src/world/passage-events.ts';
 import { steerAlong } from './world-pilot.ts';
 import type { Point } from '../src/world/types.ts';
 
 function sailVillage(seed:number) {
   const w=newWorld('normal'), s=w.ship;
+  assert.ok(fit(w,0,'turtle'));assert.ok(fit(w,1,'sailfish'));
   depart(w);
   s.seed=seed;
   const origin:Point=[...s.point], destination:Point=[2850,500];
   const seen=new Map<number,{kind:PassageKind;point:Point;seconds:number}>();
+  let throughLookout=false;
   while(s.phase==='sailing' && s.voyage.ms<230000) {
+    if(!throughLookout&&lookoutShot(w)?.phase==='covering'){
+      assert.ok(cast(w,0));assert.ok(cast(w,1));throughLookout=true;
+    }
     steerAlong(w,origin,destination);
     step(w,250);
     for(const event of s.voyage.passage?.active??[]) {
@@ -238,15 +244,15 @@ test('salvaged cargo immediately stacks one item in the bag and can only be fitt
 
 test('cargo overwhelmingly drops basic market items, with occasional specialist consumables',()=>{
   const w=openWater('cargo'),s=w.ship,state=s.voyage.passage!;
-  state.random=68214;const initial=s.inventory.sailfish;
+  state.random=68214;const initial={...s.inventory};
   for(let i=0;i<10000;i++){
     state.active=[{kind:'cargo',point:[...s.point],expiresAt:45000+i}];
     assert.ok(usePassageFind(w));
   }
-  assert.equal(Object.values(s.inventory).reduce((sum,n)=>sum+n,0),10000+initial);
-  const basic=s.inventory.sailfish-initial+s.inventory.turtle+s.inventory.breaker;
+  assert.equal(skillIds.reduce((sum,id)=>sum+s.inventory[id]-initial[id],0),10000);
+  const basic=basicItems.reduce((sum,id)=>sum+s.inventory[id]-initial[id],0);
   assert.ok(basic>9400&&basic<9600);
-  assert.ok(skillIds.every(id=>s.inventory[id]>0));
+  assert.ok(skillIds.every(id=>s.inventory[id]>initial[id]));
 });
 
 test('sightings fill a persistent field guide and count toward an optional port commission even before acceptance',()=>{

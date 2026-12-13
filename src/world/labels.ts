@@ -1,4 +1,4 @@
-import { aids, type Gear, type Skill } from '../game/campaign.ts';
+import { aids, worldGearTuning, type Gear, type Skill } from '../game/campaign.ts';
 import { nextKnownExit, oceanLights, oceanRegions, worldCoverage } from './survey.ts';
 import { village } from './atlas.ts';
 import { hazardousEntryDamage } from './hazardous-seas.ts';
@@ -24,17 +24,17 @@ export const sealHints:Partial<Record<Skill,string>>={
   ray:'几位守灯人都在等下一批乘客。',
 };
 export const gearEffects:Record<Gear,string>={
-  breaker:'清除船头前方最近的一片已照明、已测到的暗礁水域，本航次可以安全通过。',
+  breaker:'清除前方一片已点灯测绘或刚探出的暗礁，本航次有效。可永久清开浪齿埠入口的封港礁。',
   sailfish:'每槽最多装三面，每次消耗一面。发动后 '+fastSail.duration/1000+' 秒内，推进速度上限升为本船常速的 '+fastSail.multiplier+' 倍。持续掌舵或保持巡航会逐渐加速，从静止约需 2 秒加满。手动航行时松舵会减速。',
-  turtle:'护住船底，抵挡下一次触礁的伤害。',
-  dolphin:'把下一次救援范围扩大到整个视野。按 E 接起最近的一人。',
-  ray:'为信号灯蓄能，下次成功点亮一座暗灯时额外获得 150 分。',
-  windlass:'抵消风力 1.5 秒。松舵可止漂，掌舵仍可转向和加速。',
+  turtle:'展开护板，抵挡下一次岸炮命中或触礁的伤害。双帆灯首次校灯时要靠它护住船底。',
+  dolphin:'见到遇险者后可扩大下一次救援的范围。按 E 接起视野内最近的一人。',
+  ray:'下一盏暗灯的发信绿区两侧各加 '+worldGearTuning.signalWindowBonus/1000+' 秒，点亮时额外获得 150 分。帆羽灯首次点亮需要蓄能。',
+  windlass:'抵消风力 '+worldGearTuning.windlassDuration/1000+' 秒。松舵可稳住船，掌舵仍可转向和加速。',
   flyingfish:'沿船头发射鱼群，每轮三尾，每次命中削减海盗船一点耐久。一舱共三轮，轮间装填 8 秒。',
   net:'在船位放下浮标，最多停留 7 秒。最先触网的一艘海盗船会暂时停住，浮标随即消失。',
   cruise:'靠近航线时发动，邮船会顺着船头接入航线，自动通过弯道和岔口。已选目的地且航路已测通时会驶向标记。手动掌舵可随时接管。',
-  survey:aids.survey.effect+'。',
-  bearing:'找回见过的灯塔，补点暗灯或交接乘客。在有小地图的海区发动，沿船旁的青色箭头掌舵。默认找最近的已知航标，出海按 J 可换目标。指引持续 5 秒。',
+  survey:aids.survey.effect+'，并报出最近一处新港口或航标的方向和距离。',
+  bearing:'沿青色箭头找已发现的航标。目视航行时也可测本区航标。跨区测距需两端小地图和已走过的航路。按 J 可换目标，指引持续 5 秒。',
   aboutFace:aids.aboutFace.effect,
   grapple:aids.grapple.effect,
   patchHull:aids.patchHull.effect,

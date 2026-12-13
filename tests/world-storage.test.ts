@@ -260,7 +260,7 @@ test('a paused single shot retains its target while reloading restores the lit l
   assert.ok(saveWorld(store,w));assert.ok(depart(w));
   Object.assign(w.ship,{point:[fort.point[0],500],seed:22,anchorUntil:40000});
   step(w,7300);
-  assert.equal(w.ship.hp,11);
+  assert.equal(w.ship.hp,10);
   assert.equal(w.ship.contact?.phase,'warning');
   const held=structuredClone(w.ship.contact);w.ship.phase='paused';
   assert.equal(saveWorld(store,w),false);
@@ -271,7 +271,7 @@ test('a paused single shot retains its target while reloading restores the lit l
   assert.deepEqual(w.ship.contact,held);assert.equal(w.ship.voyage.ms,7300);
   w.ship.phase='sailing';step(w,2200);
   assert.equal(w.ship.contact?.phase,'impact');assert.deepEqual(w.ship.contact?.target,held.target);
-  assert.equal(w.ship.hp,11);
+  assert.equal(w.ship.hp,8);
   step(w,1400);assert.equal(w.ship.contact?.phase,'warning');
   step(w,6000);assert.equal(w.ship.contact,null);assert.equal(w.ship.voyage.evadedShell,false);
 });
@@ -451,6 +451,7 @@ test('unexpected and repeated sea names in a saved stack cannot complete a fitti
 
 test('old pending finds keep their rolled bonus on a missing local page across reloads',()=>{
   const store=memory(),w=newWorld('normal');
+  const starterPlates=w.ship.inventory.turtle;
   depart(w);ashore(w);
   const s=w.ship;
   s.voyage.passage={random:123,remaining:220,bag:[],recent:[],active:[
@@ -467,7 +468,7 @@ test('old pending finds keep their rolled bonus on a missing local page across r
   assert.ok(board(resumed));assert.ok(castOff(resumed));resumed.ship.point=[820,500];
   assert.ok(usePassageFind(resumed));assert.ok(usePassageFind(resumed));
   assert.deepEqual(resumed.ship.fragments,{dryLocker:['潮门湾'],bracing:['潮门湾']});
-  assert.equal(resumed.ship.coins,1);assert.equal(resumed.ship.inventory.turtle,1);
+  assert.equal(resumed.ship.coins,1);assert.equal(resumed.ship.inventory.turtle,starterPlates+1);
 
   Object.assign(s,{phase:'port',region:village,berth:'西湾邮埠',point:[...portLocation('西湾邮埠').place.point]});
   store.setItem(auto,JSON.stringify(w));
@@ -484,6 +485,7 @@ test('old pending finds keep their rolled bonus on a missing local page across r
 
 test('an old island find uses the current world’s port and quest records when restored',()=>{
   const store=memory(),w=loadWorld(store);
+  const starterPlates=w.ship.inventory.turtle;
   assert.ok(startGame(w,'normal'));assert.ok(depart(w));
   const island=regions['北汊水道'].places.find(p=>p.id==='杉木坞')!;
   Object.assign(w.ship,{region:'北汊水道',phase:'ashore',berth:island.id,point:[...island.point]});
@@ -500,7 +502,7 @@ test('an old island find uses the current world’s port and quest records when 
   assert.equal(back.ship.voyage.passage!.active[0].fragment,'dryLocker');
   assert.ok(board(back));assert.ok(castOff(back));assert.ok(usePassageFind(back));
   assert.deepEqual(back.ship.fragments,{...guaranteed,dryLocker:['北汊水道']});
-  assert.equal(back.ship.inventory.breaker,1);assert.equal(back.ship.inventory.turtle,1);
+  assert.equal(back.ship.inventory.breaker,1);assert.equal(back.ship.inventory.turtle,starterPlates+1);
 });
 
 test('a saved find finishes its fitting, while an island rewind keeps quest-backed pages and restores ordinary partials',()=>{

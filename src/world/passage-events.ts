@@ -1,6 +1,6 @@
-import { basicItems, fish, itemGrade, skillIds, type Skill } from '../game/campaign.ts';
-import { coastDistance, distance, fogAt, landAt, regions, segmentsTouch, sight, village, westBayLookout } from './atlas.ts';
-import { lookoutRules } from './encounters.ts';
+import { basicItems, fish, itemGrade, skillIds, worldGearTuning, type Skill } from '../game/campaign.ts';
+import { coastDistance, distance, fogAt, landAt, regions, segmentsTouch, sight, village } from './atlas.ts';
+import { enemyRange } from './encounters.ts';
 import { activeSeaMonster, monsterRules } from './sea-monster.ts';
 import { observe } from './survey.ts';
 import { collectFragment, localBlueprints, shipLimit, type Blueprint } from './ship-upgrades.ts';
@@ -50,7 +50,7 @@ export interface PassageState {
 
 export const findRadius=45, hazardRadius=19, lowSupplies=6;
 export const grappleMarkerMs=1200;
-const grappleRange=120;
+const {grappleRange}=worldGearTuning;
 const rowingSpeed=14, fisherHullRadius=18;
 export const passageFamilies:readonly Family[]=['find','wildlife','hazard'];
 const finds:readonly PassageKind[]=['mailbag','cargo','fisher'];
@@ -109,8 +109,8 @@ function drawKind(state:PassageState,r:Region,supplies:number):PassageKind {
 function openSite(r:Region,from:Point,p:Point) {
   if(Math.min(p[0],r.width-p[0],p[1],r.height-p[1])<55 || fogAt(r,p))return false;
   if(r.places.some(site=>{
-    if(site.id===westBayLookout)return distance(p,site.point)<lookoutRules.range+findRadius;
-    const clearance=site.kind==='pirate'||site.kind==='fort'?145:site.kind==='raft'||site.kind==='reef'?92:115;
+    if(site.kind==='fort')return distance(p,site.point)<Math.max(145,enemyRange(site.id)+findRadius);
+    const clearance=site.kind==='pirate'?145:site.kind==='raft'||site.kind==='reef'?92:115;
     return distance(p,site.point)<clearance;
   }))return false;
   if(r.land.some(coast=>coastDistance(r,p,coast.id)<45))return false;
@@ -235,17 +235,24 @@ function ropeReaches(r:Region,from:Point,to:Point) {
   return !r.land.some(({polygon})=>polygon.some((b,i)=>segmentsTouch(from,to,b,polygon[(i+1)%polygon.length])));
 }
 
-export function useGrapple(w:World):boolean {
-  const s=w.ship,v=s.voyage,state=v.passage;
-  if(s.phase!=='sailing')return false;
+export function grappleTarget(w:World) {
+  const s=w.ship,v=s.voyage;
+  if(s.phase!=='sailing')return;
   let best:{event:PassageEvent; gap:number; refill:number}|undefined;
-  for(const event of state?.active??[]){
+  for(const event of v.passage?.active??[]){
     if(event.expiresAt<=v.ms||event.kind!=='mailbag'&&event.kind!=='cargo'&&event.kind!=='supplyBarrel')continue;
     const gap=distance(s.point,event.point);
     if(gap>grappleRange||best&&gap>=best.gap)continue;
     const refill=findRefill(w,event);
     if(refill!==undefined&&ropeReaches(regions[s.region],s.point,event.point))best={event,gap,refill};
   }
+  return best;
+}
+
+export function useGrapple(w:World):boolean {
+  const s=w.ship,v=s.voyage,state=v.passage;
+  if(s.phase!=='sailing')return false;
+  const best=grappleTarget(w);
   if(!state||!best){
     s.message=grappleRange+' 单位内没有钩绳能直达的可打捞物。';
     return false;

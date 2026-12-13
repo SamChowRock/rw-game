@@ -242,12 +242,29 @@ test('passing a raft leaves it for a return trip; each rescue command boards at 
 });
 test('the dolphin whistle extends manual rescue range until the player accepts a raft',()=>{
   const w=atSea(),s=w.ship;
-  s.point=[290,590];s.anchorUntil=10000;s.loadout[0]='dolphin';s.inventory.dolphin=1;
+  s.point=[290,656];s.anchorUntil=10000;s.loadout[0]='dolphin';s.inventory.dolphin=1;
+  assert.equal(cast(w,0),false);
+  assert.equal(s.inventory.dolphin,1);
+  s.point=[290,590];
   assert.ok(cast(w,0));step(w,1000);
   assert.deepEqual([s.escort,s.aboard],[true,0]);
   s.point=[290,660];assert.equal(rescue(w),false);assert.ok(s.escort);
   s.point=[290,590];assert.ok(rescue(w));
   assert.deepEqual([s.escort,s.aboard,w.progress.rescued],[false,1,['西湾救生圈0']]);
+});
+
+test('an electric ray charge turns a near miss into an ordinary lighting without widening perfection',()=>{
+  const w=atSea(),s=w.ship;
+  s.point=[1475,482];s.voyage.ms=499;
+  s.loadout[0]='ray';s.inventory.ray=1;
+  assert.equal(flash(w),false);
+  assert.ok(cast(w,0));
+  assert.equal(flash(w),false);assert.ok(s.charge);
+  s.voyage.ms=500;
+  assert.ok(flash(w));
+  assert.equal(w.progress.lights[westBayLamp.id],'lit');
+  assert.equal(s.voyage.score,250);
+  assert.equal(s.charge,false);
 });
 test('rescued people stay off the water on later voyages, including after a lost ship returns',()=>{
   const w=atSea(),s=w.ship;
@@ -278,7 +295,7 @@ test('rations track passengers, off-route travel and fractional use across hando
 });
 test('the afterglow seal counts deliveries made to two previously lit beacons',()=>{
   const w=atSea(),s=w.ship,r=regions['潮门湾'];
-  s.region=r.id;s.voyage.ms=2000;
+  s.region=r.id;s.voyage.ms=2000;s.shield=true;
   const lamps=r.places.filter(p=>p.kind==='beacon');
   for(const lamp of lamps){
     s.point=[...lamp.point];s.aboard=1;
@@ -604,15 +621,12 @@ test('rangefinder can measure a discovered lamp in another sea through a previou
   assert.match(bearingReadout(w),/先.*引航水道航口.*距北风灯/);
 });
 
-test('automatic rangefinding measures the nearest known beacon anew on every cast',()=>{
+test('rangefinding in a sea without its local chart measures the nearest discovered local beacon',()=>{
   const w=atSea(),s=w.ship,r=regions['潮门湾'];
   s.region=r.id;w.progress.visited.push(r.id);s.loadout[0]='bearing';
   const [north,south]=r.places.filter(p=>p.kind==='beacon');
   for(const p of [north,south])observe(w.progress,r.id,p.point);
   s.point=[...north.point];
-  assert.equal(cast(w,0),false);
-  assert.match(s.message,/小地图/);
-  w.progress.quests['main-first']='claimed';
   assert.ok(cast(w,0));
   assert.equal(s.bearingId,null);
   assert.equal(activeBearing(w)?.id,north.id);
@@ -623,6 +637,15 @@ test('automatic rangefinding measures the nearest known beacon anew on every cas
   assert.ok(cast(w,0));
   assert.equal(s.bearingId,null);
   assert.equal(activeBearing(w)?.id,south.id);
+});
+
+test('lookout identifies a newly surveyed local harbor by direction even without its regional chart',()=>{
+  const w=atSea(),s=w.ship;
+  Object.assign(s,{region:'红树水巷',point:[1280,220],loadout:['survey',null]});
+  w.progress.visited.push(s.region);
+  assert.ok(cast(w,0));
+  assert.match(s.message,/向南.*红树渡/);
+  assert.ok(w.progress.charts[s.region].places.includes('红树渡'));
 });
 
 test('测距没有目标时提示如何发现航标，发现后能立即重试',()=>{

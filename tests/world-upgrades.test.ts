@@ -80,6 +80,7 @@ test('fast sails must be fitted, come from fishing boats and refill to two in po
 
 test('farming the starter sea and claiming the tutorial yields just one hull page',()=>{
   const w=newWorld('normal'),s=w.ship;
+  const initialStock=Object.values(s.inventory).reduce((sum,count)=>sum+count,0);
   assert.match(questJournal(w)[0].reward,/船腹斜撑.*西湾新手村/);
   assert.ok(acceptQuest(w,'main-first'));assert.ok(depart(w));
   s.seed=181;s.point=[820,500];
@@ -99,7 +100,7 @@ test('farming the starter sea and claiming the tutorial yields just one hull pag
   assert.ok(crates>40&&boats>40);
   assert.deepEqual(offers,['bracing']);
   assert.equal(s.coins,crates);
-  assert.equal(Object.values(s.inventory).reduce((sum,count)=>sum+count,0),2+crates+boats);
+  assert.equal(Object.values(s.inventory).reduce((sum,count)=>sum+count,0),initialStock+crates+boats);
   assert.deepEqual(s.fragments,{bracing:[village]});
   const turtles=s.inventory.turtle;
   dock(w);assert.ok(claimQuest(w,'main-first'));
@@ -160,6 +161,7 @@ test('every quest awards exactly its listed regional pages after calling at the 
   for(const [quest,pages] of Object.entries(rewards)){
     const w=newWorld('normal');
     w.progress.quests[quest]='claimed';
+    w.progress.harborReefCleared=true;
     for(const sea of Object.values(regions))dock(w,sea.places.find(p=>p.kind==='port')!.id);
     assert.deepEqual(w.ship.fragments,pages,quest);assert.deepEqual(w.progress.blueprints,[],quest);
   }
