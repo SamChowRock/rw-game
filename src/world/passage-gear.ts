@@ -1,5 +1,5 @@
 import { fish, type Skill } from '../game/campaign.ts';
-import { distance, harborReef, sight } from './atlas.ts';
+import { distance, harborReef, sight, startPort } from './atlas.ts';
 import type { Progress, World } from './types.ts';
 
 export const reefBeacon='双帆灯';
@@ -15,8 +15,15 @@ export function sightedHarborReef(w:World){
   if(gap<=sight)return gap;
 }
 
+export function firstOutfitDue(w:World){
+  const p=w.progress;
+  return !!p.pilotLessons&&!p.pilotLessons.outfit&&!p.tutorial&&p.quests['main-first']==='active'&&
+    w.ship.phase==='port'&&w.ship.berth===startPort;
+}
+
 export function passageSpare(w:World):Skill|undefined {
   const {ship:s,progress:p}=w;
+  if(firstOutfitDue(w)&&!s.inventory.turtle)return 'turtle';
   if(s.phase==='port'&&(s.berth==='南帆港'||s.berth==='浮标站')&&
     p.quests['main-first']==='claimed'&&!p.lights[reefBeacon]&&!s.inventory.turtle)return 'turtle';
   if(s.phase==='port'&&(s.berth==='珊瑚港'||s.berth==='鹰嘴渡')&&

@@ -4,6 +4,7 @@ import test from 'node:test';
 import { context } from 'esbuild';
 import { chromium } from 'playwright-core';
 import { depart, newWorld } from '../../src/world/harbor.ts';
+import { readPilotIntro } from './pilot-intro.ts';
 
 test('game commands, text editing and the title menu coexist with Vimium', { timeout: 60000 }, async t => {
   assert.ok(process.env.VIMIUM_DIR, 'Set VIMIUM_DIR to the unpacked Vimium extension directory.');
@@ -31,6 +32,7 @@ test('game commands, text editing and the title menu coexist with Vimium', { tim
   await page.click('#choose-game');
   await page.click('#start-game');
   await page.locator('#scene[data-phase="port"]').waitFor();
+  await readPilotIntro(page);
 
   const atlas = page.locator('#atlas-dialog');
   await page.keyboard.press('f');

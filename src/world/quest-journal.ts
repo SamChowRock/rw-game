@@ -1,6 +1,6 @@
 import { button, el, write } from './dom.ts';
 import { canChoosePostRoute, choosePostRoute, firstPostChapter, postRoutes, replyPost } from './post.ts';
-import { acceptQuest, claimQuest, questJournal, type QuestEntry } from './quests.ts';
+import { claimQuest, questJournal, type QuestEntry } from './quests.ts';
 import type { Ship, World } from './types.ts';
 
 const stateLabel:Record<QuestEntry['state'],string>={
@@ -35,7 +35,7 @@ function actionLabel(q:QuestEntry){
   if(q.kind==='archive')return '补领原海图奖励';
   if(q.id===firstPostChapter.id&&q.canClaim)return '递交首封信并领奖';
   if(q.id===replyPost.id)return q.canClaim?'交回信':'捎上回信';
-  return q.canClaim?'交付并领奖':q.kind==='side'?'领取支线':'领取主线';
+  return q.canClaim?'交付并领奖':'领取「'+q.title+'」';
 }
 
 function record(q:QuestEntry){
@@ -72,6 +72,7 @@ function record(q:QuestEntry){
 export function createQuestJournal(
   act:(command:(w:World)=>unknown)=>void,
   confirmAction:(title:string,detail:string,proceed:()=>void)=>void,
+  receiveQuest:(id:string)=>void,
 ){
   const journal=el('quest-journal'),feature=el('quest-current'),title=el('quest-title');
   const action=button('quest-action'),track=button('quest-track'),history=el('quest-history');
@@ -80,9 +81,13 @@ export function createQuestJournal(
 
   for(const route of postRoutes){
     const pick=document.createElement('button'),name=document.createElement('strong'),course=document.createElement('span');
-    pick.type='button';name.textContent=route.name;course.textContent=route.home+' → '+route.lamp+' → '+route.port;
+    pick.type='button';name.textContent='选'+route.name;course.textContent=route.home+' → '+route.lamp+' → '+route.port;
     pick.append(name,course);
-    pick.onclick=()=>{act(w=>choosePostRoute(w,route.id));title.focus({preventScroll:true});};
+    pick.onclick=()=>confirmAction('确认选择'+route.name+'邮路？',
+      route.home+'（取信港） → '+route.lamp+'（入口灯） → '+route.port+'（收件港）。确认后，本局将固定走这条邮路。取消可返回比较。',()=>{
+        act(w=>choosePostRoute(w,route.id));
+        title.focus({preventScroll:true});
+      });
     postalChoices.append(pick);
   }
 
@@ -91,9 +96,10 @@ export function createQuestJournal(
     if(e.code==='Space'&&e.target instanceof HTMLElement&&e.target.closest('summary,button'))e.stopPropagation();
   });
   function submit(q:QuestEntry,trigger:HTMLButtonElement){
+    if(q.canAccept){receiveQuest(q.id);return;}
     const focused=document.activeElement===trigger;
-    act(w=>q.canClaim?claimQuest(w,q.id):acceptQuest(w,q.id));
-    if(focused)(current?title:el('quest-history-label')).focus({preventScroll:true});
+    act(w=>claimQuest(w,q.id));
+    if(focused&&(document.activeElement===trigger||document.activeElement===document.body))(current?title:el('quest-history-label')).focus({preventScroll:true});
   }
   action.onclick=()=>{if(current)submit(current,action);};
 
@@ -112,23 +118,30 @@ export function createQuestJournal(
     journal.hidden=!rows.length;
     feature.hidden=!current;
     track.hidden=!current;
-    postalChoices.hidden=current?.id!==firstPostChapter.id||!canChoosePostRoute(w);
+    const choosingPost=current?.id===firstPostChapter.id&&canChoosePostRoute(w);
+    postalChoices.hidden=!choosingPost;
     if(current){
       const q=current;
-      feature.dataset.state=q.state;
+      const prompt=q.canAccept||choosingPost||(q.id==='main-first'&&q.canClaim);
+      feature.dataset.state=track.dataset.state=q.state;
       feature.dataset.kind=track.dataset.kind=q.kind;
-      track.dataset.state=q.state;
-      write('quest-kind',kindLabel(q));write('quest-state',stateLabel[q.state]);
-      write('quest-title',q.title);write('quest-goal',q.goal);write('quest-progress',q.progress);
+      feature.toggleAttribute('data-prompt',prompt);
+      track.toggleAttribute('data-prompt',prompt);
+      write('quest-kind',choosingPost?kindLabel(q)+' · '+q.title:kindLabel(q));
+      write('quest-state',choosingPost?q.progress:stateLabel[q.state]);
+      write('quest-title',choosingPost?'为首封信选一条邮路':q.title);
+      write('quest-goal',choosingPost?'先比较取信、点灯和交信的地点。选中邮路后，再确认本局的路线。':q.goal);
+      write('quest-progress',q.progress);
+      el('quest-progress').hidden=choosingPost;
       write('quest-hint',q.nextStop?'下一站　'+q.nextStop+'。'+q.hint:'下一步　'+q.hint);
+      el('quest-hint').hidden=prompt;
       write('quest-reward','奖励　'+payout(q));
       write('quest-desk','领奖地点　'+q.location);
       action.hidden=!q.canAccept&&!q.canClaim;
       if(!action.hidden)write('quest-action',actionLabel(q));
-      if(!track.hidden){
-        write('quest-track-title',(q.kind==='side'?'支线':q.kind==='archive'?'旧海图':'主线')+' · '+q.title);
-        write('quest-track-progress',q.nextStop?'下一站 '+q.nextStop:q.state==='ready'?'待交付':q.state==='available'?'待领取':q.progress);
-      }
+      write('quest-track-title',(q.kind==='side'?'支线':q.kind==='archive'?'旧海图':'主线')+' · '+q.title);
+      const progress=q.nextStop?'下一站 '+q.nextStop:q.state==='ready'?'待交付':q.state==='available'?'待领取':q.progress;
+      write('quest-track-progress',choosingPost?'打开任务 · 选邮路':q.canAccept?'打开任务':progress);
     }
     const localList=el('quest-local');
     localList.hidden=!local.length;
@@ -152,12 +165,12 @@ export function createQuestJournal(
       if(q.canAccept||q.canClaim){
         const b=document.createElement('button');
         b.type='button';b.dataset.quest=q.id;b.textContent=q.canClaim?'交付并取得小地图':'选择'+q.title;
-        const submit=()=>{
-          act(w=>q.canClaim?claimQuest(w,q.id):acceptQuest(w,q.id));
+        const claim=()=>{
+          act(w=>claimQuest(w,q.id));
           (el('quest-routes').hidden?el('quest-title'):el('quest-routes-label')).focus({preventScroll:true});
         };
-        b.onclick=q.canClaim?submit:()=>confirmAction('选定'+q.title,
-          '确认后，本局另外两份绘图委托将锁定，对应海域可凭目视航行。险海通行许可随主线开放。交付「'+q.title+'」可获得'+q.charts.join('、')+'的小地图。',submit);
+        b.onclick=q.canClaim?claim:()=>confirmAction('选定'+q.title,
+          '确认后，本局另外两份绘图委托将锁定，对应海域可凭目视航行。险海通行许可随主线开放。交付「'+q.title+'」可获得'+q.charts.join('、')+'的小地图。',()=>receiveQuest(q.id));
         row.lastElementChild!.append(b);
       }
       return row;

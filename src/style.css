@@ -200,6 +200,20 @@ button{cursor:pointer;font-weight:600;touch-action:manipulation}button:hover:ena
 #lamp-water{border-left:3px solid #edc47d;color:#fff1c9;line-height:1.45}
 #passage-cue[data-family=wildlife] strong{color:#b2e4d8}
 #passage-cue[data-family=hazard]{border-color:#e5a36e}
+#context-tip{max-width:27em;border-left:3px solid #e6b65d;padding:6px 10px;border-radius:4px;background:#143c40ef;color:#f9efd6;font-size:13px;line-height:1.5}
+#context-tip b{color:#ffda89;margin-right:.65em}
+.context-tip-target{position:relative;box-shadow:0 0 0 2px #f5c675}
+body:not(:has(dialog[open],#pilot-coach:not([hidden]))) :is(#passage-use,#station-toggle).context-tip-target::before{
+  content:"⬇︎" / "";position:absolute;bottom:100%;left:50%;margin-left:-14px;width:28px;
+  color:#ffdb7b;font:800 28px/1 system-ui;text-shadow:0 1px 4px #172b25;pointer-events:none;
+}
+@media(prefers-reduced-motion:no-preference){
+  :is(#passage-use,#station-toggle).context-tip-target::before{animation:find-pointer .85s ease-in-out infinite}
+}
+@keyframes find-pointer{50%{transform:translateY(-5px)}}
+body:has(dialog[open],#pilot-coach:not([hidden])) #context-tip{display:none}
+body:has(dialog[open],#pilot-coach:not([hidden])) .context-tip-target{box-shadow:none}
+.map:has(#context-tip:not([hidden])) #quest-track[data-prompt]::before{display:none}
 .scene-bar{display:flex;align-items:center;justify-content:space-between;gap:6px 16px;padding:7px max(var(--gutter),env(safe-area-inset-right)) max(7px,env(safe-area-inset-bottom)) max(var(--gutter),env(safe-area-inset-left));background:#10353bf2;border-top:1px solid #86a59b70;line-height:1.4}
 .scene-shortcuts{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;flex:none;max-width:100%;margin-left:auto}
 .scene-shortcuts button{background:#1b484b;border-color:#759b91;color:#f3efd7;font-size:12px;padding:6px 9px;white-space:nowrap}
@@ -300,25 +314,31 @@ button{cursor:pointer;font-weight:600;touch-action:manipulation}button:hover:ena
 #quest-journal{display:grid;gap:5px;min-width:0}
 #quest-current{display:grid;gap:5px;padding:10px 12px 12px;border:1px solid #becbb9;border-left:3px solid var(--teal);border-radius:5px;background:#eff2e8}
 #quest-current[data-state=ready]{border-left-color:#9d652c;background:#f6efdd}
-.quest-meta,.quest-terms{display:flex;align-items:baseline;justify-content:space-between;gap:5px 10px;flex-wrap:wrap}
+.quest-meta{display:flex;align-items:center;justify-content:space-between;gap:5px 10px;flex-wrap:wrap}
 .quest-meta,#quest-progress,.quest-payout,#quest-journal dd{font-size:12px;line-height:1.5}
 .quest-meta{color:var(--teal);font-weight:650}
 #quest-current[data-state=ready] #quest-state{color:#895422}
 #quest-local>div{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:5px 10px;border:1px solid var(--line);border-radius:5px}
 #quest-local details{min-width:0;border:0;padding:0}
 #quest-local p{font-size:12px;line-height:1.5;color:var(--muted);margin-top:4px}
-#quest-local button{flex:none;padding:4px 9px;font-size:12px;color:var(--teal)}
+#quest-local button{flex:none;max-width:60%;padding:6px 10px;font-size:13px;color:var(--teal)}
 #quest-title{font-size:22px;line-height:1.3}
 #quest-goal,#quest-hint{color:var(--ink);font-size:13px}
 #quest-progress{font-variant-numeric:tabular-nums;font-weight:650;color:var(--teal)}
-.quest-terms{margin-top:3px;align-items:center}
 .quest-payout{display:grid;gap:2px;color:var(--muted)}
 #quest-action{min-height:40px;padding:6px 13px;background:var(--teal);border-color:var(--teal);color:#fbf7e9;font-size:14px}
 #quest-action:hover:enabled{background:#104944}
-#quest-post-routes{display:grid;gap:4px}
-#quest-post-routes button{display:flex;align-items:baseline;gap:10px;padding:6px 9px;text-align:left}
-#quest-post-routes strong{color:var(--teal)}
-#quest-post-routes span{font-size:12px}
+#quest-post-routes{display:grid;gap:6px;margin:3px 0;scroll-margin:8px}
+#quest-post-routes button{
+  display:flex;align-items:center;gap:10px;padding:0 5px 0 0;min-height:40px;text-align:left;
+  background:#fff6e0;color:#193f40;border-color:#e2bc73;
+}
+#quest-post-routes button:hover{background:#ffe6aa}
+#quest-post-routes strong{
+  align-self:stretch;display:grid;place-items:center;padding:0 10px;white-space:nowrap;
+  background:#f3cd86;color:#313a2c;border-radius:4px 0 0 4px;
+}
+#quest-post-routes span{font-size:13px}
 #quest-journal dl{display:grid;gap:7px}
 #quest-journal dl>div{padding:3px 0 4px 9px;border-left:2px solid var(--line)}
 #quest-journal dt{font-weight:650;font-size:14px}
@@ -328,10 +348,50 @@ button{cursor:pointer;font-weight:600;touch-action:manipulation}button:hover:ena
 #quest-track-progress{display:inline-block;color:#e2eddd;font-weight:500;font-variant-numeric:tabular-nums}
 #quest-current[data-kind=main]{border-left:4px solid #ad762a;background:#f9f0d9}
 #quest-current[data-kind=main] .quest-meta{color:#79501d}
+.map:not([data-phase=port],[data-phase=ashore]) #brief{order:-1}
+#quest-current[data-prompt]{
+  padding:15px 17px;gap:8px;border:1px solid #526e61;border-top:4px solid #cea25b;
+  background:#193f40;color:#fbf3dd;
+}
+#quest-current[data-prompt] .quest-meta{color:#f1daaa}
+#quest-current[data-prompt] #quest-title{font-size:26px}
+#quest-current[data-prompt] #quest-goal{color:#f4f2e3;font-size:14px}
+#quest-current[data-prompt] #quest-state,#quest-current[data-state=active] #quest-state{
+  padding:2px 9px;border-radius:3px;background:#f4da9f;color:#45351d;font-weight:750;
+}
+#quest-current[data-state=active]:not([data-prompt]) #quest-state{color:#245347;background:#daead9}
+#quest-current[data-state=active]:not([data-prompt]) #quest-state::before{content:"✓ ";font-weight:800}
+#quest-current[data-state=active] #quest-hint{
+  padding:8px 10px;border-left:3px solid #447869;background:#e5eddf;font-weight:600;
+}
+#quest-current[data-prompt] #quest-action{
+  margin-block:2px;min-height:44px;background:#f3cd86;border-color:#e8ba69;color:#303a2d;font-size:16px;
+}
+#quest-current[data-prompt] #quest-action:hover{background:#ffe1a5}
+#quest-current[data-prompt] :focus-visible{outline-color:#ffedc1;outline-offset:2px}
+#quest-current[data-prompt] #quest-progress,#quest-current[data-prompt] .quest-payout{color:#c6d7c9}
 #quest-track[data-kind=main]{border:1px solid #efc477;border-left-width:4px;background:#25413d;color:#ffe8ad}
 #quest-track[data-kind=main][data-state=available],#quest-track[data-kind=main][data-state=ready]{background:#f8d795;color:#4d371b}
 #quest-track[data-kind=main][data-state=available] span,#quest-track[data-kind=main][data-state=ready] span{color:inherit}
 #quest-track::after{content:" ›";padding-left:3px}
+#quest-track[data-prompt]{position:relative;padding:9px 12px;background:#f6dda7;color:#48351d;font-size:15px;border-color:#ddba78}
+#quest-track[data-prompt] #quest-track-progress{margin-left:5px;padding-left:7px;border-left:1px solid #a48752;color:inherit;font-weight:700}
+.station-open:has(#station-overview[aria-pressed=true]) #quest-track[data-prompt]{display:none}
+#quest-track[data-prompt]::after{content:none}
+body:not(:has(dialog[open],#pilot-coach:not([hidden]))) .map:not(.station-open) #quest-track[data-prompt]::before,
+.map:not(.station-open) #quest-track.coach-arrow::before{
+  content:"⬅︎" / "";position:absolute;left:100%;top:50%;margin-top:-20px;
+  width:40px;line-height:40px;text-align:center;font-family:system-ui,sans-serif;font-size:38px;font-weight:800;
+  color:#ffdc80;text-shadow:0 2px 4px #162820,2px 0 #493618,-2px 0 #493618,0 -2px #493618;
+  animation:var(--quest-pointer-motion,none);
+}
+@keyframes quest-pointer-hop{
+  0%,100%{transform:translateX(12px)}
+  50%{transform:translateX(-1px)}
+}
+@media(prefers-reduced-motion:no-preference){
+  #scene{--quest-pointer-motion:quest-pointer-hop .9s ease-in-out infinite}
+}
 #quest-route-list button{margin-top:6px;padding:5px 10px;color:var(--teal)}
 #chart-needed{max-width:14em;color:#ffe4aa}
 #departure-dialog{width:min(380px,94vw)}
@@ -339,6 +399,59 @@ button{cursor:pointer;font-weight:600;touch-action:manipulation}button:hover:ena
 #departure-dialog p{margin:3px 0 16px}
 #departure-dialog .toolbar{margin-top:9px;justify-content:space-between}
 #departure-dialog .toolbar button{font-size:13px}
+#depart-back[hidden] + #depart-skip{width:100%;font-size:15px}
+#quest-dialog,#sailing-guide{
+  position:fixed;inset:auto 0 clamp(20px,5vh,64px);margin:0 auto;
+  width:min(810px,91vw);padding:0;border:2px solid #c8a96e;border-radius:10px;
+  background:#f9f3e3;box-shadow:0 0 0 4px #143936,0 14px 60px #051d26aa;
+}
+#quest-dialog[open],#sailing-guide[open]{display:grid;grid-template-columns:clamp(170px,24vw,218px) 1fr}
+#quest-dialog::backdrop{background:#08222ab8;backdrop-filter:blur(2px)}
+#sailing-guide::backdrop{background:#08222a96}
+#sailing-guide[data-step=rescue]::backdrop{background:radial-gradient(circle at center,transparent 110px,#08222a96 235px)}
+#quest-dialog[data-kind=intro]{bottom:clamp(94px,13vh,132px)}
+#quest-dialog[data-tour-target]::backdrop{background:transparent;backdrop-filter:none}
+#scene:has(#quest-dialog[open][data-tour-target]) .pilot-target{
+  position:relative;z-index:4;outline:3px solid #ffd37a;outline-offset:3px;
+  box-shadow:0 0 0 6px #173c3b,0 0 0 150vmax #071e27b8;
+}
+#scene:has(#quest-dialog[open][data-tour-target]) .pilot-target::after{
+  content:"";position:absolute;left:50%;bottom:calc(100% + 10px);margin-left:-12px;
+  width:24px;height:28px;background:#ffd37a;pointer-events:none;
+  clip-path:polygon(34% 0,66% 0,66% 49%,100% 49%,50% 100%,0 49%,34% 49%);
+}
+#scene:has(#quest-dialog[open][data-tour-target]) #ship-readings.pilot-target::after{
+  bottom:auto;top:calc(100% + 10px);rotate:180deg;
+}
+@media(prefers-reduced-motion:no-preference){
+  #quest-dialog[open][data-kind=intro]{animation:pilot-arrival .48s ease-out}
+  .pilot-target::after{animation:pilot-point .85s ease-in-out infinite alternate}
+}
+@keyframes pilot-point{to{transform:translateY(-6px)}}
+@keyframes pilot-arrival{
+  from{opacity:0;transform:translateY(80px) scale(.96)}
+  68%{opacity:1;transform:translateY(-9px)}
+  to{transform:none}
+}
+.quest-speaker{
+  --portrait:url('./assets/harbor-pilot-cat.jpg');
+  display:flex;align-items:end;border-right:2px solid #c8a96e;
+  background:linear-gradient(0deg,#082e31fb,transparent 36%),var(--portrait) center top/cover;
+}
+#quest-dialog[data-kind=side] .quest-speaker{--portrait:url('./assets/harbor-pilot-dog.jpg')}
+.quest-speaker figcaption{width:100%;padding:10px;text-align:center;color:#ffe4aa;font:700 20px var(--serif)}
+.quest-conversation{display:grid;grid-template-rows:auto 1fr auto;gap:14px;min-height:218px;padding:18px 26px}
+.quest-conversation header,.quest-conversation footer{display:flex;align-items:center;gap:12px}
+.quest-conversation header{padding-bottom:10px;border-bottom:1px solid #d8c79e}
+.quest-conversation header span{color:var(--teal);font-size:14px;white-space:nowrap}
+.quest-conversation h2{font-size:23px}
+.quest-conversation p{color:var(--ink);font-size:18px;line-height:1.7}
+.quest-conversation footer{justify-content:flex-end}
+#quest-page{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+.quest-conversation .primary{width:auto;min-width:140px;padding:9px 18px;color:#fff1c9;background:var(--teal);border-color:#124944}
+.quest-conversation .primary:hover:enabled{background:#104742}
+#sailing-guide-key{padding:1px 5px;border:1px solid currentColor;border-radius:3px}
+#sailing-guide .game-keys:focus-visible+button{outline:3px solid #ac6925;outline-offset:3px}
 #feedback{font-size:13px;color:#e1ecdf}#feedback:empty,#bearing-output:empty{display:none}
 #alert,#save-status{border-left:3px solid #b46d32;padding:5px 10px;color:#794320;background:#f2e8d7}
 #alert{padding:4px 8px;border-color:#ffb16b;background:#62351eee;color:#fff2d9;font-size:12px}
@@ -531,7 +644,7 @@ button[aria-pressed=true]{background:var(--ink);color:white}
   #brief{font-size:13px;line-height:1.42}
   #quest-current{gap:3px;padding:6px 8px}
   #quest-title{font-size:19px}.quest-meta,#quest-progress,.quest-payout{line-height:1.35}
-  #quest-goal,#quest-hint{line-height:1.42}.quest-terms{margin-top:2px}
+  #quest-goal,#quest-hint{line-height:1.42}
   #quest-action{min-height:34px;padding:5px 10px}
 }
 @media (orientation:portrait) and (max-width:540px) and (max-height:690px){
@@ -549,3 +662,37 @@ button[aria-pressed=true]{background:var(--ink);color:white}
   .station-open:is([data-phase=port],[data-phase=ashore]) .hud-bottom{flex-direction:column;align-items:flex-start;gap:3px}
   .station-open:is([data-phase=port],[data-phase=ashore]) .helm-controls{max-width:100%;margin:0}
 }
+
+/* The pilot points to live controls, including controls inside a modal backpack. */
+.pilot-avatar,.coach-portrait{background:#244642 url('./assets/harbor-pilot-cat.jpg') center 25%/cover}
+.scene-shortcuts #pilot-consult{flex:none;width:39px;height:39px;padding:0;border:2px solid #e9c780;border-radius:50%;background:#244642 url('./assets/harbor-pilot-cat.jpg') center 25%/cover}
+#pilot-dialog{width:min(550px,88vw)}
+.pilot-reply{display:flex;align-items:flex-start;gap:14px;margin:18px 0}
+.pilot-reply .pilot-avatar{flex:none;width:60px;height:60px;border-radius:50%;border:2px solid #b99c65}
+#pilot-answer{line-height:1.75;white-space:pre-line}
+#pilot-questions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#pilot-questions button[aria-pressed=true]{background:var(--teal);color:#fff6dd}
+#pilot-coach{position:fixed;z-index:30;left:18px;bottom:76px;width:min(460px,45vw);display:flex;overflow:hidden;border:2px solid #c8a96e;border-radius:10px;background:#fbf4e3;color:var(--ink);box-shadow:0 0 0 3px #214541,0 7px 30px #0b272c77}
+#pilot-coach[hidden]{display:none}
+#pilot-coach.align-right{left:auto;right:18px}
+#pilot-coach.above-tools{bottom:auto;top:70px}
+.coach-portrait{flex:0 0 80px;border-right:1px solid #c8a96e;background-position:center}
+.coach-copy{min-width:0;flex:1;padding:12px 15px;line-height:1.55}
+.coach-copy small{font-weight:700;color:var(--teal)}
+.coach-copy h2{font:700 20px var(--serif);margin:1px 0 4px}
+.coach-copy p{font-size:15px}
+#coach-action{margin-top:8px;background:var(--teal);color:#fff5d8}
+#scene .coach-target{outline:3px solid #ffca5d;outline-offset:2px;box-shadow:0 0 0 6px #254645}
+.coach-arrow{position:relative}
+.coach-arrow:not(#quest-track)::after{content:"⬇";position:absolute;bottom:100%;left:50%;color:#ffd15e;text-shadow:0 2px 3px #42341d;font:900 29px/1 sans-serif;pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+  #pilot-coach:not([hidden]),#sailing-guide[open],#quest-dialog[open]{animation:pilot-arrival .32s ease-out}
+  .coach-arrow:not(#quest-track)::after{animation:pilot-point .75s ease-in-out infinite alternate}
+}
+#pilot-coach[data-step=bay-lamp]{width:min(550px,52vw)}
+.pilot-lamp-meter{height:30px;margin:14px 3px 6px;border-color:#64816e;background:#d8dfd2}
+.pilot-lamp-meter .zone{background:#73b487;border-inline:2px solid #276d47}
+.pilot-lamp-meter .needle{width:4px;top:-5px;bottom:-5px;background:#203530}
+
+#quest-track.coach-arrow::after{content:none}
+#scene:has(#pilot-coach:not([hidden]),#quest-dialog[open],#sailing-guide[open]) #achievement{visibility:hidden}

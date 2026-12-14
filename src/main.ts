@@ -9,12 +9,18 @@ import { createWorldScene } from './render/world-scene.ts';
 import { createTitleMenu, type MenuPage, type Screen } from './title-menu.ts';
 import { distance, harborReef, regions, routeDistance, routeRadius, sight, startPort, village, waterLamp } from './world/atlas.ts';
 import { createAchievementFeed, victoryRecord } from './world/achievement-feed.ts';
+import { atFirstHandIn, createArrivalLessons } from './world/arrival-lessons.ts';
 import { backpackControls } from './world/backpack.ts';
+import { createEquipmentLessons, recordSkillAward } from './world/equipment-lessons.ts';
 import { approachingBattery, batteryShot } from './world/encounters.ts';
 import { hostileShore } from './world/pirates.ts';
 import { activeSeaMonster, monsterRules } from './world/sea-monster.ts';
 import { createChartDialog } from './world/chart-dialog.ts';
+import { createContextTips } from './world/context-tips.ts';
 import { dockControls } from './world/dock-ui.ts';
+import { createPilotCoach } from './world/pilot-coach.ts';
+import { pilotAnswer, pilotQuestions } from './world/pilot-advice.ts';
+import { createSailGuide, sailLessonDue, type SailLesson } from './world/first-sail-guide.ts';
 import { button, choices, el, select, write } from './world/dom.ts';
 import { board, castOff, deliveryRewardText, depart, goAshore, newWorld, passengerCount, recover, savePointName, slotQuantity, startGame } from './world/harbor.ts';
 import { cruisingSpeed, fastSail, localBlueprints, shipLimit, shipSlots, slotForKey, type ShipSlot } from './world/ship-upgrades.ts';
@@ -22,10 +28,11 @@ import { bearingDegrees, compassDegrees, compassName, counts, destinationBearing
 import { lampWaterCue, starWaterOffer } from './world/lighthouse.ts';
 import { practiceStation } from './world/practice.ts';
 import { grappleTarget, lowSupplies, passageCatalog, passageCue, usePassageFind } from './world/passage-events.ts';
-import { harborReefOpen, passageSpare, reefBeacon, sightedHarborReef } from './world/passage-gear.ts';
+import { firstOutfitDue, harborReefOpen, passageSpare, reefBeacon, sightedHarborReef } from './world/passage-gear.ts';
 import { notebookControls } from './world/notebook.ts';
 import { createQuestJournal } from './world/quest-journal.ts';
-import { firstPostChapter, replyPost } from './world/post.ts';
+import { canChoosePostRoute, firstPostChapter, replyPost } from './world/post.ts';
+import { showPilotIntro, showQuestDialog } from './world/quest-dialog.ts';
 import { acceptQuest, missingChartHint, missingChartQuest, questJournal, westBayHint } from './world/quests.ts';
 import { createStationPanel } from './world/station-panel.ts';
 import { accelerationSeconds, beaconOffset, beaconWindow, bearingReadout, breakableReef, cast, discoveredBeacons, flash, gearCooldownSeconds, keeperRaft, moor, nearbyBeacon, nearbyRaft, nearbyShore, needsBeaconCharge, offRoute, reefImpactTitle, rescue, steer, step, supplyRate, visibleRaft } from './world/sailing.ts';
@@ -62,8 +69,8 @@ function startSession(savePoint:World,checkpoint=false){
   const panel=dockControls(act);
   const backpack=el<HTMLDialogElement>('backpack-dialog');
   const updateBackpack=backpackControls(act);
-  const journal=createQuestJournal(act,confirmAction);
-  const notebook=notebookControls(act);
+  const journal=createQuestJournal(act,confirmAction,receiveQuest);
+  const notebook=notebookControls(act,receiveQuest);
   const station=createStationPanel();
   const helmKeys=el<HTMLTextAreaElement>('helm-keys');
   const stationKeys=el<HTMLTextAreaElement>('station-keys');
@@ -72,6 +79,14 @@ function startSession(savePoint:World,checkpoint=false){
   }
   const confirmation=el<HTMLDialogElement>('confirm-dialog');
   const departure=el<HTMLDialogElement>('departure-dialog');
+  const questDialog=el<HTMLDialogElement>('quest-dialog');
+  const coach=createPilotCoach(releaseHelm);
+  const equipmentLessons=createEquipmentLessons(coach,rememberPilotLesson,()=>act(startOrResume),resetClock);
+  const arrivalLessons=createArrivalLessons(coach,rememberPilotLesson,refresh);
+  const updateContextTips=createContextTips(rememberPilotLesson);
+  const consult=el<HTMLDialogElement>('pilot-dialog');
+  const sailGuide=createSailGuide(performSailLesson);
+  let briefingPending=false;
   let shownSettlement=world.ship.settlement;
   const achievements=createAchievementFeed(world,notice=>{
     write('award-title',notice?.title??'');
@@ -99,6 +114,7 @@ function startSession(savePoint:World,checkpoint=false){
   }
   const saveFailure='浏览器未能写入存档点，本页仍可从最近的港口或友岛继续。';
   function useSavePoint(point:World,hasManual:boolean){
+    coach.close();
     savePoint=point;world=structuredClone(point);
     checkpoint=hasManual;pendingSave=null;
   }
@@ -125,7 +141,11 @@ function startSession(savePoint:World,checkpoint=false){
     if(!savePointName(world))return;
     // Keep the storage baseline on this object. A queued write must never follow the live ship to sea.
     Object.assign(savePoint,structuredClone(world));
-    lastSave=performance.now();pendingSave=savePoint;
+    lastSave=performance.now();
+    writeSavePoint();
+  }
+  function writeSavePoint(){
+    pendingSave=savePoint;
     saveAction(store=>{
       const ok=saveWorld(store,savePoint);if(ok)pendingSave=null;
       saveStatus(ok?'':saveFailure);
@@ -136,16 +156,67 @@ function startSession(savePoint:World,checkpoint=false){
     keys.clear();pointerAngle=null;
     steer(world,null);
   }
+  function rememberPilotLesson(id:string){
+    const seen=world.progress.pilotLessons;
+    if(!seen||seen[id])return;
+    seen[id]=true;
+    (savePoint.progress.pilotLessons??={})[id]=true;
+    writeSavePoint();
+  }
+  function presentSailLesson(){
+    const lesson=sailLessonDue(world);
+    if(!lesson||coach.id||!pageActive||document.hidden||station.isOpen()||document.querySelector('dialog[open]'))return false;
+    releaseHelm();
+    sailGuide.open(lesson);
+    return true;
+  }
+  function syncPilotLessons(){
+    if(screen!=='game'||!pageActive||document.hidden||briefingPending||!world.progress.pilotLessons)return;
+    if(document.querySelector('dialog[open]:not(#backpack-dialog)'))return;
+    const before=coach.id;
+    if(!presentArrivalLesson())equipmentLessons.sync(world);
+    if(before!==coach.id){
+      previousTime=performance.now();
+      showHud();
+    }
+  }
+  function rememberSailLesson(next?:SailLesson){
+    // Only the lesson follows the player back to the last save point. Ship and cargo stay at that checkpoint.
+    if(next)world.progress.firstSailLesson=savePoint.progress.firstSailLesson=next;
+    else{
+      delete world.progress.firstSailLesson;
+      delete savePoint.progress.firstSailLesson;
+    }
+    writeSavePoint();
+  }
+  function performSailLesson(lesson:SailLesson,code?:string){
+    if(!pageActive||document.hidden||world.progress.firstSailLesson!==lesson||world.ship.phase!=='sailing')return;
+    if(lesson==='rescue'&&!rescue(world))return;
+    previousTime=performance.now();
+    sailGuide.close();
+    focusGameKeys();
+    if(lesson==='helm'){
+      if(code==='ArrowRight')keys.add(code);
+      steer(world,0);
+      rememberSailLesson('chart');
+    }else if(lesson==='chart'){
+      atlas.open();
+      rememberSailLesson('rescue');
+    }else rememberSailLesson();
+    refresh();
+  }
   function tick(now:number){
     const dt=Math.max(0,now-previousTime);previousTime=now;
-    if(screen!=='game'||!pageActive||document.hidden||atlas.isOpen()||backpack.open||confirmation.open)return;
+    if(screen!=='game'||!pageActive||document.hidden||atlas.isOpen()||backpack.open||confirmation.open||departure.open||questDialog.open||coach.id||consult.open||sailGuide.isOpen())return;
     if(training.isOpen()){training.tick(dt);return;}
     achievements.tick(dt);
     const {phase,region}=world.ship;
     if(phase==='sailing'&&station.isOpen())return;
     const won=world.progress.won,knownPlaces=world.progress.charts[region]?.places.length;
     const sightingsBefore=world.progress.sightings.length;
+    const aidsBefore=world.progress.aids.length;
     step(world,dt);
+    recordSkillAward(world,aidsBefore);
     if(phase!==world.ship.phase||region!==world.ship.region||won!==world.progress.won||sightingsBefore!==world.progress.sightings.length){
       if(phase!==world.ship.phase)releaseHelm();
       persist();refresh();
@@ -155,13 +226,23 @@ function startSession(savePoint:World,checkpoint=false){
       if(phase==='ashore'&&now-lastSave>=2500)persist();
     }
   }
-  function act(command:(w:World)=>unknown){
-    if(screen!=='game')return;
+  // Advancing to an input event can itself dock the ship or open a lesson.
+  // Apply the command only while the controls the player acted on still own it.
+  function advanceToInput(){
+    const phase=world.ship.phase,lesson=coach.id,firstSail=sailGuide.isOpen();
     tick(performance.now());
+    syncPilotLessons();
+    return world.ship.phase===phase&&coach.id===lesson&&sailGuide.isOpen()===firstSail;
+  }
+  function act(command:(w:World)=>unknown){
+    if(screen!=='game'||!advanceToInput())return;
     const phase=world.ship.phase;
+    const aidsBefore=world.progress.aids.length;
     command(world);
+    recordSkillAward(world,aidsBefore);
     if(phase!==world.ship.phase)releaseHelm();
     persist();refresh();
+    if(coach.id?.startsWith('equip-')||world.progress.pilotNewSkill)syncPilotLessons();
   }
   function useGear(slot:ShipSlot){
     act(w=>{
@@ -192,13 +273,15 @@ function startSession(savePoint:World,checkpoint=false){
     }
   }
   function showMenu(page:MenuPage){
+    coach.close();
     if(screen==='game')world=structuredClone(savePoint);
     screen=page;
     resetClock();
   }
   function openMenu(page:MenuPage){
     if(screen!=='game'){showMenu(page);return;}
-    tick(performance.now());releaseHelm();
+    if(!advanceToInput())return;
+    releaseHelm();
     if(savePointName(world)){persist();showMenu(page);return;}
     const destination=savePointName(savePoint);
     confirmAction('放弃本段航程？','上次存档点是「'+destination+'」。离开那里后获得的物品、救援记录、海图和任务进度都会回退。取消可留在原处继续游戏。',
@@ -241,20 +324,24 @@ function startSession(savePoint:World,checkpoint=false){
   function showAtlas(){
     if(backpack.open||training.isOpen()||confirmation.open||departure.open)return;
     if(atlas.isOpen()){atlas.close();return;}
-    tick(performance.now());releaseHelm();atlas.open();scene.classList.add('weather-paused');
+    if(!advanceToInput())return;
+    releaseHelm();atlas.open();scene.classList.add('weather-paused');
   }
   function toggleBackpack(){
     if(backpack.open){backpack.close();return;}
     if(screen!=='game'||atlas.isOpen()||training.isOpen()||confirmation.open||departure.open)return;
-    tick(performance.now());releaseHelm();updateBackpack(world);
-    backpack.showModal();el('backpack-body').scrollTop=0;showHud();
+    if(!advanceToInput())return;
+    releaseHelm();updateBackpack(world);
+    backpack.showModal();el('backpack-body').scrollTop=0;syncPilotLessons();showHud();
   }
   function openStation(from:HTMLElement,quest=false){
-    tick(performance.now());releaseHelm();station.open(from,quest);showHud();
+    if(!advanceToInput())return;
+    releaseHelm();station.open(from,quest);syncPilotLessons();showHud();
   }
   function closeStation(fromShortcut=false){
     const returnToHelm=fromShortcut||document.activeElement===stationKeys;
-    tick(performance.now());station.close(returnToHelm?helmKeys:undefined);showHud();
+    if(!advanceToInput())return;
+    station.close(returnToHelm?helmKeys:undefined);syncPilotLessons();showHud();
   }
   function toggleStation(fromShortcut=false){
     if(station.isOpen())closeStation(fromShortcut);
@@ -262,10 +349,10 @@ function startSession(savePoint:World,checkpoint=false){
   }
   function suspend(){
     if(!pageActive)return;
-    tick(performance.now());pageActive=false;
+    tick(performance.now());pageActive=false;arrivalLessons.suspend();
     if(screen!=='game')return;
     releaseHelm();
-    if(world.ship.phase==='sailing')pause(world);
+    if(world.ship.phase==='sailing'&&!sailGuide.isOpen()&&!coach.id&&!consult.open)pause(world);
     persist();
     refresh();
   }
@@ -384,8 +471,21 @@ function startSession(savePoint:World,checkpoint=false){
     station.sync(world,heading);
     if(!mini.hidden&&mini.open)paintMini(world,true);
     if(wasAtStart||(phaseChanged&&(sailing||postcard)&&pageActive&&!document.querySelector('dialog[open]')))focusGameKeys();
+    if(p==='lost'&&savePoint.progress.firstSailLesson)rememberSailLesson();
+    if(sailing)presentSailLesson();
     showHud();
     if(!postcard)draw(world);
+    if(port&&s.berth===startPort&&world.progress.pilotIntroPending===true&&!world.progress.tutorial&&!questDialog.open){
+      const expected=world;
+      showPilotIntro(()=>{
+        if(world!==expected||screen!=='game')return;
+        delete world.progress.pilotIntroPending;
+        persist();
+        openStation(button('station-toggle'));
+        button('quest-action').scrollIntoView({block:'nearest'});
+      });
+    }
+    syncPilotLessons();
   }
   function showHud(){
     const s=world.ship,r=regions[s.region],p=s.phase,sailing=p==='sailing',v=s.voyage;
@@ -394,7 +494,7 @@ function startSession(savePoint:World,checkpoint=false){
     const moored=p==='moored'||p==='ashore';
     const reading=sailing&&(station.isOpen()||backpack.open);
     const stormPort=p==='port'&&hazardousSeas[s.region]?.kind==='storm';
-    write('phase',reading?'查阅中':phases[p]);
+    write('phase',sailGuide.isOpen()||coach.id?'教学暂停':reading||consult.open?'查阅中':phases[p]);
     scene.dataset.weather=p==='port'&&!stormPort?'clear':wind.type;
     const localLamp=waterLamp(r,s.point);
     scene.dataset.waterLight=localLamp&&world.progress.lights[localLamp.id]?'lit':'dark';
@@ -404,7 +504,7 @@ function startSession(savePoint:World,checkpoint=false){
     write('reef-impact-title',showImpact?reefImpactTitle(impact.lit):'');
     write('reef-impact-damage',showImpact?'船体损失 '+impact.damage+' 点':'');
     scene.style.setProperty('--wind-bearing',wind.heading+'deg');
-    scene.classList.toggle('weather-paused',!pageActive||atlas.isOpen()||backpack.open||confirmation.open||reading||!(sailing||moored||stormPort));
+    scene.classList.toggle('weather-paused',!pageActive||atlas.isOpen()||backpack.open||confirmation.open||questDialog.open||departure.open||coach.id!==undefined||consult.open||sailGuide.isOpen()||reading||!(sailing||moored||stormPort));
     const compass=el('wind-compass');
     compass.hidden=p==='port'||p==='away';
     if(!compass.hidden){
@@ -432,7 +532,9 @@ function startSession(savePoint:World,checkpoint=false){
     const guide=track||(sailing&&s.region===village&&!world.progress.tutorial&&v.keeper?.stage!=='aboard'?'引航港在东面 →':'');
     el('destination-compass').hidden=!guide||!['sailing','moored','paused'].includes(p);
     write('destination-compass',guide);
+    const tipsBlocked=!pageActive||document.hidden||!!coach.id||!!document.querySelector('dialog[open]')||!el('achievement').hidden;
     if(!sailing){
+      updateContextTips(world,tipsBlocked,{stationOpen:station.isOpen(),island:currentIsland()});
       el('alert').hidden=el('instruments').hidden=el('rescue-offer').hidden=button('moor').hidden=true;
       el('passage-cue').hidden=el('lamp-water').hidden=true;
       el('fitted-gear').hidden=el('bearing-field').hidden=true;
@@ -546,7 +648,7 @@ function startSession(savePoint:World,checkpoint=false){
     }
     const protection=s.shield?' · 护板已展开':plate?' · 可用'+plate:'';
     if(offCourse)warnings.push('偏航 · 补给 ×2');
-    if(s.supplies<=lowSupplies)warnings.push('补给仅余 '+s.supplies+' 点，留意白带补给桶');
+    if(s.supplies<=lowSupplies)warnings.push('补给仅余 '+s.supplies+' 点 · 找白带补给桶或回正式港补满');
     if(s.fog)warnings.push('处于'+s.fog+'雾带');
     const shot=batteryShot(world),battery=approachingBattery(world);
     if(shot){
@@ -627,25 +729,64 @@ function startSession(savePoint:World,checkpoint=false){
       write('bearing-help',local+'按 J 返回海面，再按 Shift+'+(bearingSlot+1)+' 测距，沿船旁的青色箭头掌舵。');
     }
     write('bearing-output',bearingReadout(world));
+    updateContextTips(world,tipsBlocked||!!monster||!!shot||!!pursuers.length||showImpact,{
+      stationOpen:station.isOpen(),offCourse,findReady:cue?.ready&&cue.event.kind!=='fisher',island:shore?.kind==='island'?shore:undefined,
+    });
+  }
+
+  function presentArrivalLesson(){
+    if(document.querySelector('dialog[open]'))return false;
+    return arrivalLessons.present(world);
+  }
+  function receiveQuest(id:string,departAfter=false){
+    const catchUp=id==='main-first'&&atFirstHandIn(world);
+    if(catchUp)departAfter=false;
+    let accepted=false;
+    briefingPending=true;
+    try {act(w=>{accepted=acceptQuest(w,id);});}
+    finally {briefingPending=false;}
+    if(!accepted)return;
+    const expected=world;
+    const quest=questJournal(world).find(q=>q.id===id)!;
+    if(catchUp&&coach.id?.startsWith('hand-in-'))coach.close();
+    const choosePost=id===firstPostChapter.id;
+    const outfitBeforeDeparture=firstOutfitDue(world)&&!world.ship.loadout.includes('turtle');
+    const label=choosePost?'去选邮路':departAfter?(outfitBeforeDeparture?'先配装，再出航':'知道了，出航'):'知道了';
+    showQuestDialog(quest,catchUp?'去交付':label,()=>{
+      if(world!==expected||screen!=='game')return;
+      if(catchUp){openStation(button('station-toggle'),true);presentArrivalLesson();return;}
+      if(id==='main-first'&&equipmentLessons.afterQuest(world,departAfter)){showHud();return;}
+      if(choosePost)openStation(button('station-toggle'),true);
+      else if(departAfter)act(startOrResume);
+      else focusGameKeys();
+      showHud();
+    });
+    showHud();
   }
 
   button('action').onclick=()=>{
     if(world.ship.phase!=='port'){act(startOrResume);return;}
+    if(presentArrivalLesson())return;
+    const handIn=atFirstHandIn(world);
     const story=questJournal(world).filter(q=>q.kind==='main'||q.kind==='route'||q.id===replyPost.id);
-    const offer=story.find(q=>q.kind==='main'&&q.canAccept);
-    if(!offer||story.some(q=>q.state==='active'||q.state==='ready')){act(startOrResume);return;}
+    const chapter=story.find(q=>q.kind==='main'&&q.state!=='claimed');
+    const needsRoute=canChoosePostRoute(world);
+    const underway=story.some(q=>q.state==='active'||q.state==='ready');
+    if(!chapter||(!needsRoute&&!handIn&&(!chapter.canAccept||underway))){act(startOrResume);return;}
     const expected=world;
-    const choosePost=offer.id===firstPostChapter.id;
-    write('departure-quest',offer.title);write('departure-detail',offer.goal);
-    write('depart-with-quest',choosePost?'领取并选择邮路':'领取主线并出航');
+    write('departure-title',handIn?'离港前交付首章':needsRoute?'还没选邮路':'出航前领取主线');
+    write('departure-quest',chapter.title);
+    write('departure-detail',handIn?'引航港已登记抵港。现在可以在任务卡交付「湾口试航」，领到潮门湾小地图再出海。':needsRoute?
+      '选好邮路才能取首封信。现在出航，主线会停在第三章，探索和点灯照常记录。你可以在任一正式港补选。':chapter.goal);
+    write('depart-with-quest',handIn?(chapter.canClaim?'返回交付并领奖':'补领并留港交付'):needsRoute?'返回选邮路':chapter.id===firstPostChapter.id?'领取并选择邮路':'领取主线并出航');
+    write('depart-skip',handIn?'稍后交付，先出航':needsRoute?'先探索，直接出航':'本次不领，直接出航');
+    button('depart-back').hidden=needsRoute;
     departure.returnValue='back';
     departure.addEventListener('close',()=>{
       if(screen!=='game'||world!==expected||world.ship.phase!=='port')return;
-      if(departure.returnValue==='accept'&&choosePost){
-        act(w=>acceptQuest(w,offer.id));
-        openStation(button('action'),true);
-      }else if(departure.returnValue==='accept')act(w=>{if(acceptQuest(w,offer.id))startOrResume(w);});
-      else if(departure.returnValue==='skip')act(startOrResume);
+      if(departure.returnValue==='skip')act(startOrResume);
+      else if(handIn&&chapter.canClaim)openStation(button('action'),true);
+      else if(departure.returnValue==='accept'&&!needsRoute)receiveQuest(chapter.id,true);
       else openStation(button('action'),true);
     },{once:true});
     departure.showModal();
@@ -661,6 +802,23 @@ function startSession(savePoint:World,checkpoint=false){
   button('station-close').onclick=()=>closeStation();
   button('quest-track').onclick=()=>openStation(button('quest-track'),true);
   button('open-outfit').onclick=toggleBackpack;
+  function answerQuestion(index:number){
+    write('pilot-answer',pilotAnswer(world,index));
+    for(const [i,node] of [...el('pilot-questions').children].entries())node.setAttribute('aria-pressed',String(i===index));
+  }
+  pilotQuestions.forEach((label,index)=>{
+    const ask=document.createElement('button');
+    ask.type='button';ask.textContent=label;ask.onclick=()=>answerQuestion(index);
+    el('pilot-questions').append(ask);
+  });
+  button('pilot-consult').onclick=()=>{
+    if(coach.id||screen!=='game'||document.querySelector('dialog[open]'))return;
+    if(!advanceToInput())return;
+    releaseHelm();
+    answerQuestion(0);consult.showModal();showHud();
+  };
+  button('pilot-close').onclick=()=>consult.close();
+  consult.addEventListener('close',resetClock);
   button('backpack-close').onclick=()=>backpack.close();
   backpack.addEventListener('close',resetClock);
   select('bearing-select').onchange=()=>act(w=>{w.ship.bearingId=select('bearing-select').value||null;});
@@ -716,11 +874,13 @@ function startSession(savePoint:World,checkpoint=false){
     else focusGameKeys();
   });
   bindGameKeyboard(()=>screen==='game',(code,target,shiftKey)=>{
-    if(confirmation.open||departure.open||el<HTMLDialogElement>('discard-dialog').open)return false;
+    if(coach.id)return coach.press(code,target,shiftKey);
+    if(consult.open||confirmation.open||departure.open||questDialog.open||el<HTMLDialogElement>('discard-dialog').open)return false;
     const defaultButton=target?.dataset.defaultButton;
     if(defaultButton&&(code==='Enter'||code==='NumpadEnter'||code==='Space')){
       button(defaultButton).click();return true;
     }
+    if(sailGuide.isOpen())return !shiftKey&&sailGuide.press(code);
     if(code==='KeyB'&&!atlas.isOpen()&&!training.isOpen()){toggleBackpack();return true;}
     if(backpack.open)return false;
     if(code==='KeyM'&&!training.isOpen()){showAtlas();return true;}
@@ -746,7 +906,7 @@ function startSession(savePoint:World,checkpoint=false){
     else if(code==='KeyF')act(usePassageFind);
     else if(arrows.includes(code)){
       if(target instanceof HTMLButtonElement)helmKeys.focus({preventScroll:true});
-      tick(performance.now());keys.add(code);applyHelm();
+      if(advanceToInput()){keys.add(code);applyHelm();}
     }else if(code==='Space'&&(!target?.closest('button, summary, input, a[href]')||target===button('action')))act(flash);
     else return false;
     return true;
@@ -763,7 +923,8 @@ function startSession(savePoint:World,checkpoint=false){
       if(pointer!==e.pointerId||station.isOpen()||world.ship.phase!=='sailing')return;
       const dx=e.clientX-x,dy=e.clientY-y;
       if(!moved&&Math.hypot(dx,dy)<6)return;
-      moved=true;tick(performance.now());pointerAngle=Math.atan2(dy,dx);applyHelm();
+      if(!advanceToInput())return;
+      moved=true;pointerAngle=Math.atan2(dy,dx);applyHelm();
     }
     node.addEventListener('pointerdown',e=>{
       if(world.ship.phase!=='sailing'||station.isOpen()||!e.isPrimary||e.button!==0)return;
@@ -799,9 +960,12 @@ function startSession(savePoint:World,checkpoint=false){
   function frame(now:number){
     if(screen!=='game'){frameId=undefined;return;}
     frameId=requestAnimationFrame(frame);
+    syncPilotLessons();
+    if(pageActive&&!document.hidden)arrivalLessons.tick(now);
     tick(now);
-    if(pageActive&&!document.hidden&&!atlas.isOpen()&&!backpack.open&&!training.isOpen()&&!confirmation.open){
+    if(pageActive&&!document.hidden&&!coach.id&&!consult.open&&!atlas.isOpen()&&!backpack.open&&!training.isOpen()&&!confirmation.open&&!questDialog.open&&!sailGuide.isOpen()){
       const p=world.ship.phase;
+      if(p==='sailing'&&presentSailLesson()){draw(world);showHud();return;}
       if((p==='sailing'&&!station.isOpen()||p==='moored')&&now-lastPaint>=1000/30){draw(world);lastPaint=now;}
       if(['sailing','moored','ashore'].includes(p)&&now-lastHud>=85){showHud();lastHud=now;}
     }

@@ -50,6 +50,9 @@ export function startGame(w:World,difficulty:unknown) {
   if(w.ship.phase!=='setup'||!isDifficulty(difficulty))return false;
   w.ship.difficulty=difficulty;
   w.ship.phase='port';
+  w.progress.pilotIntroPending=true;
+  w.progress.pilotLessons={};
+  w.progress.firstSailLesson='helm';
   return true;
 }
 export function savePointName(w:World):string|null {
@@ -109,6 +112,7 @@ function tieUp(w:World,id:string) {
   observe(w.progress,region,place.point);
 }
 export function lose(w:World,reason:string) {
+  delete w.progress.firstSailLesson;
   Object.assign(w.ship,{phase:'lost',hp:0,helm:null,speed:0,yaw:0,cruise:null,message:reason});
 }
 export function returnToLastPort(w:World) {
@@ -172,6 +176,7 @@ export function arrive(w:World,id:string) {
     return false;
   }
   const delivery=settlePortVoyage(w,id);
+  delete p.firstSailLesson;
   if(!p.ports.includes(id))p.ports.push(id);
   if(id==='引航港')p.tutorial=true;
   tieUp(w,id);recordIslandQuest(w,'arrive',id);

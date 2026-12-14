@@ -33,7 +33,10 @@ export function createStationPanel(){
       opener=from;
       display(true);
       selectPage('overview');
-      const target=quest?el('quest-title'):el('station-keys');
+      // Focus the whole group: opening the task must not preselect a locked-in route.
+      const action=button('quest-action'),routes=el('quest-post-routes');
+      const taskTarget=!routes.hidden?routes:action.hidden?el('quest-title'):action;
+      const target=quest?taskTarget:el('station-keys');
       target.focus({preventScroll:true});
       if(quest)target.scrollIntoView({block:'nearest'});
     },

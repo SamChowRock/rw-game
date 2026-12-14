@@ -273,6 +273,9 @@ function parseWorld(raw:string|null):World|null {
         count(rawPages,plan.pages.length-1)?plan.pages.slice(0,rawPages).map(p=>p.sea):[];
       for(const sea of pages)if(string(sea))collectFragment(w,id,sea);
     }
+    if(object(p.pilotLessons))p.pilotLessons=Object.fromEntries(Object.entries(p.pilotLessons!).filter(([,seen])=>seen===true));
+    else delete p.pilotLessons;
+    if(!p.pilotLessons||p.pilotLessons.skill||!p.pilotNewSkill||!p.aids.includes(p.pilotNewSkill))delete p.pilotNewSkill;
     p.shop=readShopBook(p.shop);
     restoreShopPurchases(w);
     p.sightings=readSightings(p.sightings);

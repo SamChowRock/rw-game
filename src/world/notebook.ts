@@ -3,7 +3,7 @@ import { regions } from './atlas.ts';
 import { button, choices, el, select, write } from './dom.ts';
 import { fieldGuidePage, guideRecords, type GuideFilter, type GuideRecord } from './notebook-index.ts';
 import { isWildlife, passageCatalog, wildlifeBySea, wildlifeCatalog, type Sighting, type Species } from './passage-events.ts';
-import { acceptQuest, claimQuest, questJournal, wildlifeCommission } from './quests.ts';
+import { claimQuest, questJournal, wildlifeCommission } from './quests.ts';
 import type { World } from './types.ts';
 
 function observation({kind,region}:Sighting) {
@@ -21,7 +21,7 @@ function observation({kind,region}:Sighting) {
   return row;
 }
 
-export function notebookControls(act:(command:(w:World)=>unknown)=>void) {
+export function notebookControls(act:(command:(w:World)=>unknown)=>void,receiveQuest:(id:string)=>void) {
   const jump=select('notebook-page'),previous=button('notebook-prev'),next=button('notebook-next');
   const observations=el<HTMLDetailsElement>('notebook-observations');
   const filters={all:'全部',unseen:'待发现',seen:'已发现'} as const;
@@ -105,10 +105,6 @@ export function notebookControls(act:(command:(w:World)=>unknown)=>void) {
   jump.onchange=()=>{page=Number(jump.value);renderIndex();};
 
   const action=button('notebook-action'),id=wildlifeCommission.id;
-  action.onclick=()=>act(w=>{
-    if(w.progress.quests[id])claimQuest(w,id);
-    else acceptQuest(w,id);
-  });
   return (w:World)=>{
     const sightings=w.progress.sightings;
     const entry=questJournal(w).find(q=>q.id===id);
@@ -120,6 +116,7 @@ export function notebookControls(act:(command:(w:World)=>unknown)=>void) {
         entry.state==='active'?'已领取':'正式港可领取';
       write('notebook-terms',status+' · '+entry.reward);
       action.hidden=!entry.canAccept&&!entry.canClaim;
+      action.onclick=entry.canClaim?()=>act(w=>claimQuest(w,id)):()=>receiveQuest(id);
       write('notebook-action',entry.canClaim?'交付并领奖':'领取支线');
     }
     const snapshot=JSON.stringify(sightings),newWorld=w.id!==worldId;

@@ -45,6 +45,10 @@ export interface ShopBook {
 }
 export interface Progress {
   tutorial:boolean; visited:string[]; ports:string[]; crossings:string[]; rescued:string[];
+  pilotIntroPending?:true;
+  pilotLessons?:Partial<Record<string,true>>;
+  pilotNewSkill?:Aid;
+  firstSailLesson?:'helm'|'chart'|'rescue';
   sightings:Sighting[];
   lights:Record<string,Rating>; won:boolean; charts:Record<string,Survey>;
   harborReefCleared?:true;

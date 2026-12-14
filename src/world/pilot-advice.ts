@@ -1,0 +1,71 @@
+import { gear, type Gear } from '../game/campaign.ts';
+import { distance, regions, village } from './atlas.ts';
+import { atShipyard } from './harbor.ts';
+import { bearingDegrees, compassName, destinationBearing, gearEffects, placeName } from './labels.ts';
+import { chargedBeacon, harborReefOpen, passageSpare, reefBeacon } from './passage-gear.ts';
+import { lowSupplies, passageCatalog, passageCue } from './passage-events.ts';
+import { featuredQuest } from './quest-journal.ts';
+import { questJournal } from './quests.ts';
+import { chartShowsPlace } from './survey.ts';
+import { shipLimit } from './ship-upgrades.ts';
+import type { Point, World } from './types.ts';
+
+export const pilotQuestions=['我现在该去哪？','当前任务怎么完成？','我的船需要什么装备？','附近有什么值得探索的地方？'] as const;
+
+function course(w:World){
+  const s=w.ship;
+  if(s.phase==='lost')return '救援船已到。点「返回'+s.lastPort+'」可回港修船、补满补给。';
+  const task=featuredQuest(questJournal(w),s);
+  if(s.phase==='port'&&(task?.canClaim||task?.id==='main-first'&&task.canAccept))
+    return '就在'+s.lastPort+'办。打开港务所，'+(task.canClaim?'交付「'+task.title+'」并领奖。':'先领取「'+task.title+'」。');
+  if(s.supplies<=lowSupplies&&!atShipyard(w))return '还剩 '+s.supplies+' 点补给。先按 M 查已发现的港口，回港补满。路上可用 F 打捞白带补给桶。';
+  const destination=destinationBearing(w.progress,s.region,s.point);
+  if(destination)return '你在海图上追踪的目的地是「'+destination+'」。按 M 可以查看或更换标记。';
+  if(s.region===village&&!w.progress.tutorial)return '沿西湾主航线向东驶入引航港，抵港后就能交第一章。湾口灯在途中，有守灯人在船上时可以顺路送他回灯台。';
+  if(task)return (task.nextStop?'下一站是'+task.nextStop+'。':'')+task.hint;
+  return '你正位于'+s.region+'。在海图上选一处已测地标设为目的地，可以从船况栏查看方位。';
+}
+
+function fitting(w:World){
+  const s=w.ship;
+  let want:Gear='cruise';
+  if((s.region===village&&!w.progress.lights['湾口灯'])||w.progress.quests['main-first']==='claimed'&&!w.progress.lights[reefBeacon])want='turtle';
+  if(s.region==='碎浪群礁'&&!harborReefOpen(w.progress))want='breaker';
+  if(['帆羽灯','弦月渡','弦沙岛'].some(id=>regions[s.region].places.some(p=>p.id===id))&&!w.progress.lights[chargedBeacon])want='ray';
+  if(s.hp<=shipLimit(w,'hull')/2&&w.progress.aids.includes('patchHull'))want='patchHull';
+  else if(s.pirates.some(p=>p.phase==='chase')&&s.inventory.sailfish)want='sailfish';
+  const slot=s.loadout.indexOf(want);
+  const fitted=s.loadout.map((id,i)=>'槽'+(i+1)+'：'+(id?gear[id].name:'空')).join('，');
+  const name=gear[want].name;
+  let how=slot>=0?'已经装好'+name+'，航行时按 Shift+'+(slot+1)+' 发动。':
+    atShipyard(w)?'现在可以按 B，在装备槽中选择'+name+'。':'下次靠港或登友岛后，按 B 装配'+name+'。';
+  if(passageSpare(w)===want)how='本处可以补领'+name+'。按 B 打开背包，点「补领'+name+'」后选一个装备槽。';
+  else if(want==='turtle'&&slot<0&&!s.inventory.turtle)how=w.progress.quests['main-first']==='claimed'?'背包里已没有护板。双帆灯还暗着时，可到南帆港或浮标站补领。':'背包里已没有护板。交付「湾口试航」可得一件。';
+  else if(want==='breaker'&&!s.inventory.breaker)how='封港礁需要破礁锤。完成第十五章后，可在珊瑚港或鹰嘴渡补领。';
+  else if(want==='ray'&&!s.inventory.ray)how='帆羽灯首次点亮需要蓄能。完成第二十章后，可在弦月渡或弦沙岛补领电鳐蓄能灯。';
+  return fitted+'。'+how+gearEffects[want];
+}
+
+function nearby(w:World){
+  const s=w.ship,r=regions[s.region];
+  const direction=(to:Point)=>compassName(bearingDegrees(s.point,to))+'方约 '+Math.round(distance(s.point,to))+' 单位';
+  const cue=passageCue(w);
+  if(cue){
+    const item=passageCatalog[cue.event.kind];
+    return direction(cue.event.point)+'处是'+item.name+'。'+item.detail+(cue.ready?'现在按 F 就能互动。':'');
+  }
+  const places=r.places.filter(p=>p.id!==s.berth&&chartShowsPlace(w.progress,r.id,p)&&['beacon','raft','island','exit','port'].includes(p.kind))
+    .sort((a,b)=>distance(a.point,s.point)-distance(b.point,s.point)).slice(0,2);
+  if(!places.length)return s.region+'的海图上还没有其他可指引的地标。沿主航线探索，附近的港口、救生圈与航标会陆续记上海图。';
+  return places.map(p=>direction(p.point)+'是'+placeName(p,r,w.progress)+(p.kind==='beacon'?(w.progress.lights[p.id]?'，灯已点亮':'，灯还暗着'):p.kind==='raft'?'，靠近可救人':p.kind==='island'?'，靠泊后按 E 登岛':'')+'。').join('\n');
+}
+
+export function pilotAnswer(w:World,index:number){
+  if(index===0)return course(w);
+  if(index===2)return fitting(w);
+  if(index===3)return nearby(w);
+  const q=featuredQuest(questJournal(w),w.ship);
+  if(!q)return '本局的任务都已经交付。打开航海笔记可以回看沿途见闻。';
+  if(q.canAccept)return '「'+q.title+'」现在可以领取。打开任务卡接单。'+q.goal;
+  return '「'+q.title+'」'+q.progress+'。'+(q.canClaim?'在这里点「交付并领奖」。':q.hint)+(q.id==='main-first'&&!w.progress.tutorial?'首章只需驶入引航港。':'');
+}
