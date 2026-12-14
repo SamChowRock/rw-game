@@ -1,4 +1,4 @@
-import { aids, fish, type Skill } from '../game/campaign.ts';
+import { aids, worldItems, type WorldItem } from '../game/campaign.ts';
 import { resalePrice } from '../game/islands.ts';
 import { spareItemCount, trade } from './harbor.ts';
 import { gearEffects } from './labels.ts';
@@ -10,7 +10,7 @@ import type { World } from './types.ts';
 
 type Product =
   | {kind:'chart'; art:'chart'}
-  | {kind:'gear'; art:Skill}
+  | {kind:'gear'; art:WorldItem}
   | {kind:'aid'; art:'grapple'}
   | {kind:'blueprint'; art:'blueprint'; blueprint:Blueprint};
 export type ShopOffer = Product & {
@@ -57,7 +57,7 @@ export function localShop(w: World) {
   }
   for (const item of stock.goods) {
     offers.push({
-      id:'gear:' + item, kind:'gear', art:item, title:fish[item].name, detail:gearEffects[item],
+      id:'gear:' + item, kind:'gear', art:item, title:worldItems[item].name, detail:gearEffects[item],
       status:'持有 ' + w.ship.inventory[item] + ' 件', price:gearPrices[item],
       unavailable:w.ship.inventory[item] >= Number.MAX_SAFE_INTEGER ? '库存已满' : undefined,
       resale:stock.buysGear ? {price:resalePrice,available:spareItemCount(w,item)} : undefined,

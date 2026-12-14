@@ -3,7 +3,7 @@ import { difficulties } from '../game/game.ts';
 import { islandMail } from '../game/islands.ts';
 import { regions, startPort } from './atlas.ts';
 import { button, choices, el, select, write } from './dom.ts';
-import { buySupplies, deliveryRewardText, handoverAtIsland, mail, passengerCount, repair, signal, upgrade } from './harbor.ts';
+import { buySupplies, deliveryRewardText, handoverAtIsland, mail, mailReceipt, passengerCount, repair, signal, upgrade } from './harbor.ts';
 import { islandQuests } from './island-quests.ts';
 import { firstPostChapter, selectedPostRoute } from './post.ts';
 import { placeName, sealHints, seals } from './labels.ts';
@@ -111,7 +111,7 @@ export function dockControls(act:(command:Command)=>void){
       const fresh=a?.fresh.length?' 新得'+a.fresh.map(id=>seals[id][0]+'（'+fish[id].name+
         (a.pendingItems&&!a.pendingItems.includes(id)?'，已抛弃':'，本港即可装配')+'）').join('、')+'。':'';
       const sails='入港时，旗鱼快帆不足 '+fastSail.portStock+' 件会免费补足，已装配的也计入总数。';
-      write('result',receipt+sails+'本港最高 '+(w.progress.best[p]??0)+' 分，已获 '+earned.length+'/8 枚印记。'+fresh);
+      write('result',receipt+mailReceipt(a)+sails+'本港最高 '+(w.progress.best[p]??0)+' 分，已获 '+earned.length+'/8 枚印记。'+fresh);
       el('seals').replaceChildren(...skillIds.map(id=>{
         const li=document.createElement('li');
         li.textContent=earned.includes(id)?'✓ '+seals[id][0]+'　'+seals[id][1]+' 奖励'+fish[id].name+'。':

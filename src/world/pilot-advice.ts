@@ -1,16 +1,25 @@
 import { gear, type Gear } from '../game/campaign.ts';
-import { distance, regions, village } from './atlas.ts';
+import { distance, isShipwright, regions, village } from './atlas.ts';
 import { atShipyard } from './harbor.ts';
-import { bearingDegrees, compassName, destinationBearing, gearEffects, placeName } from './labels.ts';
+import { bearingDegrees, compassName, destinationBearing, gearEffects, mailCourse, placeName } from './labels.ts';
 import { chargedBeacon, harborReefOpen, passageSpare, reefBeacon } from './passage-gear.ts';
-import { lowSupplies, passageCatalog, passageCue } from './passage-events.ts';
+import { lowSupplies, mailDeliveryBonus, passageCatalog, passageCue, passageDetail } from './passage-events.ts';
+import { driftwoodPositions } from './driftwood.ts';
 import { featuredQuest } from './quest-journal.ts';
 import { questJournal } from './quests.ts';
+import { gearCooldownSeconds, patchPlan, shipwrightRepair, waterBagGain } from './sailing.ts';
 import { chartShowsPlace } from './survey.ts';
 import { shipLimit } from './ship-upgrades.ts';
 import type { Point, World } from './types.ts';
 
 export const pilotQuestions=['我现在该去哪？','当前任务怎么完成？','我的船需要什么装备？','附近有什么值得探索的地方？'] as const;
+
+function waterBagAdvice(w:World){
+  const s=w.ship,slot=s.loadout.indexOf('waterBag');
+  if(s.phase!=='sailing'||s.supplies>lowSupplies||slot<0||!s.inventory.waterBag||gearCooldownSeconds(s,'waterBag'))return '';
+  const gain=waterBagGain(w);
+  return gain?'按 Shift+'+(slot+1)+' 使用集雨水囊，当前可补 '+gain+' 点。':'';
+}
 
 function course(w:World){
   const s=w.ship;
@@ -18,7 +27,8 @@ function course(w:World){
   const task=featuredQuest(questJournal(w),s);
   if(s.phase==='port'&&(task?.canClaim||task?.id==='main-first'&&task.canAccept))
     return '就在'+s.lastPort+'办。打开港务所，'+(task.canClaim?'交付「'+task.title+'」并领奖。':'先领取「'+task.title+'」。');
-  if(s.supplies<=lowSupplies&&!atShipyard(w))return '还剩 '+s.supplies+' 点补给。先按 M 查已发现的港口，回港补满。路上可用 F 打捞白带补给桶。';
+  if(s.supplies<=lowSupplies&&!atShipyard(w))return '还剩 '+s.supplies+' 点补给。'+
+    (waterBagAdvice(w)||'先按 M 查已发现的港口，回港补满。路上可用 F 打捞白带补给桶。');
   const destination=destinationBearing(w.progress,s.region,s.point);
   if(destination)return '你在海图上追踪的目的地是「'+destination+'」。按 M 可以查看或更换标记。';
   if(s.region===village&&!w.progress.tutorial)return '沿西湾主航线向东驶入引航港，抵港后就能交第一章。湾口灯在途中，有守灯人在船上时可以顺路送他回灯台。';
@@ -36,6 +46,11 @@ function fitting(w:World){
   else if(s.pirates.some(p=>p.phase==='chase')&&s.inventory.sailfish)want='sailfish';
   const slot=s.loadout.indexOf(want);
   const fitted=s.loadout.map((id,i)=>'槽'+(i+1)+'：'+(id?gear[id].name:'空')).join('，');
+  if(want==='patchHull'){
+    const plan=patchPlan(w);
+    if(!plan.cost)return fitted+'。'+plan.reason+waterBagAdvice(w);
+    if(slot>=0)return fitted+'。航行时按 Shift+'+(slot+1)+' 补漏，可修复 '+plan.cost+' 点船体，还剩 '+plan.supplies+' 点补给。按 B 可调整修复上限，每航次限一次。';
+  }
   const name=gear[want].name;
   let how=slot>=0?'已经装好'+name+'，航行时按 Shift+'+(slot+1)+' 发动。':
     atShipyard(w)?'现在可以按 B，在装备槽中选择'+name+'。':'下次靠港或登友岛后，按 B 装配'+name+'。';
@@ -51,17 +66,33 @@ function nearby(w:World){
   const direction=(to:Point)=>compassName(bearingDegrees(s.point,to))+'方约 '+Math.round(distance(s.point,to))+' 单位';
   const cue=passageCue(w);
   if(cue){
-    const item=passageCatalog[cue.event.kind];
-    return direction(cue.event.point)+'处是'+item.name+'。'+item.detail+(cue.ready?'现在按 F 就能互动。':'');
+    const {event}=cue,item=passageCatalog[event.kind];
+    const near=event.drift?driftwoodPositions(event.point,event.drift,s.voyage.ms)
+      .sort((a,b)=>distance(a,s.point)-distance(b,s.point))[0]:event.point;
+    const where=event.net?.hit?'船底挂网了。':direction(near)+'处是'+(event.net?'网的中段':item.name)+'。';
+    return where+passageDetail(w,event)+(cue.ready?'现在按 F 就能互动。':'');
   }
   const places=r.places.filter(p=>p.id!==s.berth&&chartShowsPlace(w.progress,r.id,p)&&['beacon','raft','island','exit','port'].includes(p.kind))
     .sort((a,b)=>distance(a.point,s.point)-distance(b.point,s.point)).slice(0,2);
   if(!places.length)return s.region+'的海图上还没有其他可指引的地标。沿主航线探索，附近的港口、救生圈与航标会陆续记上海图。';
-  return places.map(p=>direction(p.point)+'是'+placeName(p,r,w.progress)+(p.kind==='beacon'?(w.progress.lights[p.id]?'，灯已点亮':'，灯还暗着'):p.kind==='raft'?'，靠近可救人':p.kind==='island'?'，靠泊后按 E 登岛':'')+'。').join('\n');
+  return places.map(p=>{
+    const where=direction(p.point)+'是'+placeName(p,r,w.progress);
+    if(isShipwright(p)){
+      const repair=shipwrightRepair(w);
+      return where+(repair?'，救起能修复 '+repair+' 点船体':'，目前船体完好')+'。接人后补给会消耗得更快。';
+    }
+    const hint=p.kind==='beacon'?(w.progress.lights[p.id]?'，灯已点亮':'，灯还暗着'):
+      p.kind==='raft'?'，靠近可救人':p.kind==='island'?'，靠泊后按 E 登岛':'';
+    return where+hint+'。';
+  }).join('\n');
 }
 
 export function pilotAnswer(w:World,index:number){
-  if(index===0)return course(w);
+  if(index===0){
+    const mail=mailCourse(w);
+    const bonus=mailDeliveryBonus;
+    return course(w)+(mail?'\n'+mail+'。下一座正式港靠对地方，另得 '+bonus.coins+' 金币和 '+bonus.score+' 分。先去其他港也能免费转送。':'');
+  }
   if(index===2)return fitting(w);
   if(index===3)return nearby(w);
   const q=featuredQuest(questJournal(w),w.ship);

@@ -29,6 +29,7 @@ const sources=[
   ['survey',/两路通邮.*空海归航/],
   ['bearing',/第一条外海邮路.*五星连珠/],
   ['aboutFace',/第一章.*湾口试航/],
+  ['seaBrake',/第一章.*湾口试航/],
   ['grapple',/青帆集.*帆具集市.*12\s*金币/],
   ['patchHull',/杉木坞.*船匠留的干衣/],
   ['rescueBoat',/双桅埠.*两碗热鱼汤/],
@@ -58,6 +59,30 @@ test('西湾邮埠提示在首航前装护板，航海快捷键可以展开一�
   assert.equal(await page.locator('#bag-items [data-gear=turtle]').count(),0);
 });
 
+test('从风口渡买集雨水囊，背包显示天气收益，能装配并抛弃多余库存',async t=>{
+  const save=newWorld('normal');
+  save.progress.tutorial=true;save.progress.quests['main-first']='claimed';
+  save.progress.visited.push('潮门湾');save.progress.ports.push('风口渡');
+  Object.assign(save.ship,{region:'潮门湾',berth:'风口渡',lastPort:'风口渡',coins:10});
+  const page=await enterGame(t,save);
+  await page.click('#station-shop');
+  const offer=page.locator('.shop-card[data-offer="gear:waterBag"]');
+  assert.match(await offer.innerText(),/集雨水囊.*暴雨.*8/s);
+  await offer.locator('.shop-buy').click();
+  await offer.locator('.shop-buy').click();
+  await page.keyboard.press('b');
+  const bag=page.locator('#bag-items [data-gear=waterBag]');
+  await bag.hover();
+  assert.match(await page.getByRole('tooltip').innerText(),/晴天.*3.*阴天.*5.*暴雨.*8/s);
+  await bag.click();
+  assert.equal(await page.locator('#equip-0').inputValue(),'waterBag');
+  await page.selectOption('#equip-count-0','1');
+  await page.click('#discard-toggle');await bag.click();
+  assert.equal(await page.locator('#discard-item').innerText(),'集雨水囊');
+  await page.click('#discard-confirm');
+  assert.match(await bag.innerText(),/×1/);
+});
+
 test('停港单击已获得的船具或技能可装进空槽，抛弃模式优先',async t=>{
   const page=await enterGame(t);
   await page.keyboard.press('b');
@@ -75,13 +100,14 @@ test('停港单击已获得的船具或技能可装进空槽，抛弃模式优�
   assert.equal(await page.locator('#equip-1').inputValue(),'cruise');
 });
 
-test('开局可用鼠标和键盘查阅全部十种技能的来源，只有已学技能可以装配',async t=>{
+test('开局可用鼠标和键盘查阅全部十一种技能的来源，只有已学技能可以装配',async t=>{
   const page=await enterGame(t);
   await page.keyboard.press('b');
   const tiles=page.locator('#bag-skills button');
   const ids=sources.map(([id])=>id);
   assert.deepEqual(await tiles.evaluateAll(nodes=>nodes.map(node=>node.dataset.gear)),ids);
-  assert.match(await page.locator('#bag-skill-count').innerText(),/1\s*\/\s*10/);
+  assert.equal(await page.locator('#bag-skills li').count(),ids.length);
+  assert.match(await page.locator('#bag-skill-count').innerText(),/1\s*\/\s*11/);
   for(const slot of [0,1]){
     const offered=await page.locator('#equip-'+slot+' option').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('value')));
     assert.deepEqual(offered.filter(id=>ids.some(skill=>skill===id)),['cruise']);
@@ -110,7 +136,7 @@ test('开局可用鼠标和键盘查阅全部十种技能的来源，只有已�
     const art=getComputedStyle(node);
     return art.backgroundImage+' '+art.backgroundPosition;
   }));
-  assert.equal(new Set(illustrations).size,10,'每个技能有独立的图标');
+  assert.equal(new Set(illustrations).size,ids.length,'每个技能有独立的图标');
 });
 
 test('友岛交接后可换下放艇救人，学到抛钩时原格点亮且两个槽只可择一装配',async t=>{

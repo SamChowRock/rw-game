@@ -65,6 +65,9 @@ test('未接人也能在湾口灯练习，重试时航程停住，练习命中�
   await page.keyboard.down('ArrowRight');
   const practice=page.locator('#pilot-coach[data-step=bay-lamp]');
   for(let seconds=0;seconds<95&&!(await practice.isVisible());seconds++){
+    // This seed carries the ship north of the lamp. Correct south after the first net.
+    if(seconds===44)await page.keyboard.down('ArrowDown');
+    if(seconds===46)await page.keyboard.up('ArrowDown');
     await page.clock.fastForward(1000);
   }
   assert.ok(await practice.isVisible(),await page.locator('#scene').innerText());

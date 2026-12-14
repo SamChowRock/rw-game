@@ -11,10 +11,7 @@ export function activeSounding(s:Ship) {
   if(scan?.region===s.region&&scan.until>s.voyage.ms)return scan;
 }
 
-export function soundReefs(w:World):boolean {
-  const s=w.ship;
-  if(s.phase!=='sailing')return false;
-  const origin:Point=[...s.point],heading=s.heading;
+function reefsInSector(s:Ship,origin:Point,heading:number,include:(id:string)=>boolean) {
   const bowX=Math.cos(heading),bowY=Math.sin(heading);
   const endOfRay=(angle:number):Point=>[origin[0]+soundingRadius*Math.cos(angle),origin[1]+soundingRadius*Math.sin(angle)];
   const left=endOfRay(heading-soundingHalfAngle),right=endOfRay(heading+soundingHalfAngle);
@@ -29,11 +26,37 @@ export function soundReefs(w:World):boolean {
   }
   const reefIds:string[]=[];
   for(const {id,reef} of regions[s.region].places){
-    if(!reef||s.voyage.cleared.includes(id)||(id===harborReef.id&&harborReefOpen(w.progress)))continue;
+    if(!reef||s.voyage.cleared.includes(id)||!include(id))continue;
     const polygon=reef.polygon;
     if(inPolygon(origin,polygon)||polygon.some((a,i)=>edgeInSector(a,polygon[(i+1)%polygon.length])))reefIds.push(id);
   }
-  s.voyage.sounding={region:s.region,origin,heading,reefIds,until:s.voyage.ms+aids.soundReefs.duration};
-  s.message=reefIds.length?'投锤探礁 · 探到 '+reefIds.length+' 片暗礁，橙线标出了礁缘。':'投锤探礁 · 水深充足。';
+  return reefIds;
+}
+
+// The current cone can be empty even while earlier contacts remain available to the breaker.
+export function soundingInView(s:Ship):string[] {
+  const scan=activeSounding(s);
+  return scan?reefsInSector(s,scan.origin,scan.heading,id=>scan.reefIds.includes(id)):[];
+}
+
+export function advanceSounding(w:World) {
+  const s=w.ship;
+  if(!s.voyage.sounding||s.phase!=='sailing')return;
+  const scan=activeSounding(s);
+  if(!scan){delete s.voyage.sounding;return;}
+  scan.origin=[...s.point];scan.heading=s.heading;
+  const found=reefsInSector(s,scan.origin,scan.heading,id=>!scan.reefIds.includes(id)&&
+    (id!==harborReef.id||!harborReefOpen(w.progress)));
+  if(!found.length)return;
+  scan.reefIds.push(...found);
+  s.message='投锤探礁 · 前方探到 '+found.length+' 片暗礁，橙线标出了礁缘。';
+}
+
+export function soundReefs(w:World):boolean {
+  const s=w.ship;
+  if(s.phase!=='sailing')return false;
+  s.voyage.sounding={region:s.region,origin:[...s.point],heading:s.heading,reefIds:[],until:s.voyage.ms+aids.soundReefs.duration};
+  s.message='投锤探礁 · 起始扇区水深充足，随船探测 '+aids.soundReefs.duration/1000+' 秒。';
+  advanceSounding(w);
   return true;
 }

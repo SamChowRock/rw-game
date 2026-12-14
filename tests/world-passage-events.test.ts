@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { baseSpeed, distance, landAt, portLocation, regions, startPort, village } from '../src/world/atlas.ts';
 import { arrive, depart, fit, newWorld } from '../src/world/harbor.ts';
-import { basicItems, skillIds } from '../src/game/campaign.ts';
+import { basicItems, worldItemIds } from '../src/game/campaign.ts';
 import { lookoutShot } from '../src/world/encounters.ts';
 import { acceptQuest, claimQuest, questJournal } from '../src/world/quests.ts';
 import { cast, step } from '../src/world/sailing.ts';
-import { advancePassage, passageCatalog, passageCue, usePassageFind, type PassageKind } from '../src/world/passage-events.ts';
+import { advancePassage, passageCatalog, passageCue, usePassageFind, type PassageEvent, type PassageKind } from '../src/world/passage-events.ts';
 import { steerAlong } from './world-pilot.ts';
+import { pilotAnswer } from '../src/world/pilot-advice.ts';
+import { blueprints } from '../src/world/ship-upgrades.ts';
 import type { Point } from '../src/world/types.ts';
 
 function sailVillage(seed:number) {
@@ -16,7 +18,7 @@ function sailVillage(seed:number) {
   depart(w);
   s.seed=seed;
   const origin:Point=[...s.point], destination:Point=[2850,500];
-  const seen=new Map<number,{kind:PassageKind;point:Point;seconds:number}>();
+  const seen=new Map<PassageEvent,{kind:PassageKind;point:Point;seconds:number}>();
   let throughLookout=false;
   while(s.phase==='sailing' && s.voyage.ms<230000) {
     if(!throughLookout&&lookoutShot(w)?.phase==='covering'){
@@ -25,11 +27,11 @@ function sailVillage(seed:number) {
     steerAlong(w,origin,destination);
     step(w,250);
     for(const event of s.voyage.passage?.active??[]) {
-      if(seen.has(event.expiresAt))continue;
+      if(seen.has(event))continue;
       assert.equal(landAt(regions[village],event.point),null);
       assert.ok(distance(event.point,s.point)>75,'leave time to see and steer');
       assert.ok(distance(event.point,s.point)<=155,'the new encounter is in sight');
-      seen.set(event.expiresAt,{kind:event.kind,point:event.point,seconds:s.voyage.ms/1000});
+      seen.set(event,{kind:event.kind,point:event.point,seconds:s.voyage.ms/1000});
     }
   }
   assert.notEqual(s.lastPort,startPort);
@@ -82,12 +84,12 @@ test('a six-minute offshore leg keeps producing encounters in its last minute an
   Object.assign(s,{region:port.region,point:[...port.place.point],lastPort:port.place.id,berth:port.place.id,tier:2,supplies:90});
   w.progress.lights['望星灯']='lit';
   w.progress.visited.push(s.region);depart(w);s.seed=58; // A sustained headwind keeps this leg offshore for six minutes.
-  const seen=new Set<number>(),sightings=new Set<PassageKind>();let last=0;
+  const seen=new Set<PassageEvent>(),sightings=new Set<PassageKind>();let last=0;
   while(s.phase==='sailing' && s.voyage.ms<360000){
     steerAlong(w,port.place.point,[9240,1100]);step(w,250);
     for(const event of s.voyage.passage?.active??[]){
-      if(seen.has(event.expiresAt))continue;
-      seen.add(event.expiresAt);last=s.voyage.ms;
+      if(seen.has(event))continue;
+      seen.add(event);last=s.voyage.ms;
       if(passageCatalog[event.kind].family==='wildlife')sightings.add(event.kind);
     }
   }
@@ -231,9 +233,9 @@ test('a full hold can leave a barrel afloat and collect it after spending ration
 test('salvaged cargo immediately stacks one item in the bag and can only be fitted after docking',()=>{
   const w=openWater('cargo'),s=w.ship;
   s.loadout=['cruise',null];
-  for(const id of skillIds)s.inventory[id]=2;
+  for(const id of worldItemIds)s.inventory[id]=2;
   assert.ok(usePassageFind(w));assert.equal(usePassageFind(w),false);
-  const awards=skillIds.filter(id=>s.inventory[id]===3);
+  const awards=worldItemIds.filter(id=>s.inventory[id]===3);
   assert.equal(awards.length,1);
   assert.equal(s.coins,1);
   assert.deepEqual(s.loadout,['cruise',null]);
@@ -249,10 +251,42 @@ test('cargo overwhelmingly drops basic market items, with occasional specialist 
     state.active=[{kind:'cargo',point:[...s.point],expiresAt:45000+i}];
     assert.ok(usePassageFind(w));
   }
-  assert.equal(skillIds.reduce((sum,id)=>sum+s.inventory[id]-initial[id],0),10000);
+  assert.equal(worldItemIds.reduce((sum,id)=>sum+s.inventory[id]-initial[id],0),10000);
   const basic=basicItems.reduce((sum,id)=>sum+s.inventory[id]-initial[id],0);
   assert.ok(basic>9400&&basic<9600);
-  assert.ok(skillIds.every(id=>s.inventory[id]>initial[id]));
+  assert.ok(worldItemIds.every(id=>s.inventory[id]>initial[id]));
+});
+
+test('offshore finds include reachable detours and a real preview of missing plan pages',()=>{
+  const w=openWater('cargo'),s=w.ship,state=s.voyage.passage!;
+  s.region='远星洋';s.point=[1500,1400];state.random=181;
+  const wide=new Set<string>(),near=new Set<string>(),pages=new Set<string>();
+  let box:PassageEvent|undefined;
+  for(let i=0;i<160;i++){
+    state.active=[];state.remaining=0;state.bag=['find'];
+    advancePassage(w,regions[s.region],[1499,1400]);
+    const event=state.active[0];
+    assert.ok(event&&distance(event.point,s.point)<=155);
+    const lateral=Math.abs(event.point[1]-1400);
+    if(lateral<=45)near.add(event.kind);
+    else{
+      assert.ok(lateral>=65&&lateral<=85);
+      wide.add(event.kind);
+      if(event.kind==='cargo')box=event;
+    }
+    if(event.fragment){
+      pages.add(event.kind);
+      assert.match(pilotAnswer(w,3),new RegExp(blueprints[event.fragment].name));
+    }
+  }
+  assert.deepEqual(wide,new Set(['cargo','fisher']));
+  assert.deepEqual(pages,wide);
+  assert.deepEqual(near,new Set(['supplyBarrel','mailbag','cargo','fisher']));
+  assert.ok(box);
+  state.active=[box];s.point=[box.point[0],1400];
+  assert.equal(usePassageFind(w),false);
+  w.progress.aids.push('grapple');s.loadout[0]='grapple';
+  assert.ok(cast(w,0));assert.equal(s.coins,1);
 });
 
 test('sightings fill a persistent field guide and count toward an optional port commission even before acceptance',()=>{

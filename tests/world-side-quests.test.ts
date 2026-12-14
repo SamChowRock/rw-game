@@ -53,6 +53,7 @@ function crossStrait(w:World,region:string,id:string) {
   const exit=regions[region].exits.find(e=>e.id===id)!;
   const [nx,ny]=exit.normal;
   approach(w,region,[exit.point[0]-nx,exit.point[1]-ny]);
+  delete w.ship.voyage.velocity;
   w.ship.heading=Math.atan2(ny,nx);w.ship.speed=18;w.ship.seed=1;
   steer(w,w.ship.heading);step(w,200);
   assert.equal(w.ship.region,exit.to);

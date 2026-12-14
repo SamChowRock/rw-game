@@ -70,10 +70,12 @@ test('fast sails must be fitted, come from fishing boats and refill to two in po
   assert.equal(cast(w,0),false);assert.equal(s.inventory.sailfish,2);
   assert.ok(cast(w,1));assert.equal(s.inventory.sailfish,1);assert.equal(s.loadout[1],null);
   findFragment(w,village,'bracing','fisher');assert.equal(s.inventory.sailfish,2);
+  assert.equal(s.loadout[1],'sailfish');
   findFragment(w,village,'bracing');assert.equal(s.inventory.sailfish,3);
   assert.equal(s.coins,1);
   dock(w);assert.equal(s.inventory.sailfish,3);
-  assert.ok(fit(w,0,'sailfish'));assert.ok(discardItem(w,'sailfish',2));
+  assert.ok(fit(w,0,'sailfish'));assert.equal(discardItem(w,'sailfish',2),false);
+  assert.ok(fit(w,1,null));assert.ok(discardItem(w,'sailfish',2));
   assert.equal(s.inventory.sailfish,1);assert.equal(discardItem(w,'sailfish',1),false);
   dock(w,'西湾邮埠');assert.equal(s.inventory.sailfish,2);assert.equal(s.loadout[0],'sailfish');
 });

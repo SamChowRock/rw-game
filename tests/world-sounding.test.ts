@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { depart, newWorld } from '../src/world/harbor.ts';
+import { board, castOff, depart, newWorld } from '../src/world/harbor.ts';
 import { missingChartQuest } from '../src/world/quests.ts';
-import { cast, step } from '../src/world/sailing.ts';
+import { cast, steer, step } from '../src/world/sailing.ts';
+import * as sounding from '../src/world/sounding.ts';
+import { loadWorld } from '../src/world/storage.ts';
 import { chartShowsPlace } from '../src/world/survey.ts';
 import { regions, village } from '../src/world/atlas.ts';
 import type { Point } from '../src/world/types.ts';
@@ -28,13 +30,78 @@ test('sounding detects a hidden reef edge in uncharted water even when every ver
   assert.equal(scan.region,s.region);
   assert.equal(scan.until,9000);
   assert.equal(s.readyAt.soundReefs,25000);
-  s.point[0]+=50;s.heading=Math.PI;
-  assert.deepEqual(scan.origin,[893,812]);
-  assert.equal(scan.heading,0);
+  s.point[0]+=50;s.heading=Math.PI;s.anchorUntil=2000;step(w,50);
+  assert.deepEqual(scan.origin,s.point);
+  assert.equal(scan.heading,Math.PI);
+  assert.deepEqual(sounding.soundingInView(s),[]);
+  assert.deepEqual(scan.reefIds,['潮门湾/reef/4']);
   assert.deepEqual(w.progress.charts,charts);
   const reef=regions[s.region].places.find(p=>p.id==='潮门湾/reef/4')!;
   assert.equal(chartShowsPlace(w.progress,s.region,reef),false);
   assert.equal(cast(w,0),false);
+});
+
+for(const [seed,detectMs,impactMs] of [[79,400,2950],[166,600,4700]]){
+  test('a moving sounding gives time to steer round an unlit reef on the Whale Ridge route, seed '+seed,t=>{
+    const w=withSounding([5450,1100],0,'鲸脊海沟'),s=w.ship;
+    w.progress.visited.push(s.region);
+    Object.assign(s,{speed:30,helm:0,seed,latch:null});
+    s.voyage.passage={random:1,remaining:9900,bag:[],recent:[],active:[]};
+    assert.ok(cast(w,0));
+    assert.deepEqual(s.voyage.sounding?.reefIds,[]);
+    step(w,detectMs-50);
+    assert.deepEqual(s.voyage.sounding?.reefIds,[]);
+    step(w,50);
+    assert.deepEqual(s.voyage.sounding?.reefIds,['鲸脊海沟/reef/8']);
+    assert.match(s.message,/探.*暗礁/);
+    const straight=structuredClone(w);
+    step(straight,impactMs-detectMs-50);
+    assert.equal(straight.ship.hp,12);
+    step(straight,50);assert.equal(straight.ship.hp,6);
+    steer(w,Math.PI/4);step(w,1000);steer(w,0);
+    while(s.phase==='sailing'&&s.point[0]<5750&&s.voyage.ms<12000)step(w,50);
+    assert.ok(s.point[0]>=5750);assert.equal(s.hp,12);
+    assert.equal(chartShowsPlace(w.progress,s.region,regions[s.region].places.find(p=>p.id==='鲸脊海沟/reef/8')!),false);
+    t.diagnostic('detected at '+detectMs+' ms, straight impact at '+impactMs+' ms, detour passed at '+(s.voyage.ms-1000)+' ms');
+  });
+}
+
+test('turning sweeps both sides of a channel without duplicate alerts, and pause freezes the eight-second window',()=>{
+  const w=withSounding([7450,1090],Math.PI/4,'断桅群礁'),s=w.ship;
+  s.anchorUntil=20000;
+  assert.ok(cast(w,0));
+  const scan=s.voyage.sounding!;
+  assert.deepEqual(scan.reefIds,['断桅群礁/reef/4']);
+  s.heading=-Math.PI/4;step(w,50);
+  assert.deepEqual(scan.reefIds,['断桅群礁/reef/4','断桅对礁']);
+  assert.deepEqual(sounding.soundingInView(s),['断桅对礁']);
+  s.message='另一条航行消息';s.heading=Math.PI/4;step(w,50);
+  assert.equal(s.message,'另一条航行消息');assert.equal(scan.reefIds.length,2);
+  const before=structuredClone(scan);
+  s.phase='paused';step(w,30000);
+  assert.deepEqual(sounding.activeSounding(s),before);
+  s.phase='sailing';step(w,7899);
+  assert.equal(sounding.activeSounding(s)?.until,9000);
+  step(w,1);
+  assert.equal(s.voyage.sounding,undefined);
+  assert.equal(s.readyAt.soundReefs,25000);
+});
+
+test('a legacy island snapshot resumes the sweep at the ship without resetting known reefs or the clock',()=>{
+  const w=withSounding([893,812]),s=w.ship;
+  assert.ok(cast(w,0));
+  Object.assign(s,{phase:'ashore',berth:'青帆集',point:[440,2550],heading:Math.PI/2});
+  s.voyage.ms=6000;
+  const store:Storage={length:1,key:()=>null,clear(){},setItem(){},removeItem(){},
+    getItem:key=>key==='fog-harbor-world-v1'?JSON.stringify(w):null};
+  const restored=loadWorld(store),ship=restored.ship;
+  assert.deepEqual(ship.voyage.sounding,{region:s.region,origin:s.point,heading:s.heading,until:9000,reefIds:['潮门湾/reef/4']});
+  step(restored,10000);
+  assert.ok(board(restored));assert.ok(castOff(restored));
+  ship.anchorUntil=20000;step(restored,2999);
+  assert.ok(sounding.activeSounding(ship));
+  step(restored,1);assert.equal(sounding.activeSounding(ship),undefined);
+  assert.equal(ship.readyAt.soundReefs,25000);
 });
 
 test('a breaker can clear a still-unlit reef during the eight-second sounding, without revealing it on the chart',()=>{
@@ -45,7 +112,9 @@ test('a breaker can clear a still-unlit reef during the eight-second sounding, w
   assert.ok(cast(w,0));
   const expired=structuredClone(w);expired.ship.voyage.ms=9000;
   assert.equal(cast(expired,1),false);
-  s.voyage.ms=8000;
+  // The contact remains in the forward half of the ship but outside the new, narrower scan cone.
+  s.anchorUntil=12000;s.heading=-Math.PI/3;step(w,7000);
+  assert.deepEqual(sounding.soundingInView(s),[]);
   assert.ok(cast(w,1));
   assert.deepEqual(s.voyage.cleared,['潮门湾/reef/4']);
   assert.equal(s.inventory.breaker,0);

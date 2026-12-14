@@ -1,5 +1,5 @@
 // World coordinates grow east and south. Timers use milliseconds of game time.
-import type { Aid, Gear, Inventory, Skill } from '../game/campaign.ts';
+import type { Aid, Gear, Skill, WorldInventory, WorldItem } from '../game/campaign.ts';
 import type { Difficulty } from '../game/game.ts';
 import type { Contact } from '../game/enemies.ts';
 import type { Shot } from '../game/fishing.ts';
@@ -36,7 +36,7 @@ export type Rating = 'lit'|'perfect';
 export type QuestStatus = 'active'|'ready'|'claimed';
 export interface QuestDefinition {
   id:string; title:string; goal:string;
-  reward:{coins:number;item?:Skill;aid?:Aid};
+  reward:{coins:number;item?:Skill;aid?:Aid|Aid[]};
 }
 export interface ShopBook {
   chartBought:number; chartSpent:number;
@@ -62,22 +62,29 @@ export interface Progress {
   shop:ShopBook;
   aids:Gear[]; practice:{calm:number;swift:number};
 }
-export interface Settlement { port:string; health:number; hullLimit?:number; supplies:number; score:number; delivered:number; lights:number; fresh:Skill[]; freshAids?:Gear[]; pendingItems?:Skill[] }
+export interface Settlement { port:string; health:number; hullLimit?:number; supplies:number; score:number; delivered:number; lights:number; mailPort?:string; fresh:Skill[]; freshAids?:Gear[]; pendingItems?:Skill[] }
 export interface PirateContact extends Contact {
   phase:'chase'|'return'; patrolIndex:number; snaredUntil:number;
 }
 export interface Voyage {
   ms:number; score:number; delivered:number; lights:number; groundings:number;
+  trim?:{side:-1|0|1;heldMs:number};
+  // Ground velocity persists through helm changes, weather fronts and pauses.
+  velocity?:Point;
   towedSurvivor?:string;
   patchedHull?:boolean;
-  turnabout?:{at:number; heading:number; speed:number};
+  turnabout?:{at:number; heading:number; speed:number; returning?:boolean};
+  returnTurn?:{until:number;ready:boolean};
   ballastGuard?:{region:string; mouth:string; until:number};
   calmUntil?:number;
+  seaBrakeUntil?:number;
   reefImpact?:{at:number; damage:number; lit:boolean};
   grappleMarker?:{region:string; origin:Point; target:Point; until:number};
   sounding?:{region:string; origin:Point; heading:number; reefIds:string[]; until:number};
   stormPassages?:number;
   keeper?:{stage:'aboard'|'atLamp'; since:number};
+  mailPort?:string;
+  resupplySlots?:Partial<Record<number,{id:WorldItem;quantity:number}>>;
   passage?:PassageState; seaMonster?:SeaMonsterState; starWaterTaken?:boolean;
   doubleDelivery:boolean; paidRepair:boolean; approached:string[]; crossedLit:string[]; deliveredAt:string[];
   cleared:string[]; struck:string|null;
@@ -86,10 +93,11 @@ export interface Voyage {
 }
 export type Phase='setup'|'port'|'sailing'|'moored'|'ashore'|'paused'|'away'|'lost';
 export interface Ship {
+  patchLimit?:number;
   region:string; point:Point; heading:number; yaw:number; speed:number; helm:number|null;
   phase:Phase; resume:'sailing'|'moored'; lastPort:string; berth:string|null; latch:string|null;
   hp:number; tier:0|1|2; supplies:number; used:number; coins:number; aboard:number;
-  inventory:Inventory; fragments:Partial<Record<Blueprint,string[]>>; loadout:(Gear|null)[]; credited:string[]; voyage:Voyage;
+  inventory:WorldInventory; fragments:Partial<Record<Blueprint,string[]>>; loadout:(Gear|null)[]; credited:string[]; voyage:Voyage;
   // Unopened copies packed behind the current item in each equipment slot.
   slotReserves:number[];
   difficulty:Difficulty; seed:number; berthMs:number;

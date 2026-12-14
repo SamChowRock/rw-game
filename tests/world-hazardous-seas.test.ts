@@ -245,6 +245,7 @@ function approach(w:World,from:string,to:string) {
   const [nx,ny]=e.normal,heading=Math.atan2(ny,nx);
   const point:Point=[e.point[0]-.5*nx,e.point[1]-.5*ny];
   // A lit mouth isolates entry damage. Seed 20 clears the first three storm-wave rolls.
+  delete w.ship.voyage.velocity; // This fixture starts a fresh approach, facing out of the strait.
   Object.assign(w.ship,{region:from,point,heading,helm:heading,speed:30,seed:20,anchorUntil:60000});
   w.progress.lights[e.id]='lit';
   if(!w.progress.visited.includes(from))w.progress.visited.push(from);

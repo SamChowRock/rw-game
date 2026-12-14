@@ -1,4 +1,4 @@
-import { skillIds } from '../game/campaign.ts';
+import { worldItemIds } from '../game/campaign.ts';
 import { el, write } from './dom.ts';
 import { buyAtShop, localShop, sellAtShop, type ShopOffer } from './shop.ts';
 import type { World } from './types.ts';
@@ -25,11 +25,11 @@ function makeCard(template:HTMLTemplateElement, offer:ShopOffer, transact:Transa
 
   const illustration=row.querySelector('i')!;
   if(offer.kind==='chart')illustration.className='chart-paper';
-  else if(offer.kind==='aid'){
+  else if(offer.kind==='aid'||offer.kind==='gear'&&offer.art==='waterBag'){
     illustration.className='gear-skill-art';
     illustration.dataset.skill=offer.art;
   }else if(offer.kind==='gear'){
-    const cell=skillIds.indexOf(offer.art);
+    const cell=worldItemIds.indexOf(offer.art);
     illustration.className='gear-art';
     illustration.style.backgroundPosition=(cell%4)*100/3+'% '+Math.floor(cell/4)*50+'%';
   }

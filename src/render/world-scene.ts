@@ -1,7 +1,8 @@
 import { createGPU } from './gpu.js';
+import { swellSpeed } from './waves.js';
 import { paintReefWaters } from './chart-ink.ts';
 import { Mesh } from './mesh.js';
-import { distance, harborReef, regions, sight, westBayLamp, withinLane } from '../world/atlas.ts';
+import { distance, harborReef, isShipwright, regions, sight, westBayLamp, withinLane } from '../world/atlas.ts';
 import { cellSize, isRescuedRaft, nextKnownExit } from '../world/survey.ts';
 import { activeBearing, keeperRaft, nearbyRaft } from '../world/sailing.ts';
 import { gateTide, linkedTrunks, litTideGate, moonWidth } from '../world/lighthouse.ts';
@@ -11,11 +12,13 @@ import { reefBeacon } from '../world/passage-gear.ts';
 import { enemyRange, lookoutRules, batteryShot, shellRadius } from '../world/encounters.ts';
 import { hostileShore } from '../world/pirates.ts';
 import { activeSeaMonster } from '../world/sea-monster.ts';
-import { hazardRadius, passageCatalog, type DepartingFisher, type PassageKind } from '../world/passage-events.ts';
+import { findPage, hazardRadius, netRadius, passageCatalog, passageDistance, trappedNet, type DepartingFisher, type PassageEvent, type PassageKind } from '../world/passage-events.ts';
+import { driftwoodPositions, woodRadius } from '../world/driftwood.ts';
 import { sightedHarborReef } from '../world/passage-gear.ts';
-import { activeSounding, soundingHalfAngle, soundingRadius } from '../world/sounding.ts';
-import { placeName } from '../world/labels.ts';
-import { windFor, windMotion } from '../world/wind.ts';
+import { activeSounding, soundingHalfAngle, soundingInView, soundingRadius } from '../world/sounding.ts';
+import { compassDegrees, placeName } from '../world/labels.ts';
+import { seaBrakeActive, tackAngle, tackProgress, tackTolerance, windFor, windMotion } from '../world/wind.ts';
+import { aids } from '../game/campaign.ts';
 import { shotPoint } from '../game/fishing.ts';
 import type { Place, Point, Region, Ship, World } from '../world/types.ts';
 
@@ -223,6 +226,16 @@ function site(c:Pen,w:World,r:Region,p:Place,scale:number,rescueTarget:Place|und
       break;
     }
     case 'raft':{
+      const shipwright=isShipwright(p);
+      offset=10*scale+12;
+      if(shipwright){
+        c.save();c.translate(5,-14);c.rotate(.6);
+        line(c,[[0,4],[0,-5]],'#253c3a',4);
+        line(c,[[0,4],[0,-5]],'#f6bd63',2.1);
+        line(c,[[-5,-5],[5,-5]],'#253c3a',6);
+        line(c,[[-5,-5],[5,-5]],'#ffdf91',4);
+        c.restore();
+      }
       if(p===keeper){
         c.save();c.translate(2+2*Math.sin(s.voyage.ms/330),-13);
         ring(c,0,0,9,'#ffda792b',1,true);
@@ -232,8 +245,8 @@ function site(c:Pen,w:World,r:Region,p:Place,scale:number,rescueTarget:Place|und
       }
       if(p===rescueTarget){
         ring(c,0,0,14,'#ffe7a1',1.5);
-        caption=s.aboard<shipLimit(w,'berths')?'E · 救援':'救援舱已满';
-        offset=28;
+        caption=s.aboard<shipLimit(w,'berths')?(shipwright?'E · 救船匠':'E · 救援'):'救援舱已满';
+        offset=14*scale+12;
       }
       ring(c,0,0,8,'#15434b',4);ring(c,0,0,6.5,'#fc9553',4.7);
       for(let i=0;i<4;i++){
@@ -485,7 +498,73 @@ export function drawPassagePortrait(canvas:HTMLCanvasElement,kind:PassageKind,sc
   c.fillStyle=silhouette?'#e0e6d8':'#386568';c.fillRect(0,0,152,100);
   c.globalCompositeOperation='source-over';
 }
-function passageSite(c:Pen,kind:PassageKind,point:Point,scale:number,seconds:number,rowing?:DepartingFisher['direction']) {
+function drawFishingNet(c:Pen,s:Ship,event:PassageEvent,scale:number,seconds:number){
+  const {angle,halfLength:h,hit}=event.net!;
+  const [x,y]=event.point,r=netRadius;
+  c.save();c.translate(x,y);c.rotate(angle);
+  // Only the floats move with the swell. The warning line follows the collision capsule.
+  c.beginPath();c.roundRect(-h-r,-r,2*(h+r),2*r,r);
+  c.fillStyle=hit?'#d9483b59':'#ec9c5129';c.fill();
+  c.strokeStyle='#153c41b3';c.lineWidth=2.6;c.stroke();
+  if(!hit)c.setLineDash([4,4]);
+  c.strokeStyle=hit?'#ff8066':'#ffc083';c.lineWidth=hit?1.9:1.3;c.stroke();c.setLineDash([]);
+
+  const rope:Point[]=[[-h,0],[-h+7,-5],[h-7,-5],[h,0]];
+  const mesh=outline([...rope,[h-7,6],[-h+7,6]]);
+  c.fillStyle='#163b41db';c.fill(mesh);
+  c.save();c.clip(mesh);c.beginPath();
+  for(let i=-h-8;i<=h+8;i+=8){
+    c.moveTo(i-6,-6);c.lineTo(i+6,6);
+    c.moveTo(i+6,-6);c.lineTo(i-6,6);
+  }
+  c.strokeStyle=hit?'#ffb697':'#b3c7ac';c.lineWidth=.8;c.stroke();c.restore();
+  c.strokeStyle='#87a998';c.lineWidth=1;c.stroke(mesh);
+  line(c,rope,'#513d32',2.6);line(c,rope,'#f5cf8d',1.35);
+  const count=Math.round(2*h/18);
+  for(let i=0;i<=count;i++){
+    const end=i===0||i===count,at=-h+i*2*h/count;
+    const bob=Math.sin(seconds*2+at*.09)*.7,level=(end?0:-5)+bob;
+    const size=end?5.5:2.4;
+    ring(c,at,level,size+1.1,'#1b393d',1,true);
+    ring(c,at,level,size,hit?'#f45d45':'#ff9c49',1,true);
+    if(end){
+      ring(c,at,level,size,'#fff3c9',1.2);
+      line(c,[[at-4,level],[at+4,level]],'#fff4ce',2.3);
+    }else ring(c,at-.5,level-.7,1,'#ffe6a8',1,true);
+  }
+  c.restore();
+
+  // Project the upright label onto the net normal, on the side away from the hull.
+  const nx=-Math.sin(angle),ny=Math.cos(angle);
+  const side=(s.point[0]-x)*nx+(s.point[1]-y)*ny;
+  const [cx,cy]=hit?s.point:event.point;
+  const clearance=hit?Math.max(22,r+Math.abs(side)):r;
+  const pad=((hit?44:32)*Math.abs(nx)+9*Math.abs(ny)+5)/scale;
+  const offset=(side<0?1:-1)*(clearance+pad);
+  const caption=hit?'割网中 · '+Math.ceil((event.expiresAt-s.voyage.ms)/1000)+' 秒':passageCatalog.net.name;
+  label(c,caption,cx+nx*offset,cy+ny*offset,scale);
+}
+function drawDriftwood(c:Pen,s:Ship,event:PassageEvent,scale:number,seconds:number){
+  const drift=event.drift!;
+  const centers=driftwoodPositions(event.point,drift,s.voyage.ms);
+  for(const point of centers){
+    c.save();c.translate(...point);
+    ring(c,0,0,woodRadius,'#df793536',1,true);
+    c.setLineDash([3,3]);ring(c,0,0,woodRadius,'#ffbd79',1.4);c.setLineDash([]);
+    passageIcon(c,'logs',seconds,0);
+    // Keep the gap clear. Place the arrows beside the drift path.
+    c.rotate(drift.angle);c.translate(0,-woodRadius-6);
+    for(const [color,width] of [['#243f44',4],['#ffcf8c',2]] as const){
+      line(c,[[-7,0],[6,0]],color,width);
+      line(c,[[2,-4],[6,0],[2,4]],color,width);
+    }
+    c.restore();
+  }
+  const [x,y]=centers[1],dx=Math.cos(drift.angle),dy=Math.sin(drift.angle);
+  const offset=woodRadius+(26*Math.abs(dx)+10*Math.abs(dy)+4)/scale;
+  label(c,passageCatalog.logs.name,x+dx*offset,y+dy*offset,scale);
+}
+function passageSite(c:Pen,kind:PassageKind,point:Point,scale:number,seconds:number,rowing?:DepartingFisher['direction'],page?:string) {
   const info=passageCatalog[kind];
   const wave=Math.sin(seconds*2+(kind==='fisher'?point[1]:point[0]));
   c.save();c.translate(...point);
@@ -495,8 +574,18 @@ function passageSite(c:Pen,kind:PassageKind,point:Point,scale:number,seconds:num
   }
   c.save();c.translate(0,wave*1.3);
   passageIcon(c,kind,seconds,wave,rowing);
+  if(page){
+    c.save();c.translate(-11,-11);c.rotate(-.24);
+    const leaf=outline([[-5,-7],[1,-7],[5,-3],[5,7],[-5,7]]);
+    c.lineWidth=2;c.strokeStyle='#58452d';c.stroke(leaf);
+    c.fillStyle='#ffdf8d';c.fill(leaf);
+    polygon(c,[[1,-7],[1,-3],[5,-3]],'#bc742d');
+    line(c,[[-3,-1],[2,-1]],'#95582f',1.2);
+    line(c,[[-3,2],[1,2]],'#95582f',1.2);
+    c.restore();
+  }
   c.restore();
-  label(c,info.name,0,info.family==='hazard'?hazardRadius+12/scale:14+10/scale,scale);
+  label(c,page?page+' · 图页':info.name,0,info.family==='hazard'?hazardRadius+12/scale:14+10/scale,scale);
   c.restore();
 }
 function drawSeaMonster(c:Pen,s:Ship,scale:number,seconds:number){
@@ -559,8 +648,30 @@ function drawBatteryShell(c:Pen,shot:NonNullable<ReturnType<typeof batteryShot>>
   }
   c.restore();
 }
+function drawTackGuides(c:Pen,s:Ship,wind:Weather){
+  const trim=s.voyage.trim;
+  if(!trim||s.phase!=='sailing'||s.boostUntil>s.voyage.ms||s.anchorUntil>s.voyage.ms||
+    s.voyage.turnabout||trappedNet(s))return;
+  const progress=tackProgress(s,wind);
+  c.save();c.translate(...s.point);c.rotate(wind.bearing+Math.PI);
+  for(const side of [-1,1]){
+    const active=trim.side===side?progress:0;
+    c.save();c.rotate(side*tackAngle);
+    c.beginPath();c.arc(0,0,39,-tackTolerance,tackTolerance);
+    c.arc(0,0,24,tackTolerance,-tackTolerance,true);c.closePath();
+    c.fillStyle=active?'#78f8dc70':'#79ebd732';c.fill();
+    c.strokeStyle='#b7f5e1aa';c.lineWidth=.7;c.stroke();
+    c.beginPath();c.arc(0,0,39,-tackTolerance,tackTolerance);
+    c.lineWidth=3.8;c.strokeStyle='#123e45';c.stroke();
+    c.lineWidth=2;c.strokeStyle=active===1?'#ffe18a':'#a0f5e0';c.stroke();
+    if(active)line(c,[[24,0],[24+13*active,0]],'#ffdf90',1.8);
+    c.restore();
+  }
+  c.restore();
+}
 function actionEffects(c:Pen,w:World,wind:Weather){
   const s=w.ship,[x,y]=s.point,now=s.voyage.ms,contact=s.contact;
+  drawTackGuides(c,s,wind);
   if(contact){
     const incoming=batteryShot(w);
     if(incoming){
@@ -594,15 +705,40 @@ function actionEffects(c:Pen,w:World,wind:Weather){
   }
   c.save();c.translate(x,y);
   const motion=s.phase==='sailing'?windMotion(s,wind):null;
+  if(seaBrakeActive(s)){
+    const left=(s.voyage.seaBrakeUntil!-s.voyage.ms)/aids.seaBrake.duration;
+    ring(c,0,0,25,'#10464b',4);
+    c.beginPath();c.arc(0,0,25,-Math.PI/2,tau*left-Math.PI/2);
+    c.strokeStyle='#ffdb91';c.lineWidth=2.4;c.stroke();
+    line(c,[[-4,32],[4,32]],'#ffdb91',2);
+    line(c,[[0,30],[0,41]],'#ffdb91',2);
+    line(c,[[-6,36],[-4,39],[0,41],[4,39],[6,36]],'#ffdb91',2);
+  }
   if(motion&&motion.speed>.05){
     const length=16+motion.speed*1.5,spread=6+motion.speed*.35;
     const fast=s.speed>.05&&wind.fullDrive>wind.cruiseSpeed;
-    c.save();c.rotate(Math.atan2(motion.velocity[1],motion.velocity[0]));
+    const course=Math.atan2(motion.velocity[1],motion.velocity[0]);
+    c.save();c.rotate(course);
+    const foam=c.createLinearGradient(-5,0,-length,0);
+    foam.addColorStop(0,fast?'#e8f7d8ff':'#d6ebd5cf');
+    foam.addColorStop(.6,fast?'#e8f7d8db':'#c3e1c18c');
+    foam.addColorStop(1,'#c3e1c100');
+    c.strokeStyle=foam;c.lineWidth=fast?2.6:1.6;
     for(const sign of [-1,1]){
       c.beginPath();c.moveTo(-5,sign*4);c.quadraticCurveTo(-length*.55,sign*5,-length,sign*spread);
-      c.strokeStyle=fast?'#e8f7d8db':'#c3e1c18c';c.lineWidth=fast?2.6:1.6;c.stroke();
+      c.stroke();
     }
     if(fast){c.setLineDash([7,6]);line(c,[[-10,0],[-length*.8,0]],'#e0f3d5a8',2);}
+    // Keep the bow as the steering reference. Show the ground track when it
+    // separates from the bow, including when the wind carries us backwards.
+    const deviation=Math.abs((compassDegrees(course)-compassDegrees(s.heading)+540)%360-180);
+    if(deviation>=6){
+      const tip=s.voyage.towedSurvivor&&deviation>155?54:s.voyage.trim?50:29+Math.min(12,motion.speed*.4);
+      const mark:Point[]=[[tip-6,-4],[tip,0],[tip-6,4]];
+      c.setLineDash([]);
+      line(c,mark,'#103b42',3.8);
+      line(c,mark,deviation>90?'#ffc579':'#abf4e2',2);
+    }
     c.restore();
   }
   c.rotate(s.heading);
@@ -619,30 +755,29 @@ function drawSounding(c:Pen,s:Ship,r:Region,scale:number){
   const sector=new Path2D();
   sector.moveTo(x,y);sector.arc(x,y,soundingRadius,start,end);sector.closePath();
   c.save();
-  const water=new Path2D(),area={x:x-soundingRadius,y:y-soundingRadius,width:2*soundingRadius,height:2*soundingRadius};
+  const water=new Path2D(),contacts=soundingInView(s);
   water.rect(0,0,r.width,r.height);
-  for(const bank of regionGeometry(r).land){
-    if(intersects(area,bank.left,bank.top,bank.right,bank.bottom))water.addPath(bank.path);
-  }
+  for(const bank of regionGeometry(r).land)water.addPath(bank.path);
   c.clip(water,'evenodd');
-  c.fillStyle='#92e2cd38';c.fill(sector);
-  c.strokeStyle='#b4eee0df';c.lineWidth=1.6/scale;c.stroke(sector);
-  c.save();c.clip(sector);
+  c.fillStyle=contacts.length?'#ed9a512b':'#92e2cd38';c.fill(sector);
+  c.strokeStyle=contacts.length?'#ffcd86':'#b4eee0df';c.lineWidth=1.6/scale;c.stroke(sector);
   for(const fraction of [1/3,2/3]){
     c.beginPath();c.arc(x,y,soundingRadius*fraction,start,end);
     c.strokeStyle='#c2eee373';c.lineWidth=1/scale;c.stroke();
   }
   for(const {id,reef} of r.places){
     if(!reef||!scan.reefIds.includes(id)||s.voyage.cleared.includes(id))continue;
-    const edge=outline(reef.polygon);
-    c.fillStyle='#ed9a5138';c.fill(edge);
+    const edge=outline(reef.polygon),current=contacts.includes(id);
+    c.save();
+    if(!current){c.globalAlpha=.72;c.setLineDash([6/scale,5/scale]);}
+    c.fillStyle=current?'#ed9a5155':'#ed9a511f';c.fill(edge);
     c.strokeStyle='#704a35';c.lineWidth=4.5/scale;c.stroke(edge);
     c.strokeStyle='#ffad62';c.lineWidth=2.8/scale;c.stroke(edge);
+    c.restore();
   }
-  c.restore();
-  if(!scan.reefIds.length){
-    const reach=soundingRadius*.57;
-    label(c,'水深充足',x+reach*Math.cos(scan.heading),y+reach*Math.sin(scan.heading),scale);
+  if(!contacts.length){
+    const reach=soundingRadius*.63;
+    label(c,'扇区内无礁',x+reach*Math.cos(scan.heading),y+reach*Math.sin(scan.heading),scale);
   }
   c.restore();
 }
@@ -690,16 +825,33 @@ function guidance(c:Pen,w:World,scale:number){
     ring(c,...marker.point,14,'#f9d485',1.5);label(c,'⚑ '+marker.label,marker.point[0],marker.point[1]-26/scale,scale);
   }
 }
-function fallback(c:Pen,v:View,wind:Weather,sea:string,seconds:number){
-  c.fillStyle=sea;c.fillRect(v.x,v.y,v.width,v.height);
-  const extent=Math.hypot(v.width,v.height)/2+80;
-  c.save();c.translate(v.x+v.width/2,v.y+v.height/2);c.rotate(wind.bearing);
-  const step=90-30*wind.force,travel=seconds*(15+42*wind.force);
+// These small flecks stay in chart coordinates even when the ship keeps
+// pace with the moving crests. Both rendering paths share this reference.
+function flecks(c:Pen,v:View){
   c.beginPath();
-  for(let row=Math.floor(-extent/step);row*step<extent;row++){
-    for(let col=Math.floor((-extent-travel)/step)-1;col*step+travel<extent;col++){
+  for(let y=Math.floor(v.y/38)*38;y<v.y+v.height;y+=38){
+    for(let x=Math.floor(v.x/38)*38;x<v.x+v.width;x+=38){
+      const seed=Math.sin(x*.63+y*2.17)*1733;
+      const a=x+15+13*(seed%1),b=y+18+16*((seed*37)%1);
+      const length=3.5+1.5*Math.sin(seed);
+      c.moveTo(a,b);c.lineTo(a+length,b-.7);
+      if(length>3){c.moveTo(a+6,b+1.5);c.lineTo(a+7,b+1.5);}
+    }
+  }
+  c.strokeStyle='#c2eee260';c.lineWidth=1;c.stroke();
+}
+function fallback(c:Pen,v:View,wind:Weather,sea:string,origin:Point){
+  c.fillStyle=sea;c.fillRect(v.x,v.y,v.width,v.height);
+  const step=64,dx=Math.cos(wind.bearing),dy=Math.sin(wind.bearing);
+  c.save();c.rotate(wind.bearing);
+  c.beginPath();
+  for(let row=Math.floor((v.y-origin[1])/step);row*step+origin[1]<v.y+v.height;row++){
+    const start=origin[0]+step*Math.sin(row*43.1);
+    for(let col=Math.floor((v.x-start)/step);col*step+start<v.x+v.width;col++){
+      if(Math.sin(row*17.8+col*67.2)>wind.force*1.2-.2)continue;
       const seed=Math.sin(93.3*row+17.1*col);
-      const x=col*step+travel+seed*15,y=row*step+Math.sin(col*82.1+row)*17;
+      const a=start+col*step+32+seed*15,b=origin[1]+row*step+32+Math.sin(col*82.1+row)*15;
+      const x=a*dx+b*dy,y=b*dx-a*dy;
       const span=8+5*wind.force+3*seed;
       c.moveTo(x-4,y-span);c.quadraticCurveTo(x+5+wind.force*4,y,x-4,y+span);
     }
@@ -710,6 +862,8 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
   const c=chart.getContext('2d');
   if(!c)throw Error('无法创建航行画布');
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+  const swellOrigin:Point=[0,0];
+  let waveTime=0,lastVoyage:Ship['voyage']|undefined;
   let gpu:ReturnType<typeof createGPU>|null=null,lastWorld:World|undefined;
   const seas=new Map<string,ReturnType<ReturnType<typeof createGPU>['upload']>>();
   function prepare(){try{gpu=createGPU(ocean);}catch{gpu=null;}}
@@ -724,7 +878,18 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
     if(chart.width!==Math.round(width*dpr))chart.width=Math.round(width*dpr);
     if(chart.height!==Math.round(height*dpr))chart.height=Math.round(height*dpr);
     const scale=Math.min(width/360,height/400,2.2);
-    const s=w.ship,r=regions[s.region],wind=windFor(w),seconds=reduced.matches?0:(s.voyage.ms+s.berthMs)/1000;
+    const s=w.ship,r=regions[s.region],wind=windFor(w);
+    const now=(s.voyage.ms+s.berthMs)/1000,seconds=reduced.matches?0:now;
+    if(s.voyage!==lastVoyage||now<waveTime){
+      swellOrigin[0]=swellOrigin[1]=0;
+    }else if(!reduced.matches){
+      // Integrate travel instead of applying the latest wind to the whole
+      // voyage. A new wind changes the velocity without jumping the crests.
+      const travel=(now-waveTime)*swellSpeed(wind.force);
+      swellOrigin[0]+=travel*Math.cos(wind.bearing);
+      swellOrigin[1]+=travel*Math.sin(wind.bearing);
+    }
+    lastVoyage=s.voyage;waveTime=now;
     const v:View={x:s.point[0]-width/(2*scale),y:s.point[1]-height/(2*scale),width:width/scale,height:height/scale};
     const color=wind.type==='storm'?'#274858':wind.type==='overcast'?'#38646a':waters[r.group]??'#2b6368';
     c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,chart.width,chart.height);
@@ -735,12 +900,12 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
         if(!sea){
           const mesh=new Mesh();mesh.rect(-32000,-32000,64000,64000,color);sea=gpu.upload(mesh);seas.set(color,sea);
         }
-        // The GPU shader uses a camera-relative world position for downwind crests.
-        gpu.render(null,null,v,{sea,wind,seconds});
+        gpu.render(null,null,v,{sea,wind,seconds,swellOrigin});
       }catch{gpu.dispose();gpu=null;seas.clear();}
     }
-    if(!gpu)fallback(c,v,wind,color,seconds);
+    if(!gpu)fallback(c,v,wind,color,swellOrigin);
     c.lineJoin='round';c.lineCap='round';
+    flecks(c,v);
     const vignette=c.createRadialGradient(...s.point,60,...s.point,Math.max(v.width,v.height)*.65);
     vignette.addColorStop(0,'#d7eabe06');vignette.addColorStop(1,'#06272d66');
     c.fillStyle=vignette;c.fillRect(v.x,v.y,v.width,v.height);
@@ -788,7 +953,10 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
       if(intersects(v,x-margin,y-margin,x+margin,y+margin)&&(remembered||distance(s.point,p.point)<=sight))site(c,w,r,p,scale,rescueTarget,keeper);
     }
     for(const event of s.voyage.passage?.active??[]){
-      if(distance(s.point,event.point)<=sight)passageSite(c,event.kind,event.point,scale,seconds);
+      if(passageDistance(event,s.point,s.voyage.ms)>sight)continue;
+      if(event.kind==='net'&&event.net)drawFishingNet(c,s,event,scale,seconds);
+      else if(event.drift)drawDriftwood(c,s,event,scale,seconds);
+      else passageSite(c,event.kind,event.point,scale,seconds,undefined,findPage(w,event));
     }
     for(const boat of s.voyage.passage?.departingFishers??[]){
       const gap=distance(s.point,boat.point);

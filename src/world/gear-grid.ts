@@ -18,7 +18,7 @@ function itemInfo(id:BagItem){
   if(isBlueprint(id))return {name:blueprints[id].name,kind:'改装图页',effect:'',sprite:11,unlock:''};
   const kind=isAid(id)?'永久技能':itemGrade(id)+'道具';
   const index=illustrations.indexOf(id);
-  const sprite=index<0&&!isAid(id)?11:index;
+  const sprite=index<0&&!isAid(id)&&id!=='waterBag'?11:index;
   return {name:gear[id].name,kind,effect:gearEffects[id],sprite,unlock:isAid(id)?aids[id].unlock:''};
 }
 
@@ -81,7 +81,7 @@ function updateCell(cell:Cell,w:World){
   if(isAid(id)){
     const learned=w.progress.aids.includes(id);
     cell.button.dataset.learned=String(learned);
-    if(!equipped.length)cell.slot.textContent=learned?'已学':'未学';
+    if(!equipped.length)cell.slot.textContent=learned?id==='aboutFace'?'按 R':'已学':'未学';
     status.unshift(learned?'已学会':'未学会');
   }
   if(stock)status.unshift('持有 '+stock+' 件');
@@ -151,7 +151,7 @@ export function createGearGrid(equip:(id:Gear)=>void){
     const entries=ids.map(getCell);
     for(const cell of entries)updateCell(cell,w);
     const current=list.querySelectorAll('button');
-    const gridSize=Math.max(minimumSlots,Math.ceil(ids.length/10)*10);
+    const gridSize=minimumSlots?Math.max(minimumSlots,Math.ceil(ids.length/10)*10):ids.length;
     if(list.childElementCount!==gridSize||current.length!==ids.length||entries.some((cell,i)=>current[i]!==cell.button)){
       if(active&&list.contains(active.button)&&!ids.includes(active.id))hide();
       const rows=entries.map(cell=>cell.row);

@@ -1,12 +1,15 @@
-import { aids, gear, isAid, isConsumable, slots, skillIds, type Skill } from '../game/campaign.ts';
+import { aids, gear, isAid, isConsumable, slots, skillIds, worldGearTuning, worldItemIds, type Skill } from '../game/campaign.ts';
 import { isDifficulty, type Difficulty } from '../game/game.ts';
 import { packedInventory, readIslandCheckpoint, decodeLogbook } from '../game/save.ts';
-import { regions } from './atlas.ts';
+import { harborReef, portLocation, regions } from './atlas.ts';
+import { harborReefOpen } from './passage-gear.ts';
 import { lookoutRules } from './encounters.ts';
 import { monsterRules } from './sea-monster.ts';
+import { validDriftwood } from './driftwood.ts';
 import { creditAwards, fit, issueStarterGear, newWorld, passengerCount, returnToLastPort, savePointName, settlePortVoyage, slotCapacity, spareItemCount, stockFastSails } from './harbor.ts';
-import { grappleMarkerMs, passageCatalog, passageFamilies, stockCargo, type PassageState, type Sighting } from './passage-events.ts';
+import { grappleMarkerMs, netPoint, netRules, passageCatalog, passageFamilies, passageLifetimeMs, stockCargo, type PassageEvent, type PassageState, type Sighting } from './passage-events.ts';
 import { creditQuestRewards, normalizeQuestLog } from './quests.ts';
+import { resupplySlot } from './resupply.ts';
 import { outerChapters, restoreDispatch } from './outer-chapters.ts';
 import { restorePost } from './post.ts';
 import { blueprintPagePrice, chartFragmentPrice, grapplePrice } from './shop-ledger.ts';
@@ -37,21 +40,38 @@ function pointInRegion(p:Point,r:Region) {
   return point(p)&&p[0]>=0&&p[0]<=r.width&&p[1]>=0&&p[1]<=r.height;
 }
 
-function validPassage(state:PassageState,r:Region) {
+function validPassage(state:PassageState) {
   return object(state)&&count(state.random,0xffffffff)&&finite(state.remaining)&&state.remaining>=0&&
     Array.isArray(state.bag)&&state.bag.length<=3&&new Set(state.bag).size===state.bag.length&&state.bag.every(f=>passageFamilies.includes(f))&&
     Array.isArray(state.recent)&&state.recent.length<=3&&state.recent.every(kind=>string(kind)&&Object.hasOwn(passageCatalog,kind))&&
-    Array.isArray(state.active)&&state.active.length<=3&&state.active.every(event=>object(event)&&
-      string(event.kind)&&Object.hasOwn(passageCatalog,event.kind)&&finite(event.expiresAt)&&pointInRegion(event.point,r)&&
-      (event.cargoItem===undefined||event.kind==='cargo'&&skillIds.includes(event.cargoItem))&&
-      (event.fragment===undefined||(event.kind==='cargo'||event.kind==='fisher')&&isBlueprint(event.fragment)));
+    Array.isArray(state.active)&&state.active.length<=3;
+}
+
+function validPassageEvent(event:PassageEvent,r:Region,ms:number) {
+  if(!object(event)||!string(event.kind)||!Object.hasOwn(passageCatalog,event.kind)||!finite(event.expiresAt)||!pointInRegion(event.point,r)||
+    event.cargoItem!==undefined&&(event.kind!=='cargo'||!isConsumable(event.cargoItem))||
+    event.fragment!==undefined&&(event.kind!=='cargo'&&event.kind!=='fisher'||!isBlueprint(event.fragment)))return false;
+  if(event.drift!==undefined)return event.kind==='logs'&&event.net===undefined&&
+    validDriftwood(event.drift,event.point,r,event.expiresAt)&&event.drift.startedAt<=ms&&ms<event.expiresAt;
+  const net=event.net;
+  if(net===undefined)return true; // Older nets have only a center point.
+  const rules=netRules(r.id);
+  if(event.kind!=='net'||!object(net)||!finite(net.angle)||net.halfLength!==rules.halfLength||
+    net.hit!==undefined&&typeof net.hit!=='boolean')return false;
+  return event.expiresAt>ms&&event.expiresAt<=Number.MAX_SAFE_INTEGER&&event.expiresAt<=ms+(net.hit?rules.durationMs:passageLifetimeMs)&&
+    pointInRegion(netPoint(event.point,net.angle,-net.halfLength),r)&&pointInRegion(netPoint(event.point,net.angle,net.halfLength),r);
 }
 
 function restorePassage(w:World) {
   const {region,voyage}=w.ship,passage=voyage.passage;
+  // Only ports and moored islands can be restored. Neither retains motion.
+  delete voyage.velocity;
+  delete voyage.trim;
+  delete voyage.seaBrakeUntil;
   if(passage===undefined)return;
   const r=regions[region];
-  if(!validPassage(passage,r)){delete voyage.passage;return;}
+  if(!validPassage(passage)){delete voyage.passage;return;}
+  passage.active=passage.active.filter(event=>validPassageEvent(event,r,voyage.ms));
   if(Array.isArray(passage.departingFishers)){
     passage.departingFishers=passage.departingFishers.filter(boat=>object(boat)&&pointInRegion(boat.point,r)&&
       (boat.direction===-1||boat.direction===0||boat.direction===1));
@@ -122,6 +142,7 @@ function restoreSkillEffects(w:World){
     object(effect)&&effect.region===r.id&&pointInRegion(effect.origin,r)&&active(effect.until,duration);
 
   if(typeof v.patchedHull!=='boolean')delete v.patchedHull;
+  delete v.returnTurn;
   const turn=v.turnabout;
   if(turn!==undefined&&(!object(turn)||!finite(turn.at)||turn.at<0||turn.at>v.ms||turn.at+aids.aboutFace.duration<=v.ms||
     !finite(turn.heading)||!finite(turn.speed)||turn.speed<0))delete v.turnabout;
@@ -135,6 +156,11 @@ function restoreSkillEffects(w:World){
   const scan=v.sounding;
   if(scan!==undefined&&(!localEffect(scan,aids.soundReefs.duration)||!finite(scan.heading)||!strings(scan.reefIds)||
     !scan.reefIds.every(id=>r.places.some(p=>p.id===id&&p.reef))))delete v.sounding;
+  else if(scan){
+    // Older saves stored the original cast location. Keep its contacts and remaining time.
+    scan.origin=[...s.point];scan.heading=s.heading;
+    scan.reefIds=[...new Set(scan.reefIds)];
+  }
 }
 
 function restoreOldPatrols(s:Ship) {
@@ -164,6 +190,15 @@ function restoreSlotReserves(w:World) {
       s.slotReserves[slot]=Math.min(extra,slotCapacity-1,spareItemCount(w,id));
     }
   }
+  const pending:NonNullable<typeof s.voyage.resupplySlots>={};
+  if(s.phase==='ashore'&&object(s.voyage.resupplySlots)){
+    for(const slot of s.loadout.keys()){
+      const target=resupplySlot(s,slot);
+      if(target)pending[slot]={id:target.id,quantity:target.quantity};
+    }
+  }
+  if(Object.keys(pending).length)s.voyage.resupplySlots=pending;
+  else delete s.voyage.resupplySlots;
 }
 
 // Resolve equipped skills only after the quest rewards and shop receipts have been applied.
@@ -194,7 +229,7 @@ function validShip(w:World) {
     s.bearingReading!==undefined&&!nullableString(s.bearingReading)||s.helm!==null&&!finite(s.helm)||![s.berth,s.latch,s.fog,s.enemyId,s.bearingId].every(nullableString)||
     ![s.shield,s.escort,s.charge].every(v=>typeof v==='boolean')||!string(s.message)||
     !object(s.readyAt)||!Object.values(s.readyAt).every(finite)||!strings(s.credited)||
-    !object(s.inventory)||!skillIds.every(id=>count(s.inventory[id]))||
+    !object(s.inventory)||!worldItemIds.every(id=>count(s.inventory[id]))||
     !Array.isArray(s.rounds)||s.rounds.length!==slots||!s.rounds.every(n=>count(n,2))||
     !Array.isArray(s.loadout)||s.loadout.length!==slots||!s.loadout.every(id=>id===null||Object.hasOwn(gear,id)))return false;
   if(!Array.isArray(s.shots)||!s.shots.every(v=>point(v.origin)&&point(v.direction)&&finite(v.at))||
@@ -252,11 +287,20 @@ function parseWorld(raw:string|null):World|null {
     p.aids=[...new Set(p.aids)];
     if(p.harborReefCleared!==true)delete p.harborReefCleared;
     restoreOldPatrols(w.ship);
+    if(object(w.ship.inventory)&&w.ship.inventory.waterBag===undefined)w.ship.inventory.waterBag=0;
     if(!validShip(w))return null;
+    if(!count(w.ship.patchLimit,worldGearTuning.patchLimit)||!w.ship.patchLimit)delete w.ship.patchLimit;
     restoreSlotReserves(w);
     // Older snapshots only recorded pickups since their last departure.
     const voyage=w.ship.voyage as typeof w.ship.voyage & {rescued?:unknown};
     delete voyage.reefImpact;
+    // The bag was found in its recipient's sea, which can differ from this island's.
+    const validMailPort=(id:string)=>portIds.has(id)&&p.visited.includes(portLocation(id).region)&&
+      (id!==harborReef.port||harborReefOpen(p));
+    const target=voyage.mailPort;
+    if(w.ship.phase!=='ashore'||!target||target===w.ship.lastPort||!validMailPort(target))delete voyage.mailPort;
+    const receipt=w.ship.settlement;
+    if(receipt?.mailPort!==undefined&&!validMailPort(receipt.mailPort))delete receipt.mailPort;
     // At a save point a monster can only be submerged. Keep its remaining respite.
     const monster=voyage.seaMonster;
     if(monster!==undefined&&(!monster||monster.phase!=='cooldown'||!finite(monster.until)||
@@ -326,7 +370,7 @@ function migrate(store:Storage,w:World) {
     w.ship.coins=book.voyage.vouchers;
     const inventory=packedInventory(book);
     inventory.turtle=Math.max(inventory.turtle,w.ship.inventory.turtle);
-    w.ship.inventory=inventory;
+    w.ship.inventory={...inventory,waterBag:0};
     for(const aid of ['bearing','survey'] as const) {
       if(book.seals.some(seals=>seals.includes(aids[aid].seal)))w.progress.aids.push(aid);
     }

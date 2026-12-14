@@ -73,7 +73,7 @@ const originalWorld:QuestDefinition={
 };
 const chapters:(Chapter|typeof firstPostChapter)[]=[
   {
-    id:'main-first',title:'湾口试航',goal:'从西湾邮埠驶入引航港，取得外海航行许可。',reward:{coins:2,item:'turtle',aid:'aboutFace'},
+    id:'main-first',title:'湾口试航',goal:'从西湾邮埠驶入引航港，取得外海航行许可。',reward:{coins:2,item:'turtle',aid:['seaBrake','aboutFace']},
     charts:['潮门湾'],
     objectives:p=>[{label:'引航许可',value:Number(p.tutorial),target:1}],
     hint:westBayHint,
@@ -156,10 +156,14 @@ type Details=Pick<QuestEntry,'location'|'state'|'progress'|'hint'|'nextStop'>;
 function atDesk({ship:s}:World,location:string) {
   return s.phase==='port'?(location===anyPort||s.berth===location):s.phase==='ashore'&&s.berth===location;
 }
-function goodsText({coins,item,aid}:QuestDefinition['reward']) {
+function rewardAids({aid}:QuestDefinition['reward']){
+  return typeof aid==='string'?[aid]:aid??[];
+}
+function goodsText(reward:QuestDefinition['reward']) {
+  const {coins,item}=reward;
   const parts=coins?[coins+' 金币']:[];
   if(item)parts.push(gear[item].name+' ×1');
-  if(aid)parts.push('永久技能「'+gear[aid].name+'」');
+  for(const aid of rewardAids(reward))parts.push('永久技能「'+gear[aid].name+'」');
   return parts.join('、');
 }
 function entry(w:World,q:QuestDefinition,kind:QuestEntry['kind'],details:Details,charts:string[]=[],acceptAt=details.location):QuestEntry {
@@ -288,7 +292,7 @@ export function claimQuest(w:World,id:string) {
 export function creditQuestRewards(w:World) {
   for(const {id,reward} of definitions){
     if(!claimedQuestReward(w.progress,id))continue;
-    if(reward.aid&&!w.progress.aids.includes(reward.aid))w.progress.aids.push(reward.aid);
+    for(const aid of rewardAids(reward))if(!w.progress.aids.includes(aid))w.progress.aids.push(aid);
     const receipt='quest/'+id;
     if(w.ship.credited.includes(receipt))continue;
     w.ship.coins+=reward.coins;

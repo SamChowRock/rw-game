@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 const serve = process.argv.includes('--serve');
 const options = {
   entryPoints: { index: 'index.html', game: 'src/main.ts', style: 'src/style.css' },
-  loader: { '.html': 'copy', '.jpg': 'file', '.png': 'file' },
+  loader: { '.html': 'copy', '.jpg': 'file', '.png': 'file', '.svg':'dataurl' },
   outdir: 'dist',
   bundle: true,
   format: 'iife',

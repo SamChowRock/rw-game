@@ -1,3 +1,5 @@
+export const swellSpeed=force=>15+42*force;
+
 // xy points downwind in chart coordinates, z is weather force, w is voyage time in seconds.
 export const windWaves = `
 uniform vec4 swell;
@@ -11,21 +13,23 @@ float waveSeed(vec2 cell) {
 vec3 waveColor(vec3 sea, vec2 position) {
   float force = swell.z, seconds = swell.w;
   vec2 downwind = swell.xy;
-  vec2 p = vec2(dot(position, downwind), dot(position, vec2(-downwind.y, downwind.x)));
-  float aa = max(.35, fwidth(p.x));
-  p.x -= seconds * mix(15.0, 57.0, force);
-
-  vec2 spacing = mix(vec2(105.0, 86.0), vec2(57.0, 65.0), force);
-  p.x += spacing.x * waveSeed(vec2(floor(p.y / spacing.y), 7.0));
+  // Rotate each crest in place. Turning a whole world-sized grid would sweep
+  // distant water across the camera whenever the ship crossed a wind front.
+  vec2 p = position;
+  float aa = max(.35, fwidth(dot(p, downwind)));
+  const float spacing = 64.0;
+  p.x += spacing * waveSeed(vec2(floor(p.y / spacing), 7.0));
   vec2 cell = floor(p / spacing);
   float seed = waveSeed(cell);
-  vec2 offset = vec2(seed, waveSeed(cell + 19.0)) - .5;
+  vec2 offset = vec2(waveSeed(cell + 3.0), waveSeed(cell + 19.0)) - .5;
 
   // Leave room for the full crest inside each staggered cell, including its tapered ends.
   float life = .86 + .14 * sin(seconds * 1.15 + 6.283 * seed);
-  float span = mix(12.0, 22.0, force) * (.64 + .66 * seed) * life;
+  float height = mix(12.0, 22.0, force) * (.64 + .66 * seed);
+  float span = height * life;
   vec2 local = (fract(p / spacing) - .5) * spacing;
-  local -= offset * vec2(.45 * spacing.x, spacing.y - 2.0 * span - 2.0);
+  local -= offset * (spacing - 2.0 * max(15.0, height) - 4.0);
+  local = vec2(dot(local, downwind), dot(local, vec2(-downwind.y, downwind.x)));
   float across = local.y / span;
   float taper = 1.0 - smoothstep(.35, 1.0, abs(across));
 
@@ -42,5 +46,6 @@ vec3 waveColor(vec3 sea, vec2 position) {
   float trough = 1.0 - smoothstep(.0, depth, abs(lip + 1.35 * depth));
   vec3 base = sea * (1.0 - .26 * force * trough * taper);
   float light = (.26 * face + crest + .70 * foam) * taper * life;
-  return mix(base, vec3(.78, .94, .89), clamp(light * mix(.40, .82, force), 0.0, 1.0));
+  float density = 1.0 - smoothstep(.40, .50, waveSeed(cell + 9.0) - .60 * force);
+  return mix(sea, mix(base, vec3(.78, .94, .89), clamp(light * mix(.40, .82, force), 0.0, 1.0)), density);
 }`;

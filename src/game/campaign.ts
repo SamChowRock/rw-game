@@ -6,8 +6,12 @@ export type Lane = number;
 export type Encounter = { at: number; lane: Lane; kind: 'raft' | 'reef' };
 export const skillIds = ['breaker', 'sailfish', 'turtle', 'dolphin', 'ray', 'windlass','flyingfish','net'] as const;
 export type Skill = typeof skillIds[number];
-export const basicItems: readonly Skill[] = ['sailfish', 'turtle', 'breaker'];
-export function itemGrade(item:Skill) { return basicItems.includes(item)?'低级':'进阶'; }
+// Port seals and legacy stages retain the original eight rewards.
+export const worldItemIds=[...skillIds,'waterBag'] as const;
+export type WorldItem=typeof worldItemIds[number];
+export type WorldInventory=Record<WorldItem,number>;
+export const basicItems: readonly WorldItem[] = ['sailfish', 'turtle', 'breaker'];
+export function itemGrade(item:WorldItem) { return basicItems.includes(item)?'低级':'进阶'; }
 export type Inventory = Record<Skill, number>;
 export function emptyInventory(): Inventory {
   return {breaker:0, sailfish:0, turtle:0, dolphin:0, ray:0, windlass:0,flyingfish:0,net:0};
@@ -27,9 +31,16 @@ export const surveyRadius = 620;
 export const worldGearTuning={
   signalWindowBonus:400,
   windlassDuration:6000,
+  waterBag:{clear:3,overcast:5,storm:8},
   grappleRange:155,
   patchLimit:4,
   towPenalty:10,
+} as const;
+const water=worldGearTuning.waterBag;
+export const worldItems={
+  ...fish,
+  waterBag:{name:'集雨水囊',cooldown:20000,
+    effect:'囊里预存了淡水，遇雨还能多接一些。晴天补给 +'+water.clear+'，阴天 +'+water.overcast+'，暴雨 +'+water.storm+'。补给满时不消耗。'},
 } as const;
 export const legacyAids = {
   cruise: { name:'自动巡航', effect:'靠近航线时开启寻迹，转舵退出', cooldown:8000, seal:null,
@@ -45,21 +56,24 @@ export type LegacyGear = keyof typeof legacyGear;
 // Insertion order is the permanent shelf order in the backpack.
 export const aids = {
   ...legacyAids,
-  aboutFace: { name:'收帆掉头', cooldown:18000, duration:1000, seal:null,
+  aboutFace: { name:'收帆掉头', cooldown:18000, duration:1000, returnWindow:8000, seal:null,
     unlock:'在任一正式港交付第一章「湾口试航」。',
-    effect:'1 秒内调转船头 180°，推进速度降至发动时的一半。若正在自动巡航，立即交回手动舵。' },
+    effect:'按 R，1 秒调头 180°，推进速度减半并退出巡航。装配后，掉头完成起 8 秒内接人、打捞或回旗，可在剩余时间再按 R 或槽键折返一次，原冷却不变。' },
+  seaBrake: { name:'定点抛锚', cooldown:25000, duration:5000, seal:null,
+    unlock:'在任一正式港交付第一章「湾口试航」。',
+    effect:'立即停船，打断巡航和掉头。最多停留 5 秒，风和海流推不动船，不能掌舵，补给照常消耗。再按一次可提前收锚，从静止起步。' },
   grapple: { name:'抛钩打捞', cooldown:20000, seal:null,
     unlock:'在潮门湾的青帆集，到帆具集市花 12 金币学习。',
     effect:'钩起 '+worldGearTuning.grappleRange+' 单位内沿水面可直达的最近一件邮袋、补给桶或货匣，立即领取打捞奖励。' },
   patchHull: { name:'海上补漏', cooldown:0, seal:null,
     unlock:'在北汊水道的杉木坞交付友岛任务「船匠留的干衣」。',
-    effect:'每用 1 点补给修复 1 点船体，单次最多修 '+worldGearTuning.patchLimit+' 点，至少留 1 点补给。每航次限用一次，回正式港整备后恢复。' },
+    effect:'按 B 选择最多修 1 至 '+worldGearTuning.patchLimit+' 点。每修 1 点船体消耗 1 点补给，至少留 1 点。每航次限用一次，回正式港整备后恢复。' },
   rescueBoat: { name:'放艇救人', cooldown:0, seal:null,
     unlock:'在暮色浅滩的双桅埠交付友岛任务「两碗热鱼汤」。',
     effect:'救援舱满时，用小艇接起 45 单位内最近的 1 名遇险者。拖艇乘客也耗补给，拖带时推进上限降低 '+worldGearTuning.towPenalty+'%。交接后收艇，可再次使用。' },
   soundReefs: { name:'投锤探礁', cooldown:24000, duration:8000, seal:null,
     unlock:'在任一正式港交付第十章「青瓷测深」。',
-    effect:'探测船头前方 120 单位、张角 90° 的扇区。8 秒内用橙线标出礁缘，也可接着用破礁锤清掉一片。清水提示「水深充足」。' },
+    effect:'随船连续探测 8 秒，覆盖船头前方 120 单位、张角 90° 的扇区。橙色实线标出当前探到的礁缘，虚线保留先前探到的位置。可接着用破礁锤清掉一片。' },
   ballast: { name:'压舱过浪', cooldown:40000, duration:6000, seal:null,
     unlock:'在燕尾渡交付第十九章「雷区报汛」。',
     effect:'峡口出现暴雨警报时发动。6 秒内穿过警示航口，若遇巨浪，本次浪击伤害减半，6 点减至 3 点，12 点减至 6 点。' },
@@ -69,13 +83,13 @@ export const aids = {
 } as const;
 export type Aid = keyof typeof aids;
 export const aidIds:readonly Aid[] = Object.keys(aids) as Aid[];
-export type Gear = Skill | Aid;
+export type Gear = WorldItem | Aid;
 export type Slot = 0 | 1;
 export type Loadout = [LegacyGear | null, LegacyGear | null];
 export const slots = [0,1] as const;
-export const gear = {...fish,...aids};
+export const gear = {...worldItems,...aids};
 export function isAid(id: Gear): id is Aid { return Object.hasOwn(aids,id); }
-export function isConsumable(id:string):id is Skill { return Object.hasOwn(fish,id); }
+export function isConsumable(id:string):id is WorldItem { return Object.hasOwn(worldItems,id); }
 
 // 航程百分比。救生圈与侧礁的负号表示左舷，正号表示右舷。
 function stage(name: string, goal: number, lights: readonly [Lane, Lane, Lane, Lane, Lane], rafts: number[], sideReefs: number[], centerReefs: number[]) {

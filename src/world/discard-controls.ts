@@ -1,11 +1,11 @@
-import { fish, isConsumable, itemGrade, skillIds, type Skill } from '../game/campaign.ts';
+import { isConsumable, itemGrade, worldItemIds, worldItems, type WorldItem } from '../game/campaign.ts';
 import { chartFragment, discardChartFragments } from './chart-fragments.ts';
 import { button, el, write } from './dom.ts';
 import { discardItem, spareItemCount } from './harbor.ts';
 import { chartFragmentCount } from './shop-ledger.ts';
 import type { World } from './types.ts';
 
-type Discardable=Skill|typeof chartFragment.id;
+type Discardable=WorldItem|typeof chartFragment.id;
 function spareCount(w:World,id:string){
   if(id===chartFragment.id)return chartFragmentCount(w);
   return isConsumable(id)?spareItemCount(w,id):0;
@@ -40,7 +40,7 @@ export function createDiscardControls(act:(command:(w:World)=>unknown)=>void){
   function sync(){
     const w=world;
     if(!w)return;
-    const hasSpare=chartFragmentCount(w)>0||skillIds.some(id=>spareItemCount(w,id)>0);
+    const hasSpare=chartFragmentCount(w)>0||worldItemIds.some(id=>spareItemCount(w,id)>0);
     if(!hasSpare)choosing=false;
     toggle.disabled=!hasSpare;
     toggle.setAttribute('aria-pressed',String(choosing));
@@ -63,7 +63,7 @@ export function createDiscardControls(act:(command:(w:World)=>unknown)=>void){
     const id=tile?.dataset.gear;
     if(!choosing||!world||dialog.open||!id||id!==chartFragment.id&&!isConsumable(id)||!spareCount(world,id))return;
     pending=id;quantity.value='1';
-    write('discard-item',id===chartFragment.id?chartFragment.name:fish[id].name);showQuantity();
+    write('discard-item',id===chartFragment.id?chartFragment.name:worldItems[id].name);showQuantity();
     dialog.showModal();
   });
   quantity.oninput=showQuantity;

@@ -10,6 +10,8 @@ test('根目录可直接游玩，猫引航员按当前存档答疑，收起后�
   page.setDefaultTimeout(5000);
   const errors:string[]=[];
   page.on('pageerror',error=>errors.push(error.message));
+  // The first animation frame must use the same clock as the simulated voyage.
+  await page.clock.install();
   await page.goto(new URL('../../index.html',import.meta.url).href);
   const w=newWorld('normal');
   delete w.progress.pilotIntroPending;
@@ -32,7 +34,6 @@ test('根目录可直接游玩，猫引航员按当前存档答疑，收起后�
   await dialog.getByText('附近有什么值得探索的地方？',{exact:true}).click();
   assert.ok(await page.locator('#pilot-answer').innerText());
   const before=await page.locator('#ship-readings').innerText();
-  await page.clock.install();
   await page.clock.runFor(11000);
   assert.equal(await page.locator('#ship-readings').innerText(),before);
   assert.equal(await page.locator('dialog[open]').count(),1);

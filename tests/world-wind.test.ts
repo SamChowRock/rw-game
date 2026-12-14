@@ -113,13 +113,17 @@ test('eight seconds of helm smoothly add propulsion to the downwind drift',()=>{
 });
 
 test('a beam wind changes the ground track, releasing the helm removes propulsion but keeps leeway',()=>{
-  const w=boat(39,Math.PI/2);
-  w.ship.point=[650,335];
-  steer(w,Math.PI/2);step(w,8000);
+  const w=boat(39,-Math.PI/2);
+  w.ship.point=[340,610];
+  steer(w,-Math.PI/2);step(w,8000);
   const [x,y]=w.ship.point;step(w,1000);
-  close(w.ship.point[0]-x,7);
-  close(Math.hypot(w.ship.point[0]-x,w.ship.point[1]-y),30);
-  steer(w,null);step(w,1000);
+  close(w.ship.point[0]-x,28);
+  close(y-w.ship.point[1],30);
+  close(windMotion(w.ship,windFor(w)).topSpeed,41.03657);
+  steer(w,null);step(w,500);
+  const coast=windMotion(w.ship,windFor(w));
+  assert.ok(coast.velocity[0]>7&&coast.velocity[0]<28&&coast.velocity[1]<0);
+  step(w,2000);
   const [driftingX,driftingY]=w.ship.point;step(w,1000);
   close(w.ship.point[0]-driftingX,7);close(w.ship.point[1],driftingY);
 });
@@ -128,7 +132,8 @@ test('the windlass cancels drift for its sailing time, and a tied boat stays put
   const w=boat(39,Math.PI);w.ship.inventory.windlass=1;w.ship.loadout[0]='windlass';
   assert.ok(cast(w,0));step(w,6000);
   close(w.ship.point[0],800);close(w.ship.point[1],480);
-  step(w,500);close(w.ship.point[0],803.5);
+  step(w,500);close(w.ship.point[0],800.75);
+  step(w,1000);close(windMotion(w.ship,windFor(w)).speed,7);
   for(const phase of ['paused','moored','ashore','port'] as const){
     w.ship.phase=phase;const fixed=[...w.ship.point];
     step(w,5000);assert.deepEqual(w.ship.point,fixed);
@@ -162,9 +167,9 @@ const riggingTiers:[Blueprint[],number][]=[
 ];
 for(const [plans,cruise] of riggingTiers){
   test('a '+cruise+'-unit rig accelerates against rising water drag to its beam-wind speed in eight seconds',()=>{
-    const w=boat(39,Math.PI/2),s=w.ship;
+    const w=boat(39,-Math.PI/2),s=w.ship;
     w.progress.blueprints.push(...plans);
-    s.point=[610,303];
+    s.point=[340,610];
     steer(w,s.heading);
     // Fractions of the rig rating at seconds 1–7 for quadratic drag.
     for(const fraction of [.163280,.321587,.470536,.606776,.728209,.833973,.924253]){
@@ -174,11 +179,10 @@ for(const [plans,cruise] of riggingTiers){
     step(w,1);assert.ok(Math.abs(s.speed-cruise)<1e-10);
     const [x,y]=s.point;
     step(w,500);
-    close((s.point[0]-x)*2,7);
-    close(Math.hypot(s.point[0]-x,s.point[1]-y)*2,cruise);
-    const motion=windMotion(s,windFor(w));
-    close(motion.speed,cruise);close(motion.topSpeed,cruise);
-    steer(w,null);step(w,1000);
+    close((s.point[0]-x)*2,28);close((y-s.point[1])*2,cruise);
+    const motion=windMotion(s,windFor(w)),beam=Math.hypot(cruise,28);
+    close(motion.speed,beam);close(motion.topSpeed,beam);
+    steer(w,null);step(w,3000);
     const at=s.point;
     step(w,500);close((s.point[0]-at[0])*2,7);close(s.point[1],at[1]);
   });
@@ -296,4 +300,99 @@ test('the moon current adds the same nine units to a boosted hull and is include
   close(s.point[0],1003);
   close((s.point[0]-withoutCurrent.ship.point[0])*5,9/Math.SQRT2);
   close((s.point[1]-withoutCurrent.ship.point[1])*5,9/Math.SQRT2);
+});
+
+test('a held eastward helm gets underway without being blown backwards out of West Bay',()=>{
+  const w=newWorld('normal');depart(w);const s=w.ship;s.seed=47;
+  const x=s.point[0];steer(w,0);
+  assert.equal(windFor(w).speed,28);assert.equal(windFor(w).heading,270);
+  for(let i=0;i<80;i++){
+    step(w,100);
+    assert.ok(s.point[0]>=x,'lost ground at '+s.voyage.ms);
+  }
+  assert.ok(s.point[0]>x+8);
+  close(windMotion(s,windFor(w)).velocity[0],2);
+  steer(w,null);step(w,200);
+  assert.ok(windMotion(s,windFor(w)).velocity[0]>0,'a tap of the helm must not instantly reverse the ship');
+  steer(w,0);step(w,500);
+  assert.ok(s.point[0]>x+8);
+});
+
+test('taking the helm brakes an existing gale drift before making headway',()=>{
+  const w=boat(39,Math.PI),s=w.ship;
+  step(w,1000);const x=s.point[0];steer(w,Math.PI);step(w,50);
+  const vx=windMotion(s,windFor(w)).velocity[0];
+  assert.ok(vx>0&&vx<7);
+  step(w,950);assert.ok(windMotion(s,windFor(w)).velocity[0]<0);
+  assert.ok(s.point[0]-x<1.5);
+});
+
+test('full sail adds the downwind vector at all eight points, including both diagonals',()=>{
+  for(const [seed,wind] of [[17,6],[162,16],[39,28]]){
+    for(let i=0;i<8;i++){
+      const h=i*Math.PI/4,w=boat(seed,h),s=w.ship;
+      s.point=[600,400];s.speed=30;steer(w,h);
+      assert.equal(windFor(w).speed,wind);
+      step(w,1000);
+      close(s.point[0]-600,30*Math.cos(h)+wind);
+      close(s.point[1]-400,30*Math.sin(h));
+      close(windMotion(s,windFor(w)).speed,Math.hypot(s.point[0]-600,s.point[1]-400));
+    }
+  }
+});
+
+test('full helm retains momentum when turning from headwind to tailwind',()=>{
+  const w=boat(39,Math.PI),s=w.ship;
+  s.point=[400,400];s.speed=30;steer(w,Math.PI);step(w,100);steer(w,0);
+  let speed=2;
+  for(let i=0;i<30;i++){
+    step(w,100);
+    const current=windMotion(s,windFor(w)).speed;
+    assert.ok(current-speed<1.1,'accelerated too quickly at '+s.voyage.ms);
+    speed=current;
+  }
+  assert.ok(speed>12&&speed<35);
+  step(w,4000);close(windMotion(s,windFor(w)).speed,58);
+});
+
+test('a weather front changes the target immediately and the ship gradually',()=>{
+  const w=newWorld('normal');depart(w);const s=w.ship;s.seed=1657;steer(w,0);
+  step(w,11840);close(windMotion(s,windFor(w)).speed,58);
+  step(w,32);
+  const motion=windMotion(s,windFor(w));
+  close(motion.topSpeed,34);
+  assert.ok(motion.speed>56&&motion.speed<=58);
+  const saved=structuredClone(w),x=s.point[0];step(w,100);
+  assert.ok(s.point[0]-x>5.4);
+  step(w,1800);step(saved,1900);
+  close(windMotion(s,windFor(w)).speed,34);
+  close(saved.ship.point[0],s.point[0]);
+});
+
+test('coasting continues after the sails come down until the actual hull settles to leeway',()=>{
+  const w=boat(39,0),s=w.ship;
+  s.point=[500,400];s.speed=30;steer(w,0);
+  step(w,100);
+  steer(w,null);step(w,800);
+  assert.equal(s.speed,0);
+  const coast=windMotion(s,windFor(w));
+  assert.ok(coast.speed>30);
+  assert.equal(coast.coasting,true);
+  step(w,2500);
+  const drift=windMotion(s,windFor(w));
+  close(drift.speed,7);assert.equal(drift.coasting,false);
+});
+
+test('manual and automatic helms both reach a true north track when crabbing into a gale',()=>{
+  for(const automatic of [false,true]){
+    const w=boat(39,0),s=w.ship;
+    s.point=[600,400];s.heading=-Math.PI/2-Math.asin(28/30);
+    if(automatic)s.cruise=[{region:village,point:[600,220]}];
+    else steer(w,s.heading);
+    step(w,8000);
+    const start=s.point;
+    step(w,1000);
+    close(s.point[0],600);
+    close(start[1]-s.point[1],10.77033);
+  }
 });

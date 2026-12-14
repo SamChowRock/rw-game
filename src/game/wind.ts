@@ -4,10 +4,10 @@ export const windSections=5;
 export const trimLimit=.032;
 export type Trim=-1|0|1;
 
-// Round the wind relative to the bow to the nearest of eight points.
+// Only hide a component when the relative angle rounds to an exact axis on the compass.
 export function relativeWindLabel(angle:number) {
   const along=Math.cos(angle), across=Math.sin(angle);
-  const threshold=Math.sin(Math.PI/8);
+  const threshold=Math.sin(Math.PI/360);
   if (Math.abs(across)<threshold) return along>0 ? '顺风助推' : '逆风受阻';
   const effect=Math.abs(along)<threshold ? '横风' : along>0 ? '助推' : '受阻';
   return effect+(across>0 ? ' · 偏向右舷' : ' · 偏向左舷');

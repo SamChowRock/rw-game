@@ -4,6 +4,7 @@ import { newWorld, depart, arrive, fit, lose, recover } from '../src/world/harbo
 import { baseSpeed, distance, lampBranch, portLocation, regions, routeDistance, village, westBayLamp } from '../src/world/atlas.ts';
 import { activeBearing, bearingReadout, bearingTarget, cast, flash, nearbyBeacon, nearbyRaft, rescue, step, steer } from '../src/world/sailing.ts';
 import { lampWaterCue } from '../src/world/lighthouse.ts';
+import type {PassageEvent} from '../src/world/passage-events.ts';
 import { lookoutShot } from '../src/world/encounters.ts';
 import { isMapped, observe } from '../src/world/survey.ts';
 import { slotForKey } from '../src/world/ship-upgrades.ts';
@@ -332,27 +333,52 @@ test('one continuous dark fog crossing survives a snapshot and damages on reentr
   assert.equal(saved.ship.fog,e.id);
   for(let i=0;i<140&&saved.ship.fog;i++) step(saved,50);
   assert.equal(saved.ship.fog,null);
-  const back=regions[saved.ship.region].exits.find(x=>x.id===e.id)!;
-  saved.ship.point=[back.point[0],back.point[1]-55];
-  saved.ship.heading=Math.PI/2;steer(saved,saved.ship.heading);
-  for(let i=0;i<160&&saved.ship.region!==r.id;i++) step(saved,50);
+  // Turn the moving ship back through the same channel. Its northward
+  // momentum takes it farther from the fog before the southbound run.
+  const clear=saved.ship.point;
+  steer(saved,Math.PI/2);step(saved,1000);
+  assert.ok(saved.ship.point[1]<clear[1]);assert.equal(saved.ship.hp,8);
+  for(let i=0;i<220&&saved.ship.region!==r.id;i++) step(saved,50);
   assert.equal(saved.ship.region,r.id);
   assert.equal(saved.ship.hp,4);
   assert.deepEqual(saved.progress.crossings,[e.id]);
 });
-test('a moving tutorial boat can reach the pilot port without lighting the lamp',()=>{
+test('ignoring the nets on an unlit first crossing can leave too little hull for the reef',()=>{
   const w=atSea(),s=w.ship;
-  s.seed=1;
+  s.seed=2;
   steer(w,0);
+  let snagged=false;
   for(let i=0;i<180 && s.phase==='sailing';i++){
     const target=portLocation('引航港').place.point;
     steer(w,Math.atan2(target[1]-s.point[1],target[0]-s.point[0]));
     step(w,1000);
+    if(s.voyage.passage?.active.some(event=>event.net?.hit))snagged=true;
   }
-  assert.equal(s.lastPort,'引航港');
-  assert.equal(s.settlement?.health,2,'one crossing of the dark fog and one grounding on an unlit reef');
+  assert.ok(snagged);
+  assert.equal(s.phase,'lost');
+  assert.match(s.message,/未知暗礁/);
   assert.equal(s.voyage.groundings,1);
-  assert.equal(s.hp,12);
+});
+
+test('both courses reach the pilot port without lighting the lamp, but detouring saves hull, time and food',()=>{
+  function cross(avoidNets:boolean){
+    const w=atSea(),s=w.ship,start=s.point,goal=portLocation('引航港').place.point;
+    s.seed=2;
+    const nets=new Set<PassageEvent>();
+    while(s.phase==='sailing'&&s.voyage.ms<180000){
+      steerAlong(w,start,goal,avoidNets);step(w,250);
+      for(const event of s.voyage.passage?.active??[])if(event.net)nets.add(event);
+    }
+    assert.equal(s.lastPort,'引航港');assert.equal(s.hp,12);
+    assert.equal(s.voyage.lights,0);assert.equal(s.voyage.groundings,0);
+    assert.equal(nets.size,2);
+    assert.equal([...nets].filter(n=>n.net?.hit).length,avoidNets?0:2);
+    return {...s.settlement!,ms:s.voyage.ms};
+  }
+  const straight=cross(false),detour=cross(true);
+  assert.equal(straight.health,2);assert.equal(detour.health,6);
+  assert.equal(straight.supplies,21);assert.equal(detour.supplies,26);
+  assert.ok(detour.ms+8000<straight.ms);
 });
 test('normal and off-route supply time accumulate across watches and freeze at berth',()=>{
   const w=atSea(),s=w.ship;
@@ -512,14 +538,17 @@ function sailFarStar(from:string,to:string,tier:0|1|2,seed:number,rigs=0,visitLa
   const approach:Point=[exit.point[0]+exit.normal[0]*30,exit.point[1]+exit.normal[1]*30];
   const waypoints=visitLamp?[...branch,...branch.slice(0,-1).reverse()]:[];
   let crossingSeconds:number|null=null;
-  let legStart=s.point,waypoint=0,detourStart=0,detourEnd=0,headwindMs=0,longestHeadwindMs=0;
+  let legStart=s.point,waypoint=0,detourStart=0,detourEnd=0,headwindMs=0,longestHeadwindMs=0,totalHeadwindMs=0;
   for(let ms=0;ms<=900000&&s.phase==='sailing';ms+=250){
     const p=waypoints[waypoint],area=s.region;
     assert.ok(routeDistance(regions[area],s.point)<=180,from+' left the supplied lane');
     const wind=windFor(w);
     headwindMs=Math.cos(wind.bearing-s.heading)<-.5?headwindMs+250:0;
+    if(headwindMs)totalHeadwindMs+=250;
     longestHeadwindMs=Math.max(headwindMs,longestHeadwindMs);
-    if(p&&distance(s.point,p)<11){
+    // Start taking in sail before reaching the lamp so the hull can coast
+    // through the signal window without overshooting the turn back out.
+    if(p&&distance(s.point,p)<(waypoint===branch.length-1?20:11)){
       if(waypoint===0)detourStart=ms;
       if(waypoint===branch.length-1&&!w.progress.lights[exit.id]){
         assert.equal(s.fog,null);
@@ -536,13 +565,13 @@ function sailFarStar(from:string,to:string,tier:0|1|2,seed:number,rigs=0,visitLa
     if(s.region!==area){legStart=s.point;crossingSeconds=s.voyage.ms/1000;}
   }
   return {s,lit:w.progress.lights[exit.id],detour:(detourEnd-detourStart)/1000,cruiseSpeed:windFor(w).cruiseSpeed,
-    seconds:s.voyage.ms/1000,crossingSeconds,longestHeadwind:longestHeadwindMs/1000};
+    seconds:s.voyage.ms/1000,crossingSeconds,longestHeadwind:longestHeadwindMs/1000,headwind:totalHeadwindMs/1000};
 }
 test('each Far Star crossing fits its fair-weather time budget with a dark-light bay call in both directions',t=>{
   for(const [from,to,budgets] of [
-    ['深水渡','观星港',[271,239,208,208]],['观星港','深水渡',[281,243,217,204]],
-    ['避礁埠','东望埠',[314,266,229,215]],['东望埠','避礁埠',[327,280,249,231]],
-    ['外环埠','长帆渡',[311,267,235,222]],['长帆渡','外环埠',[342,284,250,231]],
+    ['深水渡','观星港',[294,250,215,204]],['观星港','深水渡',[303,256,223,211]],
+    ['避礁埠','东望埠',[353,295,254,237]],['东望埠','避礁埠',[352,289,256,234]],
+    ['外环埠','长帆渡',[340,291,247,231]],['长帆渡','外环埠',[363,301,260,243]],
   ] as const){
     for(const [rigs,budget] of budgets.entries()){
       const {s,lit,seconds,detour,cruiseSpeed}=sailFarStar(from,to,1,fairPassageWinds[from],rigs);
@@ -557,7 +586,7 @@ test('each Far Star crossing fits its fair-weather time budget with a dark-light
 
 test('three unlit passages remain navigable and the full rig saves rations when the captain skirts the shoals',()=>{
   for(const [outer,inner,initialRemaining,fullRigRemaining] of [
-    ['深水渡','观星港',11,18],['避礁埠','东望埠',7,17],['外环埠','长帆渡',8,16],
+    ['深水渡','观星港',9,18],['避礁埠','东望埠',3,14],['外环埠','长帆渡',5,15],
   ] as const){
     const seed=fairPassageWinds[outer];
     const bypass:Point|undefined=inner==='长帆渡'?[2220,3740]:undefined;
@@ -577,26 +606,27 @@ test('sailing straight for the last unlit Outer Ring harbor can ground a braced 
   assert.match(trip.s.message,/撞到未知暗礁.*邮船迷航/);
 });
 
-test('the starter rig reaches the outer ring destination with five rations after calling at its lamp',()=>{
+test('the starter rig reaches the outer ring destination with three rations after calling at its lamp',()=>{
   const trip=sailFarStar('外环埠','长帆渡',0,fairPassageWinds['外环埠']);
   assert.ok(trip.lit);assert.ok(trip.crossingSeconds!==null&&trip.crossingSeconds<360);
   assert.equal(trip.s.phase,'port');assert.equal(trip.s.lastPort,'长帆渡');
-  assert.equal(trip.s.settlement!.supplies,5);assert.ok(trip.seconds>310&&trip.seconds<320);
+  assert.equal(trip.s.settlement!.supplies,3);assert.ok(trip.seconds>335&&trip.seconds<345);
 });
 
 test('sustained headwinds still cost time and rations on the surveyed 望星灯 passage',t=>{
   const seed=58,out=sailFarStar('深水渡','观星港',1,seed),back=sailFarStar('观星港','深水渡',1,seed);
   assert.equal(out.s.lastPort,'观星港');assert.equal(back.s.lastPort,'深水渡');
   assert.ok(out.lit&&back.lit);
-  assert.ok(out.longestHeadwind>400);
-  assert.ok(out.seconds>530&&out.seconds-back.seconds>270);
-  assert.equal(out.s.settlement!.supplies,7);assert.equal(back.s.settlement!.supplies,35);
+  // Steering around nets breaks an otherwise continuous headwind.
+  assert.ok(out.longestHeadwind>370&&out.headwind>530);
+  assert.ok(out.seconds>580&&out.seconds-back.seconds>300);
+  assert.equal(out.s.settlement!.supplies,2);assert.equal(back.s.settlement!.supplies,33);
   const basic=sailFarStar('深水渡','观星港',0,seed);
   assert.equal(basic.s.phase,'lost');assert.equal(basic.s.supplies,0);assert.equal(basic.seconds,360);
   const fitted=sailFarStar('深水渡','观星港',0,seed,1);
   assert.ok(fitted.lit);assert.equal(fitted.s.phase,'lost');assert.equal(fitted.s.supplies,0);
   const oceanRig=sailFarStar('深水渡','观星港',0,seed,2);
-  assert.ok(oceanRig.lit);assert.equal(oceanRig.s.lastPort,'观星港');assert.equal(oceanRig.s.settlement!.supplies,5);
+  assert.ok(oceanRig.lit);assert.equal(oceanRig.s.lastPort,'观星港');assert.equal(oceanRig.s.settlement!.supplies,4);
   t.diagnostic('深水渡 → 观星港 '+out.seconds.toFixed(1)+'s, return '+back.seconds.toFixed(1)+'s');
 });
 

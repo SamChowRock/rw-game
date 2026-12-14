@@ -104,7 +104,7 @@ test('old paid quests teach their permanent skills once without recreating spent
   old.ship.coins=9;
   old.progress.aids=['cruise','survey','bearing','survey'];
   store.setItem(autoKey,JSON.stringify(old));
-  const expected=['cruise','survey','bearing','aboutFace','soundReefs','ballast','calmSeas','patchHull','rescueBoat'];
+  const expected=['cruise','survey','bearing','aboutFace','seaBrake','soundReefs','ballast','calmSeas','patchHull','rescueBoat'];
   for(let i=0;i<2;i++){
     const w=loadWorld(store);
     assert.equal(w.id,old.id);
@@ -118,7 +118,22 @@ test('old paid quests teach their permanent skills once without recreating spent
   old.progress.quests['side-shuangwei']='active';
   store.setItem(autoKey,JSON.stringify(old));
   const partiallyClaimed=loadWorld(store);
-  assert.deepEqual(partiallyClaimed.progress.aids.sort(),['aboutFace','bearing','cruise','survey']);
+  assert.deepEqual(partiallyClaimed.progress.aids.sort(),['aboutFace','bearing','cruise','seaBrake','survey']);
+});
+
+test('island saves keep the fitted brake and its cooldown without restoring a stale anchor lock',()=>{
+  const store=memory(),w=newWorld('normal'),s=w.ship;
+  w.progress.quests['main-first']='claimed';s.credited.push('quest/main-first');
+  depart(w);landAtQingfan(w);
+  s.loadout[0]='seaBrake';s.voyage.ms=1500;s.readyAt.seaBrake=25000;
+  s.voyage.seaBrakeUntil=5000;
+  assert.ok(saveWorld(store,w));assert.ok(saveCheckpoint(store,w));
+  const loaded=loadWorld(store);
+  for(const resumed of [loaded,loadCheckpoint(store,loaded)!]){
+    assert.equal(resumed.ship.loadout[0],'seaBrake');
+    assert.equal(resumed.ship.voyage.seaBrakeUntil,undefined);
+    assert.equal(resumed.ship.readyAt.seaBrake,25000);
+  }
 });
 
 test('old saved slots keep one copy of each equipped skill after its legitimate grants are restored',()=>{

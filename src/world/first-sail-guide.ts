@@ -10,11 +10,11 @@ const quay=portLocation(startPort).place.point;
 const lessons={
   helm:{
     title:'把船驶出栈桥',button:'向东掌舵',key:'→',code:'ArrowRight',
-    speech:'船长，航线向东。按住右方向键，船会逐渐加速。松开后船会减速、随风漂。也可以点下面的按钮，先把船驶出栈桥。',
+    speech:'船长，航线向东。按住右方向键，或点下面的按钮驶出栈桥。留意左上角的航迹，横风会把船吹离航线。松舵后船会滑行一段，再随风漂。',
   },
   chart:{
     title:'在海图上找到船位',button:'打开海图',key:'M',code:'KeyM',
-    speech:'回头看看，我们已经离开码头了。打开海图，找找代表邮船的箭头。看完按 M 或点「收起海图」回到海面，再沿航线向东掌舵。',
+    speech:'打开海图，找找代表邮船的箭头。看完按 M 或点「收起海图」，沿航线向东掌舵。风把船吹向北时，按住 → 再短按 ↓ 往南修正。',
   },
   rescue:{
     title:'接起遇险者',button:'接人上船',key:'E',code:'KeyE',

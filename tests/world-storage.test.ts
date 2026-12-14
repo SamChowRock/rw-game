@@ -24,6 +24,17 @@ function ashore(w:World) {
   Object.assign(w.ship,{region:'潮门湾',phase:'ashore',berth:port.id,point:[...port.point]});
 }
 
+test('补漏上限随船保存，无效设置按默认值处理且不损坏原档',()=>{
+  const store=memory(),w=newWorld('normal');
+  for(const limit of [2,4,0,5,-1,1.2,'2',null]){
+    Object.assign(w.ship,{patchLimit:limit});
+    store.setItem(auto,JSON.stringify(w));
+    const saved=loadWorld(store);
+    assert.equal(saved.id,w.id);
+    assert.equal(saved.ship.patchLimit,limit===2||limit===4?limit:undefined);
+  }
+});
+
 test('island saves resume both pirate ships and preserve single-ship voyages from older saves',()=>{
   const store=memory(),w=loadWorld(store),s=w.ship;
   assert.ok(startGame(w,'normal'));assert.ok(depart(w));
@@ -579,6 +590,62 @@ test('a supply barrel survives a reload and its rations can only be salvaged onc
   assert.equal(usePassageFind(claimed),false);assert.equal(claimed.ship.supplies,36);
   assert.equal(claimed.ship.used,s.used);
   assert.deepEqual(claimed.progress.sightings,[{kind:'supplyBarrel',region:'潮门湾'}]);
+});
+
+test('long nets keep their course and only count down a snag during sailing after either save loads',()=>{
+  const store=memory(),w=newWorld('normal'),s=w.ship;
+  depart(w);ashore(w);
+  Object.assign(s,{point:[820,500],hp:10,supplies:30,speed:0});
+  s.voyage.ms=12000;
+  s.voyage.passage={random:123,remaining:220,bag:[],recent:['net'],active:[
+    {kind:'net',point:[820,500],expiresAt:12500,net:{angle:Math.PI/2,halfLength:96,hit:true}},
+    {kind:'net',point:[960,500],expiresAt:57000,net:{angle:-Math.PI/3,halfLength:96}},
+  ]};
+  assert.ok(saveWorld(store,w));assert.ok(saveCheckpoint(store,w));
+  const loaded=loadWorld(store);
+  for(const resumed of [loaded,loadCheckpoint(store,loaded)!]){
+    const ship=resumed.ship,v=ship.voyage;
+    step(resumed,20000);
+    assert.ok(board(resumed));step(resumed,20000);
+    assert.ok(castOff(resumed));
+    for(const phase of ['paused','away'] as const){ship.phase=phase;step(resumed,20000);}
+    assert.equal(v.ms,12000);assert.deepEqual(v.passage,s.voyage.passage);
+    ship.phase='sailing';ship.helm=0;
+    step(resumed,499);
+    assert.equal(ship.speed,0);assert.equal(v.passage!.active.length,2);
+    step(resumed,1);
+    assert.deepEqual(v.passage!.active,[s.voyage.passage.active[1]]);
+    assert.deepEqual([ship.hp,ship.supplies],[10,30]);
+  }
+});
+
+test('damaged long nets are discarded individually, preserving old small nets and rolled finds',()=>{
+  const store=memory(),w=newWorld('normal');
+  const old={kind:'net',point:[450,450],expiresAt:40000};
+  const box={kind:'cargo',point:[570,480],expiresAt:40000,cargoItem:'turtle'};
+  const net={angle:.4,halfLength:72,hit:true};
+  const caught={kind:'net',point:[720,500],expiresAt:16000,net};
+  const raw=JSON.parse(JSON.stringify(w)),v=raw.ship.voyage;
+  v.ms=12000;
+  v.passage={random:123,remaining:220,bag:[],recent:[],active:[old,box,caught]};
+  store.setItem(auto,JSON.stringify(raw));
+  assert.deepEqual(loadWorld(store).ship.voyage.passage,v.passage);
+  for(const changes of [
+    {net:null},{net:{...net,angle:'0'}},{net:{...net,halfLength:96}},{net:{...net,hit:1}},
+    {expiresAt:12000},{expiresAt:16001},{expiresAt:null},{net:{...net,hit:false},expiresAt:57001},
+    {point:[0,0]},{kind:'logs'},
+  ]){
+    v.passage.active=[old,box,{...caught,...changes}];
+    store.setItem(auto,JSON.stringify(raw));
+    const back=loadWorld(store);
+    assert.equal(back.id,w.id);
+    assert.deepEqual(back.ship.voyage.passage,{...v.passage,active:[old,box]},JSON.stringify(changes));
+  }
+  // At this magnitude a 50 ms simulation step cannot advance the saved clock.
+  v.ms=2**60;
+  v.passage.active=[{...caught,expiresAt:v.ms+2048}];
+  store.setItem(auto,JSON.stringify(raw));
+  assert.deepEqual(loadWorld(store).ship.voyage.passage?.active,[]);
 });
 
 test('old and damaged encounter records can resume, and a claimed find stays claimed after reload',()=>{

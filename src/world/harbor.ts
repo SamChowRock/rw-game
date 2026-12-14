@@ -1,4 +1,4 @@
-import { aids, emptyInventory, fish, isAid, isConsumable, type Gear, type Skill } from '../game/campaign.ts';
+import { aids, emptyInventory, isAid, isConsumable, worldItems, type Gear, type Skill, type WorldItem } from '../game/campaign.ts';
 import { isDifficulty, type Difficulty } from '../game/game.ts';
 import { mailReward, resalePrice } from '../game/islands.ts';
 import { distance, harborReef, portLocation, regions, startPort, westBayLamp } from './atlas.ts';
@@ -6,6 +6,8 @@ import { recordIslandQuest } from './island-quests.ts';
 import { collectFirstLetter } from './post.ts';
 import { collectDispatch } from './outer-chapters.ts';
 import { harborReefOpen } from './passage-gear.ts';
+import { mailDeliveryBonus } from './passage-events.ts';
+import { forgetSpentSlot, rememberSpentSlot, slotCapacity, slotQuantity } from './resupply.ts';
 import { gearPrices, stockAtBerth } from './shop-stock.ts';
 import { blueprints, creditQuestPages, fastSail, shipLimit, shipSlots, supplyOffer, syncFittings, upgradeTracks, type ShipSlot } from './ship-upgrades.ts';
 import { observe } from './survey.ts';
@@ -38,7 +40,7 @@ export function newWorld(difficulty?:Difficulty):World {
       aids:['cruise'],practice:{calm:0,swift:0}},
     ship:{...transient(),region,point:[...place.point],phase:'setup',resume:'sailing',lastPort:startPort,
       berth:startPort,latch:null,hp:upgradeTracks.hull.limits[0],tier:0,supplies:upgradeTracks.supplies.limits[0],
-      used:0,coins:0,aboard:0,inventory:emptyInventory(),fragments:{},
+      used:0,coins:0,aboard:0,inventory:{...emptyInventory(),waterBag:0},fragments:{},
       loadout:[null,null],slotReserves:[0,0],rounds:[0,0],credited:[],voyage:voyage(),difficulty:'normal',seed:newSeed(),
       settlement:null,message:'已在西湾邮埠备齐补给。'}};
   issueStarterGear(world);
@@ -99,8 +101,13 @@ export function depart(w:World) {
 function tieUp(w:World,id:string) {
   const s=w.ship,{region,place}=portLocation(id);
   resetTransient(s);
+  delete s.voyage.velocity;
+  delete s.voyage.trim;
+  delete s.voyage.seaBrakeUntil;
+  delete s.voyage.resupplySlots;
   delete s.voyage.seaMonster;
   delete s.voyage.turnabout;
+  delete s.voyage.returnTurn;
   delete s.voyage.ballastGuard;
   delete s.voyage.calmUntil;
   delete s.voyage.patchedHull;
@@ -113,6 +120,10 @@ function tieUp(w:World,id:string) {
 }
 export function lose(w:World,reason:string) {
   delete w.progress.firstSailLesson;
+  delete w.ship.voyage.seaBrakeUntil;
+  delete w.ship.voyage.returnTurn;
+  delete w.ship.voyage.mailPort;
+  delete w.ship.voyage.resupplySlots;
   Object.assign(w.ship,{phase:'lost',hp:0,helm:null,speed:0,yaw:0,cruise:null,message:reason});
 }
 export function returnToLastPort(w:World) {
@@ -165,6 +176,11 @@ export function settlePortVoyage(w:World,id:string,previous:Settlement|null=null
   if(!passengers)return '';
   return '已交接 '+passengers+' 人，获得 '+deliveryRewardText(passengers)+'。'+(keeper?'守灯人踏上码头，回身向你挥手。':'');
 }
+export function mailReceipt(a:Settlement|null){
+  if(!a?.mailPort)return '';
+  return a.port===a.mailPort?'漂流邮袋已签收，另得 '+mailDeliveryBonus.coins+' 金币和 '+mailDeliveryBonus.score+' 分。':
+    '漂流邮袋由本港免费转送至'+a.mailPort+'，保留打捞得分。';
+}
 export function arrive(w:World,id:string) {
   const {ship:s,progress:p}=w;
   if(s.phase!=='sailing')return false;
@@ -175,13 +191,21 @@ export function arrive(w:World,id:string) {
     s.message='浪齿埠尚未开放。驶回封港礁前，用锤鲨破礁锤清出进港水道。';
     return false;
   }
+  // A legacy save can replay passenger settlement. Only a new port entry delivers mail.
+  const mailPort=s.voyage.mailPort;
+  delete s.voyage.mailPort;
+  if(mailPort===id){
+    s.coins+=mailDeliveryBonus.coins;
+    s.voyage.score+=mailDeliveryBonus.score;
+  }
   const delivery=settlePortVoyage(w,id);
+  if(mailPort&&s.settlement)s.settlement.mailPort=mailPort;
   delete p.firstSailLesson;
   if(!p.ports.includes(id))p.ports.push(id);
   if(id==='引航港')p.tutorial=true;
   tieUp(w,id);recordIslandQuest(w,'arrive',id);
   const pages=creditQuestPages(w);
-  s.message='抵达'+id+'，船体已修复，补给已装满。'+delivery+collectFirstLetter(w)+collectDispatch(w)+pages.join('');return true;
+  s.message='抵达'+id+'，船体已修复，补给已装满。'+mailReceipt(s.settlement)+delivery+collectFirstLetter(w)+collectDispatch(w)+pages.join('');return true;
 }
 
 function island(w:World):Place|undefined {
@@ -246,11 +270,9 @@ export function mail(w:World,to:string) {
   work.mail=true;s.coins+=mailReward;recordIslandQuest(w,'mail',port.id);
   s.message='邮件签收，获得 '+mailReward+' 金币。';return true;
 }
-export const slotCapacity=3;
-export function slotQuantity(s:Ship,slot:number) {
-  return s.loadout[slot]?1+(s.slotReserves[slot]??0):0;
-}
+export { slotCapacity, slotQuantity };
 export function finishSlotItem(s:Ship,slot:number) {
+  rememberSpentSlot(s,slot);
   if(s.slotReserves[slot]>0)s.slotReserves[slot]--;
   else s.loadout[slot]=null;
 }
@@ -263,7 +285,7 @@ function reservedCopies(s:Ship,id:Gear,except?:ShipSlot){
   }
   return total;
 }
-export function spareItemCount(w:World,item:Skill){
+export function spareItemCount(w:World,item:WorldItem){
   return Math.max(0,w.ship.inventory[item]-reservedCopies(w.ship,item));
 }
 export function discardItem(w:World,id:string,quantity:number){
@@ -271,12 +293,12 @@ export function discardItem(w:World,id:string,quantity:number){
       w.ship.phase==='setup'||quantity>spareItemCount(w,id))return false;
   const s=w.ship,settlement=s.phase==='port'?s.settlement:null;
   const pending=settlement?.pendingItems??settlement?.fresh;
-  if(settlement&&pending?.includes(id))settlement.pendingItems=pending.filter(item=>item!==id);
+  if(settlement&&pending?.some(item=>item===id))settlement.pendingItems=pending.filter(item=>item!==id);
   s.inventory[id]-=quantity;
-  s.message='已抛弃'+fish[id].name+' ×'+quantity+'。';
+  s.message='已抛弃'+worldItems[id].name+' ×'+quantity+'。';
   return true;
 }
-export function trade(w:World,item:Skill,side:'buy'|'sell') {
+export function trade(w:World,item:WorldItem,side:'buy'|'sell') {
   const stock=stockAtBerth(w);
   if(!stock?.goods.includes(item))return false;
   const s=w.ship;
@@ -284,11 +306,11 @@ export function trade(w:World,item:Skill,side:'buy'|'sell') {
     const price=gearPrices[item];
     if(s.coins<price||s.inventory[item]>=Number.MAX_SAFE_INTEGER)return false;
     s.coins-=price;s.inventory[item]++;
-    s.message='购入'+fish[item].name+' ×1，支付 '+price+' 金币。';
+    s.message='购入'+worldItems[item].name+' ×1，支付 '+price+' 金币。';
   } else {
     if(!stock.buysGear||!spareItemCount(w,item)||s.coins>Number.MAX_SAFE_INTEGER-resalePrice)return false;
     s.coins+=resalePrice;s.inventory[item]--;
-    s.message='售出'+fish[item].name+' ×1，获得 '+resalePrice+' 金币。';
+    s.message='售出'+worldItems[item].name+' ×1，获得 '+resalePrice+' 金币。';
   }
   return true;
 }
@@ -321,6 +343,7 @@ export function canFit(w:World,slot:ShipSlot,id:Gear|null,quantity=id===null?0:1
 }
 export function fit(w:World,slot:ShipSlot,id:Gear|null,quantity=id===null?0:1){
   if(!canFit(w,slot,id,quantity))return false;
+  forgetSpentSlot(w.ship,slot);
   w.ship.loadout[slot]=id;
   w.ship.slotReserves[slot]=Math.max(0,quantity-1);
   return true;

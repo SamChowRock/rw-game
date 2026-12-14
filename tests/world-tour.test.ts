@@ -5,6 +5,7 @@ import {board,castOff,depart,fit,goAshore,mail,newWorld,upgrade} from '../src/wo
 import {breakableReef,cast,flash as signalLamp,moor,nearbyBeacon,steer,step as advance} from '../src/world/sailing.ts';
 import {batteryShot,enemyRange} from '../src/world/encounters.ts';
 import {chargedBeacon,harborReefOpen} from '../src/world/passage-gear.ts';
+import {lowSupplies,passageCue,usePassageFind} from '../src/world/passage-events.ts';
 import {stormPassageRisk} from '../src/world/storm-passage.ts';
 import {acceptQuest,claimQuest,questJournal} from '../src/world/quests.ts';
 import {choosePostRoute} from '../src/world/post.ts';
@@ -117,6 +118,7 @@ test('a new captain sails all 24 chapters, earns each dangerous passage and ligh
     if(w.progress.quests['main-inner']==='claimed')assert.ok(fit(w,0,s.inventory.turtle?'turtle':'sailfish'));
     if(w.progress.quests['main-shoal-marks']==='claimed'&&!harborReefOpen(w.progress))assert.ok(fit(w,0,'breaker'));
     if(w.progress.quests['main-thunder']==='claimed'&&!w.progress.lights[chargedBeacon])assert.ok(fit(w,1,'ray'));
+    else if(w.progress.quests['main-inner']==='claimed')assert.ok(fit(w,1,'sailfish'));
     assert.ok(depart(w));s.seed=seed;departures++;
   }
   function drive(to:Point,done:()=>boolean,context:string){
@@ -125,9 +127,17 @@ test('a new captain sails all 24 chapters, earns each dangerous passage and ligh
       if(done())return;
       if(s.phase==='moored')assert.ok(castOff(w));
       assert.equal(s.phase,'sailing',context+' '+s.region+' '+s.point+' '+s.message);
-      steerAlong(w,from,to);
+      const nearby=passageCue(w);
+      if(s.supplies<=lowSupplies&&nearby?.ready&&nearby.event.kind==='supplyBarrel')assert.ok(usePassageFind(w));
       const incoming=batteryShot(w);
-      if(s.region!==village&&incoming?.phase==='locked'){
+      const locked=s.region!==village&&incoming?.phase==='locked';
+      // Save the port's spare fast sail for a long adverse leg or an exposed
+      // approach. Recompute the heading with the active sail before advancing.
+      const slow=s.supplies<=30&&distance(s.point,to)>300&&s.speed>=30&&
+        s.voyage.velocity&&Math.hypot(...s.voyage.velocity)<5;
+      if(s.loadout[1]==='sailfish'&&(locked||slow))use(1);
+      steerAlong(w,from,to);
+      if(locked){
         if(!s.shield&&(s.loadout[0]==='turtle'||s.loadout[0]==='sailfish'))use(0);
       }
       const lamp=nearbyBeacon(w);
@@ -172,6 +182,11 @@ test('a new captain sails all 24 chapters, earns each dangerous passage and ligh
   }
   function sailExit(e:Exit){
     const r=regions[s.region];
+    // Clear the eastern end of the quay before turning north in a crosswind.
+    if(s.latch==='鲸背港'&&e.id==='青瓷灯'){
+      const beyondQuay:Point=[715,819];
+      drive(beyondQuay,()=>distance(s.point,beyondQuay)<12,e.id);
+    }
     const approach:Point=[e.point[0]-66*e.normal[0],e.point[1]-66*e.normal[1]];
     lightExit(e);
     navigate(approach,[s.latch??''],()=>distance(s.point,approach)<7,e.id);

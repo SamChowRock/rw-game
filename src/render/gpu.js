@@ -1,17 +1,17 @@
-import { windWaves } from './waves.js';
+import { swellSpeed, windWaves } from './waves.js';
 
 const vertexSource = `#version 300 es
 layout(location=0) in vec2 position;
 layout(location=1) in vec4 premultipliedColor;
 uniform vec4 view;
+uniform vec2 swellOrigin;
 out vec4 tint;
 out vec2 seaPosition;
 void main() {
   vec2 clip = (position - view.xy) / view.zw * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
   gl_Position = vec4(clip, 0.0, 1.0);
   tint = premultipliedColor;
-  // Keep downwind motion readable even when the sailing camera overtakes a ripple.
-  seaPosition = position - view.xy - .5 * view.zw;
+  seaPosition = position - swellOrigin;
 }`;
 const fragmentSource = `#version 300 es
 precision highp float;
@@ -53,6 +53,7 @@ export function createGPU(canvas) {
   const program = makeProgram(gl);
   const viewLocation = gl.getUniformLocation(program, 'view');
   const swellLocation = gl.getUniformLocation(program, 'swell');
+  const originLocation = gl.getUniformLocation(program, 'swellOrigin');
   const live = new Set();
 
   function createBatch() {
@@ -109,7 +110,13 @@ export function createGPU(canvas) {
     gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
     const { sea, wind, seconds, overview, routeOverlay } = layers;
     if (sea) {
-      if (wind) gl.uniform4f(swellLocation, Math.cos(wind.bearing), Math.sin(wind.bearing), wind.force, seconds);
+      if (wind) {
+        const dx=Math.cos(wind.bearing), dy=Math.sin(wind.bearing);
+        gl.uniform4f(swellLocation, dx, dy, wind.force, seconds);
+        const travel=seconds*swellSpeed(wind.force);
+        const [x,y]=layers.swellOrigin ?? [view.x+view.width/2+dx*travel,view.y+view.height/2+dy*travel];
+        gl.uniform2f(originLocation,x,y);
+      }
       draw(sea);
       if (wind) gl.uniform4f(swellLocation, 0, 0, 0, 0);
     }

@@ -115,6 +115,7 @@ test('压舱倒计时结束后按原浪击结算，风平浪静不改变过峡�
   assert.ok(cast(w,0));assert.ok(cast(w,1));
   assert.equal(stormPassageRisk(w,north),risk);
   s.point=[north.point[0],100];s.helm=null;s.speed=0;step(w,6000);
+  delete s.voyage.velocity;
   s.point=[north.point[0],1];s.helm=s.heading;s.speed=30;step(w,100);
   assert.equal(s.phase,'lost');assert.equal(s.hp,0);
 });
@@ -142,7 +143,7 @@ test('同一帧跨过压舱截止时刻时，按船越过航口的先后判定�
   }
 });
 
-test('风平浪静仅改变邮船所受风力，十五秒后在同一帧恢复当地漂速',()=>{
+test('风平浪静仅改变邮船所受风力，满十五秒后逐渐恢复当地漂速',()=>{
   const w=sailWith('calmSeas'),s=w.ship;
   s.difficulty='normal';
   const actual=windFor(w);
@@ -151,14 +152,17 @@ test('风平浪静仅改变邮船所受风力，十五秒后在同一帧恢复�
   const wind=windFor(w);
   assert.equal(wind.type,actual.type);assert.equal(wind.force,actual.force);assert.equal(wind.heading,actual.heading);
   assert.equal(wind.speed,28);
-  for(const [heading,full] of [[0,34],[Math.PI,26],[Math.PI/2,30]]){
+  for(const [heading,full] of [[0,34],[Math.PI,26],[Math.PI/2,30.26549]]){
     s.heading=heading;near(windMotion(s,wind).topSpeed,full);
   }
   s.speed=30;s.heading=cruiseHeading(s,wind,-Math.PI/2);
   const motion=windMotion(s,wind);near(motion.velocity[0],0);
   s.cruise=[{region:village,point:[800,300]}];step(w,200);near(s.point[0],800);
-  s.cruise=null;s.speed=0;s.voyage.ms=14975;
-  const x=s.point[0];step(w,50);near(s.point[0]-x,.025*(1+7));
+  s.cruise=null;s.speed=0;s.voyage.ms=14975;delete s.voyage.velocity;
+  const x=s.point[0];step(w,50);
+  assert.equal(windFor(w).calmSpeed,undefined);
+  near(s.point[0]-x,.051875); // 25 ms of calm drift, then 25 ms accelerating with the gale.
+  step(w,1200);near(windMotion(s,windFor(w)).speed,7);
 });
 
 test('风平浪静跨风区时重取当地晴天风速，并保留同一区域的环境风况',()=>{

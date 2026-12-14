@@ -1,22 +1,22 @@
-import type { Skill } from '../game/campaign.ts';
+import type { WorldItem } from '../game/campaign.ts';
 import { prices } from '../game/islands.ts';
 import { regions } from './atlas.ts';
 import { blueprintIds, blueprints, type Blueprint } from './ship-upgrades.ts';
 import type { Place, World } from './types.ts';
 
-export const gearPrices: Record<Skill, number> = {
-  ...prices, dolphin:5, ray:5, windlass:5, net:5, flyingfish:6,
+export const gearPrices: Record<WorldItem, number> = {
+  ...prices, dolphin:5, ray:5, windlass:5, net:5, flyingfish:6, waterBag:4,
 };
 
 const counters = {
   postal: {name:'邮船用品铺', goods:['sailfish','dolphin'], note:'为出航的邮船备快帆和救援哨。'},
   pilot: {name:'引航图铺', goods:['sailfish','ray'], note:'出售海图、快帆和灯手用的蓄能灯。'},
-  rigging: {name:'帆索行', goods:['sailfish','windlass'], note:'经营快帆和逆风锚。'},
+  rigging: {name:'帆索行', goods:['sailfish','windlass','waterBag'], note:'经营快帆、逆风锚和集雨水囊。'},
   rescue: {name:'救援船具铺', goods:['turtle','dolphin'], note:'专供救援哨和船底护板。'},
   yard: {name:'船匠铺', goods:['turtle','breaker'], note:'船匠备有触礁用的护板和破礁锤。'},
   patrol: {name:'护航船具行', goods:['net','flyingfish'], note:'供应应对黑帆的缠网浮标和飞鱼舱。'},
   market: {name:'帆具集市', goods:['sailfish','turtle','breaker'], note:'摊主也按每件 1 金币收购本店经营的闲置船具。'},
-} as const satisfies Record<string, {name:string; goods:readonly Skill[]; note:string}>;
+} as const satisfies Record<string, {name:string; goods:readonly WorldItem[]; note:string}>;
 type Counter = keyof typeof counters;
 
 // The order follows the named quays of each sea in the atlas.
@@ -41,7 +41,7 @@ interface ShopStock {
   region: string;
   name: string;
   specialty: string;
-  goods: readonly Skill[];
+  goods: readonly WorldItem[];
   pages: Blueprint[];
   buysGear: boolean;
 }

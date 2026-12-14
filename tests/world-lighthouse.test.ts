@@ -20,6 +20,7 @@ function pass(w:World,point:Point) {
   step(w,50);
 }
 function outward(w:World,angle:number) {
+  delete w.ship.voyage.velocity;
   Object.assign(w.ship,{heading:angle,helm:angle,speed:18});
 }
 
@@ -41,7 +42,9 @@ test('the North Wind beacon reveals a two-way tidal passage back to the eastern 
   assert.ok(s.point[0]>2370 && Math.abs(s.point[1]-1840)<2,'arrived at the eastern mouth near South Sail Harbor');
   assert.ok(w.progress.charts['潮门湾'].places.includes('白桩水道'));
   assert.ok(w.progress.charts['北汊水道'].places.includes('白桩水道'));
-  outward(w,0);step(w,1000);
+  outward(w,0);
+  // Check the landing at the mouth before the held eastward helm turns us away.
+  for(let i=0;i<20&&s.region==='潮门湾';i++)step(w,50);
   assert.equal(s.region,'北汊水道');assert.ok(Math.abs(s.point[0]-320)<2);
   assert.deepEqual(w.progress.crossings,['北风灯']);assert.equal(worldCoverage(w.progress).lights,1);
 });
@@ -115,7 +118,7 @@ test('the red piles hold the boat afloat on a closed tide; the ordinary mouth st
   w.progress.lights['归帆灯']='lit';s.voyage.ms=10000;outward(w,Math.PI);
   step(w,1500);
   assert.deepEqual([s.region,s.phase,s.hp],['远星洋','sailing',12]);
-  const main=structuredClone(w);main.ship.point=[1,2300];step(main,200);
+  const main=structuredClone(w);main.ship.point=[1,2300];outward(main,Math.PI);step(main,200);
   assert.equal(main.ship.region,'断桅群礁');
   assert.ok(!main.progress.charts['断桅群礁'].places.includes('红桩潮门'));
   step(w,5000);
@@ -147,7 +150,7 @@ test('a dark moon beacon leaves the water still; its lit current carries the boa
   assert.deepEqual(dark.ship.point,[975,359]);
   assert.ok(w.ship.point[0]>980&&w.ship.point[1]>364);
   assert.ok(w.progress.charts['月牙环礁'].places.includes('月弧流'));
-  w.ship.point=[1100,300];
+  w.ship.point=[1100,300];delete w.ship.voyage.velocity; // Start at rest outside the ribbon.
   step(w,1200);assert.deepEqual(w.ship.point,[1100,300]);
   w.ship.phase='paused';w.ship.point=[975,359];
   step(w,1200);assert.deepEqual(w.ship.point,[975,359]);
@@ -217,7 +220,7 @@ test('linked lights assist full sail in following, beam and head winds, includin
   const storm={...calm,type:'storm' as const,speed:28,bearing:Math.PI};
   near(openWaterMotion(s,storm,drive).speed,drive-28*.75);
   storm.bearing=Math.PI/2;
-  near(openWaterMotion(s,storm,drive).velocity[1],7*2/3);
+  near(openWaterMotion(s,storm,drive).velocity[1],28*2/3);
   near(openWaterMotion(s,storm,0).velocity[1],7);
   s.heading=cruiseHeading(s,storm,0);
   near(openWaterMotion(s,storm,drive).velocity[1],0);

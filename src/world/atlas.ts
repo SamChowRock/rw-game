@@ -549,3 +549,47 @@ for(const [index,{id}] of outerSeas.entries()){
 dock('珊瑚泻湖','fort','白礁炮台',[1320,1210],normals.E);
 dock('长雷洋','fort','雷岬炮台',[1475,1170],normals.N);
 dock('回风海','fort','双岬炮台',[1605,1230],normals.S);
+
+// Move only after all banks and approaches have been built. The original numbers
+// identify survivors in saved games, and their old positions seed passage clearances.
+const offshoreRafts:Record<string,[ordinal:number,x:number,y:number][]>={
+  潮门湾:[[3,905,220]],
+  北汊水道:[[5,890,140]],
+  浮标群岛:[[5,2220,1025],[6,1605,960]],
+  暮色浅滩:[[5,2280,1300],[7,1250,110]],
+  松门峡:[[5,1290,1845],[6,1325,1110]],
+  冰镜湾:[[3,2280,810]],
+  鸣钟群岛:[[3,135,975],[5,1155,1820]],
+  白夜海:[[3,935,1845],[5,2270,1050]],
+  长礁海:[[2,1430,795],[3,2265,990]],
+  鲸脊海沟:[[3,9030,1005],[7,6390,1195],[9,4990,995],[13,2250,1200]],
+  断桅群礁:[[3,8240,1005],[5,6920,1185],[10,3560,1195],[13,1500,1200]],
+  远星洋:[[1,2395,220],[6,1560,2400]],
+  红树水巷:[[5,1340,150],[6,1130,800]],
+  珍珠浅湾:[[3,2270,1120]],
+  风剪海峡:[[3,135,955]],
+  月牙环礁:[[1,200,9420],[6,1145,860],[10,1350,3600],[15,1145,6980]],
+  雪松海湾:[[3,2340,980],[6,1110,850]],
+  霜桥水道:[[2,855,915],[3,1195,1885]],
+  裂冰峡:[[3,170,800]],
+  蓝瓷海:[[1,1135,2050],[5,135,980]],
+  海燕水道:[[5,2820,965],[6,2140,940]],
+  长雷洋:[[2,855,1045]],
+  黑帆海峡:[[3,2525,1130]],
+  珊瑚泻湖:[[3,2280,945]],
+  碎浪群礁:[[5,1355,180],[6,1300,860]],
+  回风海:[[3,1425,220]],
+};
+const originalRaftPoints=new Map<string,Point>();
+for(const [id,rafts] of Object.entries(offshoreRafts))for(const [ordinal,x,y] of rafts){
+  const raft=regions[id].places.find(p=>p.id===id+'/raft/'+ordinal)!;
+  originalRaftPoints.set(raft.id,raft.point);
+  raft.point=[x,y];
+  raft.name='落水船匠';
+}
+export function originalRaftPoint(place:Place):Point{
+  return originalRaftPoints.get(place.id)??place.point;
+}
+export function isShipwright(place:Place):boolean{
+  return originalRaftPoints.has(place.id);
+}
