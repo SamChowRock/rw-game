@@ -319,6 +319,10 @@ function parseWorld(raw:string|null):World|null {
     }
     if(object(p.pilotLessons))p.pilotLessons=Object.fromEntries(Object.entries(p.pilotLessons!).filter(([,seen])=>seen===true));
     else delete p.pilotLessons;
+    const intro=p.pilotIntroPending;
+    if(p.tutorial||p.pilotLessons?.outfit||(intro!==true&&intro!=='station'&&intro!=='atlas'&&intro!=='outfit')){
+      delete p.pilotIntroPending;
+    }else p.pilotLessons??={};
     if(!p.pilotLessons||p.pilotLessons.skill||!p.pilotNewSkill||!p.aids.includes(p.pilotNewSkill))delete p.pilotNewSkill;
     p.shop=readShopBook(p.shop);
     restoreShopPurchases(w);

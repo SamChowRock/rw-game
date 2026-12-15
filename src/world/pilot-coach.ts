@@ -15,6 +15,7 @@ interface CoachStep {
 // Lessons point at the same controls that handle ordinary gameplay, including native selects.
 export function createPilotCoach(releaseHelm:()=>void){
   const card=el('pilot-coach'),action=button('coach-action'),extra=el('coach-extra');
+  const shortcuts=el('coach-keys');
   let step:CoachStep|undefined;
   const controls=()=>[...(step?.targets??[]),...(!action.hidden?[action]:[]),...(step?.allowed??[])];
   const allowed=(target:EventTarget|null)=>target instanceof Node&&controls().some(node=>node.contains(target));
@@ -32,11 +33,15 @@ export function createPilotCoach(releaseHelm:()=>void){
   }
   function position(){
     card.classList.remove('align-right','above-tools');
+    const targets=step?.targets.slice()??[];
+    const tip=el('gear-tooltip');
+    if(!tip.hidden&&tip.parentElement===card.parentElement)targets.push(tip);
     const overlaps=()=>{
-      const box=card.getBoundingClientRect();
-      return step?.targets.some(node=>{
+      // The fixed card slides in from below. Measure its resting position.
+      const left=card.offsetLeft,top=card.offsetTop,right=left+card.offsetWidth,bottom=top+card.offsetHeight;
+      return targets.some(node=>{
         const target=node.getBoundingClientRect();
-        return box.left<target.right+10&&box.right>target.left-10&&box.top<target.bottom+10&&box.bottom>target.top-10;
+        return left<target.right+10&&right>target.left-10&&top<target.bottom+10&&bottom>target.top-10;
       });
     };
     if(overlaps())card.classList.add('align-right');
@@ -72,7 +77,9 @@ export function createPilotCoach(releaseHelm:()=>void){
       if(changed){
         const first=focusable()[0];
         if(first?.closest('#station-scroll,#backpack-body'))first.scrollIntoView({block:'nearest'});
-        first?.focus({preventScroll:true});
+        // As at the helm, keep letter shortcuts available when Vimium is installed.
+        const focus=next.key&&next.targets.length===1&&!next.action&&first instanceof HTMLButtonElement?shortcuts:first;
+        focus?.focus({preventScroll:true});
         position();
       }
     },
@@ -82,9 +89,11 @@ export function createPilotCoach(releaseHelm:()=>void){
       const items=focusable();
       if(code==='Tab'){
         const index=target?items.indexOf(target):-1;
-        items[(index+(shift?-1:1)+items.length)%items.length]?.focus({preventScroll:true});
+        const next=index<0?(shift?items.length-1:0):(index+(shift?-1:1)+items.length)%items.length;
+        items[next]?.focus({preventScroll:true});
         return true;
       }
+      if(target===shortcuts)target=items[0];
       if(allowed(target)&&target instanceof HTMLSelectElement&&code!=='Escape')return false;
       if(allowed(target)&&(code==='Enter'||code==='NumpadEnter'||code==='Space')&&target instanceof HTMLButtonElement){
         target.click();return true;

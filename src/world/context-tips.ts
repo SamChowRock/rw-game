@@ -1,4 +1,4 @@
-import { regions, routeDistance } from './atlas.ts';
+import { regions, routeDistance, startPort } from './atlas.ts';
 import { el, write } from './dom.ts';
 import { bearingDegrees, compassName } from './labels.ts';
 import { lowSupplies } from './passage-events.ts';
@@ -9,11 +9,18 @@ interface Conditions {
   offCourse?:boolean;
   island?:Place;
   stationOpen:boolean;
+  overview?:boolean;
 }
-interface Tip { id:string; speech:string; target?:string }
+// Only one-time tips have an id to remember. Task directions follow the actual quest.
+interface Tip { id?:string; speech:string; target?:string }
 
 export function contextTip(w:World,conditions:Conditions,eligible:(id:string)=>boolean):Tip|undefined {
-  const {ship:s}=w,{island,stationOpen}=conditions;
+  const {ship:s,progress:p}=w,{island,stationOpen}=conditions;
+  if(s.phase==='port'&&s.berth===startPort&&!p.tutorial&&!p.pilotIntroPending&&p.pilotLessons?.outfit&&!p.quests['main-first']){
+    if(!stationOpen)return {target:'quest-track',speech:'点「打开任务」，领取「湾口试航」。'};
+    if(conditions.overview===false)return {target:'station-overview',speech:'点「航线与任务」，回到「湾口试航」任务卡。'};
+    return {target:'quest-action',speech:'点金色按钮或按回车，领取「湾口试航」。'};
+  }
   if(s.phase==='sailing'&&!stationOpen){
     if(conditions.findReady&&eligible('first-find'))
       return {id:'first-find',target:'passage-use',speech:'够得着了！按 F 或点金箭头指的按钮，就能收下这份沿途发现。'};
@@ -45,11 +52,13 @@ export function createContextTips(remember:(id:string)=>void){
     if(target!==next){
       target?.classList.remove('context-tip-target');
       next?.classList.add('context-tip-target');
+      if(next?.id==='quest-action')el('station-keys').dataset.defaultButton=next.id;
+      else if(target?.id==='quest-action')delete el('station-keys').dataset.defaultButton;
       target=next;
     }
     card.hidden=!tip;
     if(!tip)return;
-    if(!seen?.[tip.id]){
+    if(tip.id&&!seen?.[tip.id]){
       showing={id:tip.id,world:w,until:now+9000};
       remember(tip.id);
     }

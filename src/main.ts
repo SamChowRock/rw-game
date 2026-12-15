@@ -12,6 +12,7 @@ import { createAchievementFeed, victoryRecord } from './world/achievement-feed.t
 import { atFirstHandIn, createArrivalLessons } from './world/arrival-lessons.ts';
 import { backpackControls } from './world/backpack.ts';
 import { createEquipmentLessons, recordSkillAward } from './world/equipment-lessons.ts';
+import { presentHarborTour } from './world/harbor-tour.ts';
 import { approachingBattery, batteryShot } from './world/encounters.ts';
 import { hostileShore } from './world/pirates.ts';
 import { activeSeaMonster, monsterRules } from './world/sea-monster.ts';
@@ -95,7 +96,7 @@ function startSession(savePoint:World,checkpoint=false){
   const updateBackpack=backpackControls(act);
   const journal=createQuestJournal(act,confirmAction,receiveQuest);
   const notebook=notebookControls(act,receiveQuest);
-  const station=createStationPanel();
+  const station=createStationPanel(showHud);
   const helmKeys=el<HTMLTextAreaElement>('helm-keys');
   const stationKeys=el<HTMLTextAreaElement>('station-keys');
   function focusGameKeys(){
@@ -105,7 +106,13 @@ function startSession(savePoint:World,checkpoint=false){
   const departure=el<HTMLDialogElement>('departure-dialog');
   const questDialog=el<HTMLDialogElement>('quest-dialog');
   const coach=createPilotCoach(releaseHelm);
-  const equipmentLessons=createEquipmentLessons(coach,rememberPilotLesson,()=>act(startOrResume),resetClock);
+  const equipmentLessons=createEquipmentLessons(coach,rememberPilotLesson,departNow=>{
+    if(departNow){act(startOrResume);return;}
+    if(!world.progress.quests['main-first']){
+      openStation(button('station-toggle'));
+      button('quest-action').scrollIntoView({block:'nearest'});
+    }
+  },resetClock);
   const arrivalLessons=createArrivalLessons(coach,rememberPilotLesson,refresh);
   const updateContextTips=createContextTips(rememberPilotLesson);
   const consult=el<HTMLDialogElement>('pilot-dialog');
@@ -185,6 +192,10 @@ function startSession(savePoint:World,checkpoint=false){
     if(!seen||seen[id])return;
     seen[id]=true;
     (savePoint.progress.pilotLessons??={})[id]=true;
+    if(id==='outfit'&&world.progress.pilotIntroPending==='outfit'){
+      delete world.progress.pilotIntroPending;
+      delete savePoint.progress.pilotIntroPending;
+    }
     writeSavePoint();
   }
   function presentSailLesson(){
@@ -196,9 +207,9 @@ function startSession(savePoint:World,checkpoint=false){
   }
   function syncPilotLessons(){
     if(screen!=='game'||!pageActive||document.hidden||briefingPending||!world.progress.pilotLessons)return;
-    if(document.querySelector('dialog[open]:not(#backpack-dialog)'))return;
+    if(document.querySelector('dialog[open]:not(#backpack-dialog,#atlas-dialog)'))return;
     const before=coach.id;
-    if(!presentArrivalLesson())equipmentLessons.sync(world);
+    if(!presentHarborTour(world,coach,persist)&&!atlas.isOpen()&&!presentArrivalLesson())equipmentLessons.sync(world);
     if(before!==coach.id){
       previousTime=performance.now();
       showHud();
@@ -354,7 +365,7 @@ function startSession(savePoint:World,checkpoint=false){
     if(backpack.open||training.isOpen()||confirmation.open||departure.open)return;
     if(atlas.isOpen()){atlas.close();return;}
     if(!advanceToInput())return;
-    releaseHelm();atlas.open();scene.classList.add('weather-paused');
+    releaseHelm();atlas.open();scene.classList.add('weather-paused');syncPilotLessons();
   }
   function toggleBackpack(){
     if(backpack.open){backpack.close();return;}
@@ -508,10 +519,9 @@ function startSession(savePoint:World,checkpoint=false){
       const expected=world;
       showPilotIntro(()=>{
         if(world!==expected||screen!=='game')return;
-        delete world.progress.pilotIntroPending;
+        world.progress.pilotIntroPending='station';
         persist();
-        openStation(button('station-toggle'));
-        button('quest-action').scrollIntoView({block:'nearest'});
+        refresh();
       });
     }
     syncPilotLessons();
@@ -569,7 +579,7 @@ function startSession(savePoint:World,checkpoint=false){
     if(!sailing){
       el('turn-around').hidden=el('tack-toggle').hidden=el('tack-readout').hidden=true;
       speedSample=undefined;
-      updateContextTips(world,tipsBlocked,{stationOpen:station.isOpen(),island:currentIsland()});
+      updateContextTips(world,tipsBlocked,{stationOpen:station.isOpen(),overview:!el('pane-overview').hidden,island:currentIsland()});
       el('alert').hidden=el('instruments').hidden=el('rescue-offer').hidden=button('moor').hidden=true;
       el('passage-cue').hidden=el('lamp-water').hidden=true;
       el('fitted-gear').hidden=el('bearing-field').hidden=true;
@@ -792,12 +802,14 @@ function startSession(savePoint:World,checkpoint=false){
     if(!accepted)return;
     const expected=world;
     const quest=questJournal(world).find(q=>q.id===id)!;
-    if(catchUp&&coach.id?.startsWith('hand-in-'))coach.close();
+    const inTour=id==='main-first'&&world.progress.pilotIntroPending==='station';
+    if(inTour||catchUp&&coach.id?.startsWith('hand-in-'))coach.close();
     const choosePost=id===firstPostChapter.id;
     const outfitBeforeDeparture=firstOutfitDue(world)&&!world.ship.loadout.includes('turtle');
     const label=choosePost?'去选邮路':departAfter?(outfitBeforeDeparture?'先配装，再出航':'知道了，出航'):'知道了';
     showQuestDialog(quest,catchUp?'去交付':label,()=>{
       if(world!==expected||screen!=='game')return;
+      if(inTour){syncPilotLessons();return;}
       if(catchUp){openStation(button('station-toggle'),true);presentArrivalLesson();return;}
       if(id==='main-first'&&equipmentLessons.afterQuest(world,departAfter)){showHud();return;}
       if(choosePost)openStation(button('station-toggle'),true);

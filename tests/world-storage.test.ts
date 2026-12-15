@@ -24,6 +24,22 @@ function ashore(w:World) {
   Object.assign(w.ship,{region:'潮门湾',phase:'ashore',berth:port.id,point:[...port.point]});
 }
 
+test('首港实操能续接缺少教学记录的存档，忽略无效或已完成的步骤',()=>{
+  const store=memory(),w=newWorld('normal');
+  w.progress.pilotIntroPending='outfit';
+  delete w.progress.pilotLessons;
+  store.setItem(auto,JSON.stringify(w));
+  const resumed=loadWorld(store);
+  assert.equal(resumed.progress.pilotIntroPending,'outfit');
+  assert.deepEqual(resumed.progress.pilotLessons,{});
+  w.progress.pilotLessons={outfit:true};
+  store.setItem(auto,JSON.stringify(w));
+  assert.equal(loadWorld(store).progress.pilotIntroPending,undefined);
+  Object.assign(w.progress,{pilotLessons:{},pilotIntroPending:'unknown'});
+  store.setItem(auto,JSON.stringify(w));
+  assert.equal(loadWorld(store).progress.pilotIntroPending,undefined);
+});
+
 test('补漏上限随船保存，无效设置按默认值处理且不损坏原档',()=>{
   const store=memory(),w=newWorld('normal');
   for(const limit of [2,4,0,5,-1,1.2,'2',null]){

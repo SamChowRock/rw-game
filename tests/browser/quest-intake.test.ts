@@ -29,48 +29,276 @@ async function openGame(t: TestContext, world?: World) {
   return page;
 }
 
-test('首港导览逐页指向船况、港务所、海图和背包，完成前锁定其他操作', async t => {
+test('首港实操须依次开关港务所、开关海图，再装护板并收包，点错或按错不能跳步', async t => {
   const page = await openGame(t);
   await page.click('#choose-game');
   await page.click('#start-game');
   const intro = page.locator('#quest-dialog[data-kind="intro"]');
+  const station = page.locator('#station-panel'), atlas = page.locator('#atlas-dialog');
+  const bag = page.locator('#backpack-dialog'), coach = page.locator('#pilot-coach');
+  const step = (id:string) => page.locator('#pilot-coach[data-step='+id+']').waitFor();
   await intro.waitFor();
-  assert.equal(await page.locator('#quest-page').innerText(), '1 / 5');
+  assert.equal(await page.locator('#quest-page').innerText(), '1 / 2');
   assert.ok(await intro.evaluate(dialog => dialog.matches(':modal')));
-  for (const [id, label, shortcut] of [
-    ['ship-readings', '船体', 'p'],
-    ['station-toggle', '港务所', 'j'],
-    ['map-toggle', '海图', 'm'],
-    ['open-outfit', '背包', 'b'],
-  ]) {
-    await intro.getByRole('button', { name: '下一步', exact: true }).click();
-    assert.equal(await intro.getAttribute('data-tour-target'), id);
-    assert.ok((await intro.innerText()).includes(label));
-    const target = page.locator('.pilot-target');
-    assert.equal(await target.count(), 1);
-    assert.equal(await target.getAttribute('id'), id);
-    const visible = await target.evaluate(element => {
-      const highlighted = element.getBoundingClientRect();
-      const speech = document.getElementById('quest-dialog')!.getBoundingClientRect();
-      return highlighted.width > 0 && highlighted.height > 0
-        && highlighted.left >= 0 && highlighted.top >= 0
-        && highlighted.right <= innerWidth && highlighted.bottom <= innerHeight
-        && (highlighted.right <= speech.left || highlighted.left >= speech.right
-          || highlighted.bottom <= speech.top || highlighted.top >= speech.bottom);
-    });
-    assert.ok(visible, label + '完整显示在对话框外');
-    await page.keyboard.press(shortcut);
+  await intro.getByRole('button', { name: '下一步', exact: true }).click();
+  assert.equal(await page.locator('#quest-page').innerText(), '2 / 2');
+  assert.match(await intro.innerText(), /船体/);
+  assert.equal(await intro.getAttribute('data-tour-target'), 'ship-readings');
+  const target = page.locator('.pilot-target');
+  assert.equal(await target.count(), 1);
+  assert.equal(await target.getAttribute('id'), 'ship-readings');
+  const visible = await target.evaluate(element => {
+    const highlighted = element.getBoundingClientRect();
+    const speech = document.getElementById('quest-dialog')!.getBoundingClientRect();
+    return highlighted.width > 0 && highlighted.height > 0
+      && highlighted.left >= 0 && highlighted.top >= 0
+      && highlighted.right <= innerWidth && highlighted.bottom <= innerHeight
+      && (highlighted.right <= speech.left || highlighted.left >= speech.right
+        || highlighted.bottom <= speech.top || highlighted.top >= speech.bottom);
+  });
+  assert.ok(visible, '船况完整显示在对话框外');
+  for (const key of ['j','m','b','Escape']) await page.keyboard.press(key);
+  assert.ok(await intro.isVisible());
+  assert.ok(await bag.isHidden() && await atlas.isHidden());
+  await intro.getByRole('button', { name: '开始实操', exact: true }).click();
+  await step('tour-station-open');
+  assert.ok(await intro.isHidden());
+  assert.equal(await target.count(), 0);
+  assert.ok(await station.isHidden());
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('m');
+  await page.click('#open-outfit');
+  await page.click('#action', { force:true });
+  assert.ok(await atlas.isHidden() && await bag.isHidden());
+  assert.ok(await page.locator('#departure-dialog').isHidden());
+  assert.equal(await coach.getAttribute('data-step'), 'tour-station-open');
+
+  await page.click('#station-toggle');
+  await step('tour-station-close');
+  assert.ok(await station.isVisible());
+  assert.equal(await page.locator('#quest-title').innerText(), '湾口试航');
+  assert.ok(await page.locator('#quest-action.coach-target').isVisible());
+  await page.keyboard.press('b');
+  await page.keyboard.press('m');
+  assert.ok(await page.locator('#quest-dialog').isHidden());
+  assert.ok(await bag.isHidden() && await atlas.isHidden());
+  assert.equal(await coach.getAttribute('data-step'), 'tour-station-close');
+  await page.click('#station-close');
+  await step('tour-atlas-open');
+  assert.ok(await station.isHidden());
+
+  await page.keyboard.press('j');
+  await page.keyboard.press('b');
+  assert.ok(await station.isHidden() && await bag.isHidden());
+  assert.equal(await coach.getAttribute('data-step'), 'tour-atlas-open');
+  await page.click('#map-toggle');
+  await step('tour-atlas-close');
+  assert.ok(await atlas.isVisible());
+  await page.keyboard.press('b');
+  await page.keyboard.press('j');
+  assert.ok(await atlas.isVisible() && await bag.isHidden());
+  assert.equal(await coach.getAttribute('data-step'), 'tour-atlas-close');
+  await page.click('#atlas-close');
+  await step('equip-open');
+  assert.ok(await atlas.isHidden());
+
+  await page.keyboard.press('m');
+  assert.ok(await atlas.isHidden());
+  await page.click('#open-outfit');
+  await step('equip-fit');
+  await coach.evaluate(node=>Promise.all(node.getAnimations().map(animation=>animation.finished)));
+  assert.ok(await page.locator('#gear-tooltip').evaluate(tip=>{
+    const a=tip.getBoundingClientRect(),b=document.getElementById('pilot-coach')!.getBoundingClientRect();
+    return a.width>0 && (a.right<=b.left||a.left>=b.right||a.bottom<=b.top||a.top>=b.bottom);
+  }), '实操提示不遮挡龟甲护板的说明');
+  await page.click('#backpack-close');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('b');
+  assert.ok(await bag.isVisible());
+  await page.click('#bag-items [data-gear=sailfish]');
+  assert.equal(await page.locator('#equip-0').inputValue(), '');
+  assert.equal(await coach.getAttribute('data-step'), 'equip-fit');
+  await page.click('#bag-items [data-gear=turtle]');
+  await step('equip-stowed');
+  assert.equal(await page.locator('#equip-0').inputValue(), 'turtle');
+  assert.equal(await page.locator('#equip-count-0').inputValue(), '1');
+  assert.ok(await bag.isVisible());
+  await page.click('#backpack-close');
+  await coach.waitFor({ state:'hidden' });
+  const tip = page.locator('#context-tip');
+  await page.locator('#quest-action.context-tip-target').waitFor();
+  assert.ok(await station.isVisible());
+  assert.equal(await page.locator('#quest-title').innerText(), '湾口试航');
+  assert.match(await page.locator('#quest-state').innerText(), /可领取/);
+  assert.ok(await tip.isVisible());
+  assert.match(await tip.innerText(), /领取|接单/);
+  assert.match(await tip.innerText(), /湾口试航/);
+  await page.click('#station-services');
+  assert.ok(await page.locator('#station-overview.context-tip-target').isVisible());
+  assert.match(await tip.innerText(), /航线与任务/);
+  await page.click('#station-overview');
+  assert.ok(await page.locator('#quest-action.context-tip-target').isVisible());
+  await page.click('#station-close');
+  await station.waitFor({ state:'hidden' });
+  assert.ok(await tip.isVisible());
+  assert.match(await tip.innerText(), /打开任务/);
+  await page.click('#quest-track');
+  await page.click('#quest-action.context-tip-target');
+  await page.click('#quest-next');
+  await page.click('#quest-next');
+  await page.locator('#quest-current[data-state=active]').waitFor();
+  assert.ok(await tip.isHidden());
+  assert.equal(await page.locator('#quest-action.context-tip-target').count(), 0);
+  assert.ok(await coach.isHidden());
+});
+
+for (const method of ['点击','回车']) {
+  test('首开港务所时'+method+'领取湾口试航，读完两页后继续实操，收包后不再提醒接单', async t => {
+    const page = await openGame(t);
+    const step = (id:string) => page.locator('#pilot-coach[data-step='+id+']').waitFor();
+    const station = page.locator('#station-panel'), briefing = page.locator('#quest-dialog');
+    await page.click('#choose-game');
+    await page.click('#start-game');
+    await page.click('#quest-next');
+    await page.click('#quest-next');
+    await step('tour-station-open');
+    await page.keyboard.press('j');
+    await step('tour-station-close');
+    const accept = page.locator('#quest-action.coach-target');
+    assert.ok(await accept.isEnabled());
+    if (method==='点击') await accept.click();
+    else await page.keyboard.press('Enter');
+    await briefing.waitFor();
+    assert.match(await briefing.innerText(), /湾口试航/);
+    assert.match(await briefing.innerText(), /引航港/);
+    assert.equal(await page.locator('#quest-page').innerText(), '1 / 2');
     await page.keyboard.press('Escape');
-    assert.ok(await intro.isVisible());
-    assert.equal(await intro.getAttribute('data-tour-target'), id);
+    assert.ok(await briefing.isVisible());
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('#quest-page').innerText(), '2 / 2');
+    assert.match(await briefing.innerText(), /西湾哨岛|湾口灯/);
+    await page.click('#quest-next');
+    await briefing.waitFor({state:'hidden'});
+    await step('tour-station-close');
+    await page.locator('#quest-current[data-state=active]').waitFor();
+    assert.ok(await station.isVisible());
+    assert.ok(await page.locator('#quest-action').isHidden());
+    assert.ok(await page.locator('#station-close.coach-target').isVisible());
+    if(method==='回车'){
+      await page.waitForFunction(()=>JSON.parse(localStorage.getItem('fog-harbor-world-v1')!).progress.quests['main-first']==='active');
+      await page.reload();
+      await page.click('#continue-game:enabled');
+      await step('tour-station-open');
+      await page.keyboard.press('j');
+      await step('tour-station-close');
+      assert.ok(await page.locator('#station-close.coach-target').isVisible());
+      assert.ok(await page.locator('#quest-action').isHidden());
+    }
+    await page.keyboard.press('m');
+    assert.ok(await page.locator('#atlas-dialog').isHidden(), '领完仍须亲自收起港务所');
+    if (method==='点击') await page.click('#station-close');
+    else await page.keyboard.press('j');
+
+    await step('tour-atlas-open');
+    await page.keyboard.press('m');
+    await step('tour-atlas-close');
+    await page.keyboard.press('m');
+    await step('equip-open');
+    await page.keyboard.press('b');
+    await step('equip-fit');
+    await page.click('#bag-items [data-gear=turtle]');
+    await step('equip-stowed');
+    await page.keyboard.press('b');
+    await page.locator('#backpack-dialog').waitFor({state:'hidden'});
+    await page.locator('#pilot-coach').waitFor({state:'hidden'});
+    assert.ok(await station.isHidden());
+    assert.ok(await page.locator('#context-tip').isHidden());
+    assert.equal(await page.locator('#quest-action.context-tip-target').count(), 0);
+    await page.click('#action');
+    await page.locator('#scene[data-phase=sailing]').waitFor();
+    assert.ok(await page.locator('#departure-dialog').isHidden());
+  });
+}
+
+test('刷新后从当前实操的打开步骤继续，已装槽二仍须收包，导览完成后可自由卸下并首航', async t => {
+  const page = await openGame(t);
+  const step = (id:string) => page.locator('#pilot-coach[data-step='+id+']').waitFor();
+  async function resume(stage:'station'|'atlas'|'outfit', fitted=false) {
+    await page.waitForFunction(({stage,fitted}) => {
+      const save = JSON.parse(localStorage.getItem('fog-harbor-world-v1')!);
+      return save?.progress.pilotIntroPending===stage && (!fitted || save.ship.loadout[1]==='turtle');
+    }, {stage,fitted});
+    await page.reload();
+    await page.click('#continue-game:enabled');
+    await step(stage==='outfit'?'equip-open':'tour-'+stage+'-open');
+    assert.ok(await page.locator('#quest-dialog').isHidden());
     assert.ok(await page.locator('#backpack-dialog').isHidden());
     assert.ok(await page.locator('#atlas-dialog').isHidden());
   }
-  await intro.getByRole('button', { name: '去领任务' }).click();
-  await intro.waitFor({ state: 'hidden' });
-  assert.equal(await page.locator('.pilot-target').count(), 0);
-  assert.ok(await page.locator('#quest-action').isVisible());
-  assert.match(await page.locator('#quest-state').innerText(), /可领取/);
+
+  await page.click('#choose-game');
+  await page.click('#start-game');
+  await page.click('#quest-next');
+  await page.click('#quest-next');
+  await step('tour-station-open');
+  await page.keyboard.down('j');
+  await step('tour-station-close');
+  await page.keyboard.down('j');
+  await page.keyboard.up('j');
+  assert.ok(await page.locator('#station-panel').isVisible(), '按住 J 不会自动收起');
+  await resume('station');
+  assert.ok(await page.locator('#station-panel').isHidden());
+  await page.keyboard.press('Enter');
+  await step('tour-station-close');
+  await page.keyboard.press('Escape');
+  await step('tour-atlas-open');
+  await page.keyboard.down('m');
+  await step('tour-atlas-close');
+  await page.keyboard.down('m');
+  await page.keyboard.up('m');
+  assert.ok(await page.locator('#atlas-dialog').isVisible(), '按住 M 不会自动收起');
+  await resume('atlas');
+  await page.keyboard.press('m');
+  await step('tour-atlas-close');
+  await page.keyboard.press('Escape');
+  await step('equip-open');
+  await page.keyboard.press('b');
+  await step('equip-fit');
+  await resume('outfit');
+  await page.keyboard.press('b');
+  await step('equip-fit');
+  await page.selectOption('#equip-1','turtle');
+  await step('equip-stowed');
+  assert.match(await page.locator('#pilot-coach').innerText(), /槽二/);
+  await resume('outfit',true);
+  await page.keyboard.press('b');
+  await step('equip-stowed');
+  assert.equal(await page.locator('#equip-1').inputValue(), 'turtle');
+  await page.keyboard.press('Escape');
+  await page.locator('#pilot-coach').waitFor({state:'hidden'});
+  await page.locator('#quest-action').waitFor();
+
+  await page.keyboard.press('b');
+  await page.selectOption('#equip-1','');
+  await page.keyboard.press('Escape');
+  await page.locator('#backpack-dialog').waitFor({state:'hidden'});
+  await page.waitForFunction(() => {
+    const save = JSON.parse(localStorage.getItem('fog-harbor-world-v1')!);
+    return save && !Object.hasOwn(save.progress,'pilotIntroPending') && save.ship.loadout[1]===null;
+  });
+  await page.reload();
+  await page.click('#continue-game:enabled');
+  await page.locator('#quest-action.context-tip-target').waitFor();
+  assert.ok(await page.locator('#pilot-coach').isHidden());
+  await page.keyboard.press('Enter');
+  await page.locator('#quest-dialog').waitFor();
+  await page.click('#quest-next');
+  await page.click('#quest-next');
+  await page.locator('#quest-current[data-state=active]').waitFor();
+  assert.ok(await page.locator('#pilot-coach').isHidden());
+  await page.click('#action');
+  await page.locator('#scene[data-phase=sailing]').waitFor();
+  assert.ok(await page.locator('#backpack-dialog').isHidden());
 });
 
 test('桌面收起港务所时箭头指向打开任务入口，点开即消失并可按回车领取', async t => {
@@ -148,9 +376,6 @@ test('桌面收起港务所时箭头指向打开任务入口，点开即消失�
   assert.ok(await page.locator('#quest-hint').isVisible());
   assert.match(await page.locator('#quest-hint').innerText(), /解缆|出航|西湾哨岛|湾口灯|引航港|装配/);
   assert.ok(await accept.isHidden());
-  await page.keyboard.press('b');
-  await page.click('#bag-items [data-gear=turtle]');
-  await page.click('#backpack-close');
   await page.click('#station-close');
   assert.ok(await tracker.isVisible());
   assert.equal((await arrowState(tracker)).visible, false, '已接单后收起面板应停止领取指引');
@@ -161,14 +386,11 @@ test('首航在解缆、查图和救援时停船，玩家须亲自掌舵、开�
   await page.clock.install();
   await page.click('#choose-game');
   await page.click('#start-game');
-  await readPilotIntro(page);
+  await readPilotIntro(page,1);
   await page.click('#quest-action');
   const briefing = page.locator('#quest-dialog');
   await briefing.getByRole('button', { name: '下一步' }).click();
   await briefing.getByRole('button', { name: '知道了' }).click();
-  await page.keyboard.press('b');
-  await page.selectOption('#equip-1','turtle');
-  await page.click('#backpack-close');
   // A steady east wind keeps this trip to the starter life ring reproducible.
   await page.evaluate(() => { Math.random = () => 17 / 0x100000000; });
   await page.click('#action');

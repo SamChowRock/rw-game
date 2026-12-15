@@ -45,7 +45,8 @@ export interface ShopBook {
 }
 export interface Progress {
   tutorial:boolean; visited:string[]; ports:string[]; crossings:string[]; rescued:string[];
-  pilotIntroPending?:true;
+  // true is the original welcome dialogue. Save the next panel only after its predecessor closes.
+  pilotIntroPending?:true|'station'|'atlas'|'outfit';
   pilotLessons?:Partial<Record<string,true>>;
   pilotNewSkill?:Aid;
   firstSailLesson?:'helm'|'chart'|'rescue';

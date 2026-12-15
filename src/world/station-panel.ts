@@ -1,3 +1,4 @@
+import { startPort } from './atlas.ts';
 import { button, el, write } from './dom.ts';
 import type { Phase, World } from './types.ts';
 import { stockAtBerth } from './shop-stock.ts';
@@ -5,7 +6,7 @@ import { stockAtBerth } from './shop-stock.ts';
 const pages=['overview','services','shop','notebook','guide'] as const;
 type Page=typeof pages[number];
 
-export function createStationPanel(){
+export function createStationPanel(onPageChange:()=>void){
   const scene=el('scene'),panel=el('station-panel'),toggle=button('station-toggle');
   const water=el('water-hud'),scroll=el('station-scroll');
   let page:Page='overview',opener:HTMLElement=toggle;
@@ -19,7 +20,7 @@ export function createStationPanel(){
     }
     scroll.scrollTop=0;
   }
-  for(const id of pages)button('station-'+id).onclick=()=>selectPage(id);
+  for(const id of pages)button('station-'+id).onclick=()=>{selectPage(id);onPageChange();};
 
   function display(open:boolean){
     panel.hidden=!open;
@@ -56,7 +57,8 @@ export function createStationPanel(){
         const wasInside=panel.contains(document.activeElement);
         lastWorld=w;lastPhase=phase;lastBerth=berth;
         opener=toggle;
-        display(port||ashore);
+        const guided=berth===startPort&&w.progress.pilotIntroPending&&!w.progress.tutorial;
+        display(port&&!guided||ashore);
         selectPage('overview');
         if(wasInside)(panel.hidden?toggle:el('panel-heading')).focus({preventScroll:true});
       }else if(!services&&page==='services')selectPage('overview');

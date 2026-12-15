@@ -20,7 +20,7 @@ export function recordSkillAward(w:World,previousCount:number){
 type Coach=ReturnType<typeof createPilotCoach>;
 type Step=Parameters<Coach['show']>[0];
 export function createEquipmentLessons(coach:Coach,remember:(id:string)=>void,
-  afterFit:()=>void,refresh:()=>void){
+  afterFit:(depart:boolean)=>void,refresh:()=>void){
   const bag=el<HTMLDialogElement>('backpack-dialog'),entry=button('open-outfit');
   let departAfterFit:World|undefined;
   el('bag-skills').addEventListener('click',event=>{
@@ -47,8 +47,16 @@ export function createEquipmentLessons(coach:Coach,remember:(id:string)=>void,
   }
   function outfit(w:World){
     const s=w.ship,fitted=s.loadout.indexOf('turtle');
+    const intro=w.progress.pilotIntroPending==='outfit';
+    if(intro&&!bag.open&&coach.id!=='equip-stowed'){
+      return openBag('equip-open','3 / 3 · 打开背包',fitted>=0?
+        '龟甲护板已装好。按 B 或点「背包与装配」，看看它在哪个槽位。':
+        '最后，点右下角的「背包与装配」或按 B。我们把一件龟甲护板装上船。');
+    }
     if(fitted>=0&&bag.open){
-      return show({id:'equip-stowed',title:'护板装好了',speech:'护板在'+slotNames[fitted]+'。出海后，看到哨岛预警再按 Shift+'+(fitted+1)+' 展开。现在收起背包。',targets:[button('backpack-close')],key:(code,shift)=>{
+      const next=!w.progress.quests['main-first']?'收起背包，去港务所领取「湾口试航」。':
+        intro?'「湾口试航」已领取。收起背包就可以点「解缆出航」了。':'现在收起背包。';
+      return show({id:'equip-stowed',title:'装配完成 · 龟甲护板 1/1',speech:'护板已装在'+slotNames[fitted]+'，出海后按 Shift+'+(fitted+1)+' 展开。'+next,targets:[button('backpack-close')],key:(code,shift)=>{
         if(shift||!['KeyB','Escape'].includes(code))return false;
         bag.close();return true;
       }});
@@ -58,10 +66,10 @@ export function createEquipmentLessons(coach:Coach,remember:(id:string)=>void,
       departAfterFit=undefined;
       remember('outfit');
       if(coach.id?.startsWith('equip-'))coach.close();
-      if(depart)afterFit();
+      afterFit(depart);
       return false;
     }
-    if(!bag.open)return openBag('equip-open','出港前装好护板','点「背包与装配」或按 B。我们把龟甲护板装上船，西湾哨岛的首轮炮火会跟着船走。');
+    if(!bag.open)return openBag('equip-open','新手任务 · 装配道具','先装一件龟甲护板。点右下角的「背包与装配」，或按 B 打开背包。');
     if(s.inventory.turtle<=0)return show({id:'equip-replace',title:'补领一件护板',speech:'护板已经离开背包。点「补领龟甲护板」，拿上首航用的这一件。',targets:[button('take-passage-spare')]});
     const slots=shipSlots.filter(slot=>canFit(w,slot,'turtle'));
     if(!slots.length)return show({id:'equip-locked',title:'装备槽暂时锁定',speech:'这次没有可以换装的槽位。保持距离，从哨岛射程外绕行；后续炮圈锁定后横向驶离。',targets:[],action:{label:'记住绕行路线',run:()=>{
@@ -69,14 +77,14 @@ export function createEquipmentLessons(coach:Coach,remember:(id:string)=>void,
       departAfterFit=undefined;
       bag.close();
       finish('outfit');
-      if(depart)afterFit();
+      if(depart)afterFit(true);
     }}});
     const empty=slots.some(slot=>s.loadout[slot]===null);
     const targets=slots.map(slot=>select('equip-'+slot)) as HTMLElement[];
     const tile=el('bag-items').querySelector<HTMLElement>('button[data-gear="turtle"]');
-    if(empty&&tile)targets.push(tile);
-    return show({id:'equip-fit',title:'把护板装进装备槽',speech:empty?
-      '在装备槽的菜单中选择「龟甲护板」，也可以点下方的护板图标装入第一个空槽。':
+    if(empty&&tile)targets.unshift(tile);
+    return show({id:'equip-fit',title:'装配道具 · 龟甲护板 0/1',speech:empty?
+      '点亮框里的「龟甲护板」，把它装入第一个空槽。想换个位置，也可以在上方的槽位菜单里选择它。':
       '槽位已经装满。在一个可换装的槽位选择「龟甲护板」，原来装在这里的物品或技能会留在背包里。',targets});
   }
   function lookout(w:World){

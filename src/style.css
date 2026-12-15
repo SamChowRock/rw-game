@@ -15,7 +15,7 @@ button,select,input{border:1px solid #a9bbb0;border-radius:6px;background:#fbfaf
 button{cursor:pointer;font-weight:600;touch-action:manipulation}button:hover:enabled{border-color:var(--teal);background:#e2ece2}button:disabled{opacity:.48;cursor:default}
 :focus-visible,
 #chart:has(+ .game-keys:focus-visible),
-.station-head h2:has(+ .game-keys:focus-visible),
+.station-head h2:has(+ .game-keys:focus-visible:not([data-default-button])),
 .dialog-head:has(+ .game-keys:focus-visible)>button{outline:3px solid #ac6925;outline-offset:3px}
 .toolbar{justify-content:flex-start;flex-wrap:wrap;gap:7px}kbd{font:500 .8em ui-monospace,monospace;opacity:.75}
 .start-screen{
@@ -230,7 +230,7 @@ body:not(:has(dialog[open],#pilot-coach:not([hidden]))) :is(#passage-use,#statio
 @keyframes find-pointer{50%{transform:translateY(-5px)}}
 body:has(dialog[open],#pilot-coach:not([hidden])) #context-tip{display:none}
 body:has(dialog[open],#pilot-coach:not([hidden])) .context-tip-target{box-shadow:none}
-.map:has(#context-tip:not([hidden])) #quest-track[data-prompt]::before{display:none}
+.map:has(#context-tip:not([hidden])) #quest-track[data-prompt]:not(.context-tip-target)::before{display:none}
 .scene-bar{display:flex;align-items:center;justify-content:space-between;gap:6px 16px;padding:7px max(var(--gutter),env(safe-area-inset-right)) max(7px,env(safe-area-inset-bottom)) max(var(--gutter),env(safe-area-inset-left));background:#10353bf2;border-top:1px solid #86a59b70;line-height:1.4}
 .scene-shortcuts{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;flex:none;max-width:100%;margin-left:auto}
 .scene-shortcuts button{background:#1b484b;border-color:#759b91;color:#f3efd7;font-size:12px;padding:6px 9px;white-space:nowrap}
@@ -385,6 +385,13 @@ body:has(dialog[open],#pilot-coach:not([hidden])) .context-tip-target{box-shadow
   margin-block:2px;min-height:44px;background:#f3cd86;border-color:#e8ba69;color:#303a2d;font-size:16px;
 }
 #quest-current[data-prompt] #quest-action:hover{background:#ffe1a5}
+#quest-action:is(.context-tip-target,.coach-target){position:relative}
+#station-panel:has(#station-keys:focus-visible) #quest-action.context-tip-target{outline:3px solid #ffca5d;outline-offset:2px}
+#quest-action:is(.context-tip-target,.coach-target)::after{
+  content:"⬅︎" / "";position:absolute;left:calc(50% + 4.8em);top:50%;margin-top:-.5em;
+  color:#25413d;font:800 24px/1 system-ui,sans-serif;pointer-events:none;
+  animation:var(--quest-pointer-motion,none);
+}
 #quest-current[data-prompt] :focus-visible{outline-color:#ffedc1;outline-offset:2px}
 #quest-current[data-prompt] #quest-progress,#quest-current[data-prompt] .quest-payout{color:#c6d7c9}
 #quest-track[data-kind=main]{border:1px solid #efc477;border-left-width:4px;background:#25413d;color:#ffe8ad}

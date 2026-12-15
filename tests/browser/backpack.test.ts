@@ -48,7 +48,7 @@ test('西湾邮埠提示在首航前装护板，航海快捷键可以展开一�
   await page.keyboard.press('b');
   await page.locator('#bag-items [data-gear=turtle]').hover();
   assert.match(await page.getByRole('tooltip').innerText(),/岸炮命中或触礁/);
-  await page.selectOption('#equip-0','turtle');
+  assert.equal(await page.locator('#equip-0').inputValue(),'turtle');
   await page.locator('#backpack-close').click();
   await page.locator('#action').click();
   await page.locator('#sailing-guide[data-step=helm]').waitFor();
@@ -84,7 +84,11 @@ test('从风口渡买集雨水囊，背包显示天气收益，能装配并抛�
 });
 
 test('停港单击已获得的船具或技能可装进空槽，抛弃模式优先',async t=>{
-  const page=await enterGame(t);
+  const save=newWorld('normal');
+  delete save.progress.pilotIntroPending;
+  delete save.progress.firstSailLesson;
+  save.progress.pilotLessons={outfit:true};
+  const page=await enterGame(t,save);
   await page.keyboard.press('b');
   const item=page.locator('#bag-items [data-gear=sailfish]');
   await page.locator('#discard-toggle').click();

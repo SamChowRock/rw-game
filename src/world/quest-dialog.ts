@@ -19,9 +19,6 @@ interface DialoguePage {
 const harborTour:DialoguePage[]=[
   {title:'欢迎来到西湾邮埠',speech:'喵，船长！从今天起，我就是你的引航员。往后的航程我都陪着你，接支线时还有柴犬搭档来帮忙。出发前，先跟我认认这艘船吧。'},
   {title:'先看船况',target:'ship-readings',speech:'看左上角。船体告诉你还能扛多少损伤，补给决定你能在海上待多久。救援舱显示船上有几位乘客，金币可以留着进港买船具。'},
-  {title:'在港务所接任务',target:'station-toggle',speech:'右下角的「港务所」能展开右侧面板，按 J 也行。在「航线与任务」里接单、交差，忘了下一站去哪儿，就回来看看任务卡。'},
-  {title:'用海图找方向',target:'map-toggle',speech:'点右下角的「海图」，或按 M。图上的箭头就是你的船。想记住回去的路，可以在已经测过的水面上添加标记，设为目的地。'},
-  {title:'在背包里装船具',target:'open-outfit',speech:'点「背包与装配」或按 B，就能查看道具和技能。靠港时可以把龟甲护板装进装备槽，出海遇到炮火就用得上。现在去港务所领「湾口试航」吧。'},
 ];
 
 function showDialogue(kind:QuestEntry['kind']|'intro',pages:DialoguePage[],finishLabel:string,finish:()=>void){
@@ -67,7 +64,7 @@ function showDialogue(kind:QuestEntry['kind']|'intro',pages:DialoguePage[],finis
 }
 
 export function showPilotIntro(finish:()=>void){
-  showDialogue('intro',harborTour,'去领任务',finish);
+  showDialogue('intro',harborTour,'开始实操',finish);
 }
 
 export function showQuestDialog(q:QuestEntry,finishLabel:string,finish:()=>void){

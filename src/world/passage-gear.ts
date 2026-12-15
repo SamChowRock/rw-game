@@ -17,8 +17,9 @@ export function sightedHarborReef(w:World){
 
 export function firstOutfitDue(w:World){
   const p=w.progress;
-  return !!p.pilotLessons&&!p.pilotLessons.outfit&&!p.tutorial&&p.quests['main-first']==='active'&&
-    w.ship.phase==='port'&&w.ship.berth===startPort;
+  // Saves that finished the old tour may still need their original post-acceptance lesson.
+  return !!p.pilotLessons&&!p.pilotLessons.outfit&&!p.tutorial&&w.ship.phase==='port'&&w.ship.berth===startPort&&
+    (p.pilotIntroPending==='outfit'||!p.pilotIntroPending&&p.quests['main-first']==='active');
 }
 
 export function passageSpare(w:World):Skill|undefined {

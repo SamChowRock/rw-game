@@ -5,7 +5,7 @@ import { createDiscardControls } from './discard-controls.ts';
 import { createGearGrid, type BagItem } from './gear-grid.ts';
 import { atShipyard, canFit, fit, fitEmptySlot, maxFitQuantity, slotCapacity, slotQuantity } from './harbor.ts';
 import { gearEffects } from './labels.ts';
-import { passageSpare, takePassageSpare } from './passage-gear.ts';
+import { firstOutfitDue, passageSpare, takePassageSpare } from './passage-gear.ts';
 import { resupplySlot } from './resupply.ts';
 import { patchPlan } from './sailing.ts';
 import { chartFragmentCount } from './shop-ledger.ts';
@@ -52,7 +52,7 @@ export function backpackControls(act:(command:(w:World)=>unknown)=>void){
     quantity.onchange=()=>act(w=>fit(w,slot,w.ship.loadout[slot],Number(quantity.value)));
   }
   return (w:World)=>{
-    const ship=w.ship;
+    const ship=w.ship,training=firstOutfitDue(w);
     if(!bag.open||w!==shownWorld)write('chart-fragment-result','');
     shownWorld=w;
     const spareId=passageSpare(w);
@@ -79,6 +79,7 @@ export function backpackControls(act:(command:(w:World)=>unknown)=>void){
       if(refill)notes.push('海上新得的'+gear[refill.id].name+'可补回槽'+(slot+1)+'，最多补至 '+refill.quantity+' 件。');
       const options:[string,string][]=[['',empty]];
       for(const id of [...items,...learned]){
+        if(training&&id!==equipped&&id!=='turtle')continue;
         if(id!==equipped&&!canFit(w,slot,id))continue;
         const rounds=equipped===id?ship.rounds[slot]:0;
         const detail=rounds?' · 余 '+rounds+' 轮':id==='aboutFace'?' · 可折返':isAid(id)?' · 技能':'';
