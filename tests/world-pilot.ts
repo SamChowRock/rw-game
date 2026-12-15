@@ -16,7 +16,7 @@ const planned=new WeakMap<PassageEvent,{aim:Point;normal:number;to:Point}>();
 function aroundNet(w:World,to:Point){
   const s=w.ship,r=regions[s.region],p=s.point;
   for(const event of s.voyage.passage?.active??[]){
-    if(!event.net||event.net.hit||passageDistance(event,p)>sight)continue;
+    if(!event.net||event.net.hit||passageDistance(event,p)>(event.net.lookout??sight))continue;
     const {angle,halfLength}=event.net;
     let plan=planned.get(event);
     if(!plan||plan.to!==to){

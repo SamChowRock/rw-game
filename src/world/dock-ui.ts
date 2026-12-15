@@ -123,7 +123,7 @@ export function dockControls(act:(command:Command)=>void){
     }
     if(!island)return;
     const passengers=passengerCount(s);
-    write('island-deliver',passengers?'交接 '+passengers+' 人 · '+deliveryRewardText(passengers):'交接乘客（空舱）');
+    write('island-deliver',passengers?'交接 '+passengers+' 人 · '+deliveryRewardText(passengers,w):'交接乘客（空舱）');
     button('island-deliver').disabled=passengers===0;
     const added=Math.min(6,shipLimit(w,'supplies')-s.supplies);
     write('buy-supplies',added?'购买补给 +'+added+'（1 金币）':'补给已满');

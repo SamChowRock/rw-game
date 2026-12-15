@@ -7,6 +7,8 @@ import type { PassageState, Sighting } from './passage-events.ts';
 import type { FirstPost } from './post.ts';
 import type { SeaMonsterState } from './sea-monster.ts';
 import type { Blueprint } from './ship-upgrades.ts';
+import type { ShippingState } from './shipping.ts';
+import type { SeaRequests } from './sea-requests.ts';
 
 export type Point = [number, number];
 export type Kind = 'port'|'island'|'beacon'|'exit'|'seamark'|'raft'|'reef'|'pirate'|'fort'|'shore';
@@ -44,12 +46,14 @@ export interface ShopBook {
   pages:{id:Blueprint;sea:string}[];
 }
 export interface Progress {
+  trade?:ShippingState;
+  requestDelay?:number;
   tutorial:boolean; visited:string[]; ports:string[]; crossings:string[]; rescued:string[];
   // true is the original welcome dialogue. Save the next panel only after its predecessor closes.
   pilotIntroPending?:true|'station'|'atlas'|'outfit';
   pilotLessons?:Partial<Record<string,true>>;
   pilotNewSkill?:Aid;
-  firstSailLesson?:'helm'|'chart'|'rescue';
+  firstSailLesson?:'helm'|'rescue';
   sightings:Sighting[];
   lights:Record<string,Rating>; won:boolean; charts:Record<string,Survey>;
   harborReefCleared?:true;
@@ -68,6 +72,7 @@ export interface PirateContact extends Contact {
   phase:'chase'|'return'; patrolIndex:number; snaredUntil:number;
 }
 export interface Voyage {
+  requests?:SeaRequests;
   ms:number; score:number; delivered:number; lights:number; groundings:number;
   trim?:{side:-1|0|1;heldMs:number};
   // Ground velocity persists through helm changes, weather fronts and pauses.

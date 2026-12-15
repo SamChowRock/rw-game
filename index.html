@@ -41,7 +41,7 @@
   <div id="postcard" class="postcard" aria-hidden="true"></div>
   <canvas id="ocean" aria-hidden="true" hidden></canvas>
   <canvas id="chart" tabindex="-1" aria-label="船位与周围水域，持续按住方向键转舵并逐渐加速，E 救援，F 打捞或回旗，空格发信" hidden></canvas>
-  <textarea id="helm-keys" class="game-keys" readonly tabindex="-1" aria-label="操船快捷键，方向键掌舵，R 收帆掉头，T 外海抢风，F 打捞或回旗，M 查看海图"></textarea>
+  <textarea id="helm-keys" class="game-keys" readonly tabindex="-1" aria-label="操船快捷键，方向键掌舵，R 收帆掉头，T 外海抢风，E 救人，F 打捞或回旗，G 海上委托，J 引航台，M 查看海图"></textarea>
   <div class="weather-sea" aria-hidden="true"><i></i></div>
   <div class="overlay" id="overlay" hidden><strong id="overlay-title"></strong><span id="overlay-text"></span></div>
   <div class="scene-hud">
@@ -70,10 +70,21 @@
             <div id="destination-compass" class="hud-line" hidden></div>
             <div id="mail-course" class="hud-line" hidden></div>
             <button id="quest-track" class="hud-line" type="button" aria-controls="station-panel" title="查看当前任务" hidden><span id="quest-track-title"></span> <span id="quest-track-progress"></span></button>
+            <div id="route-fork" class="hud-line" hidden></div>
+            <div id="crew-line" class="hud-line" hidden></div>
             <output id="bearing-output" class="hud-line"></output>
             <p id="alert" role="status" hidden></p>
             <p id="context-tip" role="status" hidden><b>引航员</b><span id="context-tip-speech"></span></p>
           </div>
+          <aside id="departure-weather" aria-label="出港预报" hidden>
+            <header><div class="compass-dial" aria-hidden="true"><b>N</b><i></i></div>
+              <div><small>出港预报</small><strong id="forecast-wind"></strong></div>
+              <button type="button" id="forecast-outfit">配装 <kbd>B</kbd></button>
+            </header>
+            <p id="forecast-mouths"></p>
+            <p id="forecast-reason"></p>
+            <div id="forecast-gear"></div>
+          </aside>
           <div class="wind-compass" id="wind-compass" hidden>
             <div class="compass-dial" aria-hidden="true"><b>N</b><i></i></div>
             <strong id="weather-label"></strong><span id="wind-heading"></span><span id="wind-effect"></span>
@@ -88,7 +99,7 @@
           </div>
         </div>
         <div class="hud-bottom">
-          <div id="port-caption"><span id="port-context">西湾新手村</span><h2 id="port-name">西湾邮埠</h2><p id="port-landmark"></p></div>
+          <div id="port-caption"><button type="button" id="shipping-badge" hidden></button><span id="port-context">西湾新手村</span><h2 id="port-name">西湾邮埠</h2><p id="port-landmark"></p></div>
           <div id="deck-tools" hidden>
             <div id="fitted-gear" hidden>
               <button id="use-0" aria-keyshortcuts="Shift+1" hidden><span id="gear-name-0"></span> <kbd>Shift+1</kbd></button>
@@ -103,6 +114,10 @@
           </div>
           <div class="helm-controls">
             <div class="context-actions">
+              <div id="sea-order" class="context-card" hidden>
+                <div class="rescue-head"><strong id="order-title"></strong><button id="order-action" aria-keyshortcuts="G" aria-describedby="order-detail"><span id="order-verb"></span> <kbd>G</kbd></button></div>
+                <p id="order-detail"></p>
+              </div>
               <div id="passage-cue" class="context-card" aria-live="polite" aria-atomic="true" hidden>
                 <div class="rescue-head"><strong id="passage-name"></strong><button id="passage-use" aria-keyshortcuts="F" aria-describedby="passage-detail" hidden><span id="passage-action"></span> <kbd>F</kbd></button></div>
                 <p id="passage-detail"></p>
@@ -144,6 +159,12 @@
         </nav>
         <div id="station-scroll" class="station-scroll">
           <div id="pane-overview" class="station-page">
+            <section id="order-log" class="dispatch-box" hidden>
+              <h3 id="order-log-title">海上委托</h3>
+              <p id="order-log-detail"></p>
+              <button type="button" id="order-abandon">放弃委托</button>
+            </section>
+            <p id="crew-detail" class="dispatch-box" hidden></p>
             <section id="quest-journal" aria-label="任务日志" hidden>
               <article id="quest-current" hidden>
                 <div class="quest-meta"><span id="quest-kind"></span><span id="quest-state" role="status"></span></div>
@@ -152,6 +173,10 @@
                 <button id="quest-action" type="button" hidden></button>
                 <p id="quest-hint"></p>
                 <div id="quest-post-routes" role="group" tabindex="-1" aria-label="选择首封信的邮路" aria-describedby="quest-goal" hidden></div>
+                <div id="voyage-plans" role="group" aria-label="取件航线" hidden>
+                  <strong>取件航线 · 任选一条追踪</strong>
+                  <button type="button"></button><button type="button"></button>
+                </div>
                 <p id="quest-progress"></p>
                 <div class="quest-payout"><span id="quest-reward"></span><span id="quest-desk"></span></div>
               </article>
@@ -164,11 +189,17 @@
               <details id="quest-more" hidden><summary id="quest-more-label">其他在办任务</summary><dl id="quest-more-list"></dl></details>
               <details id="quest-history" hidden><summary id="quest-history-label">已领奖的任务</summary><dl id="quest-history-list"></dl></details>
             </section>
+            <section id="ferry-desk" class="dispatch-box" hidden><h3>渡客接驳</h3><p id="ferry-detail"></p><button type="button" id="ferry-book"></button></section>
             <p id="brief">向东先过西湾哨岛，点亮湾口灯可减弱炮火，再驶入引航港。</p>
             <div id="victory" role="status" hidden><strong id="victory-title"></strong><span id="victory-detail"></span></div>
           </div>
           <div id="pane-services" class="station-page" hidden>
             <div id="port-services" class="stack" hidden>
+              <section id="shipping-office" class="dispatch-box" hidden>
+                <h3 id="shipping-title" tabindex="-1">航运与庆典</h3><p id="shipping-local"></p>
+                <div id="festival-list"></div>
+                <p>专属船帆只改变外观，不占装备槽。再次点击已升起的帆可换回白帆。</p>
+              </section>
               <p class="port-difficulty">本局航行难度 <strong id="port-difficulty"></strong></p>
               <section class="refit-panel" aria-labelledby="refit-title">
                 <h3 id="refit-title">航船升级</h3>
@@ -210,6 +241,10 @@
               <button type="button" value="gear" aria-pressed="false">航海道具</button>
               <button type="button" value="aid" aria-pressed="false">永久技能</button>
               <button type="button" value="blueprint" aria-pressed="false">改装图页</button>
+            </div>
+            <div id="shop-special" class="dispatch-box" hidden>
+              <div><small>全海区通航特供</small><h3 id="bundle-name"></h3><p id="bundle-contents"></p></div>
+              <button type="button" id="bundle-buy"></button>
             </div>
             <ul id="shop-goods" aria-label="本店货品"></ul>
             <template id="shop-card">
@@ -262,7 +297,7 @@
           <div id="pane-guide" class="station-page" hidden>
             <div class="help">
               <details><summary>F 或 M 被 Vimium 占用怎么办？</summary><p>点 Chrome 工具栏的 Vimium 图标，选「Exclude Vimium keys on this page」。网址填当前游戏地址，「Keys to exclude」留空并保存，Vimium 就会在该地址停用快捷键。</p></details>
-              <section><h3>西湾哨岛与湾口灯</h3><p>从西湾邮埠向东，留意从救生圈旁举起的手灯。第一次在西湾救起的人是守灯人。他会指出湾口灯的方向，靠近浮标时提醒你松舵。湾口灯以西的南侧红旗标出哨岛。暗灯时首轮齐射擦过船舷，满血船从 12 点降至 11 点。</p><p>指针进绿区时按空格。灯亮雾散，哨岛改为单发，红圈定住后有 2.6 秒驶离。送守灯人回到灯台，他会向邮船回闪两次。已经点过灯时，靠近按空格就能送他回去接班。</p></section>
+              <section><h3>西湾哨岛与湾口灯</h3><p>从西湾邮埠向东，留意从救生圈旁举起的手灯。第一次在西湾救起的人是守灯人。他会指出湾口灯的方向，靠近浮标时提醒你松舵。湾口灯以西的南侧红旗标出哨岛。普通难度下，暗灯时首轮命中会从 12 点降至 10 点。展开龟甲护板可挡下这一轮。</p><p>首航时等放大仪表的指针进绿区，按空格就能点亮湾口灯，错过可原地再试。灯亮雾散，哨岛改为单发，红圈定住后有 2.6 秒驶离。送守灯人回到灯台，他会向邮船回闪两次。已经点过灯时，靠近按空格就能送他回去接班。</p></section>
               <section><h3>灯光与暗礁</h3><p>暗灯下的礁区看起来和普通海水一样。驶入时画面中央会提示「撞到未知暗礁」和本次船体损失。在同一片礁区只扣一次，驶离后再次进入会再扣。点亮当地灯塔，水面渐亮，浅金色点纹勾出礁区；从两片礁区之间的清水穿过去。简单难度暗灯下触礁扣 5 点，亮灯后触礁扣 3 点。</p></section>
               <section><h3>偏航时的海怪</h3><p>外海持续偏航时，留意逼近船身的两道水迹。海怪讨厌顺风，晴天微风也能帮你脱身。沿罗盘箭头持续掌舵，让船头和航迹保持在下风左右 45° 内，连续 2 秒就能甩开它。海怪浮出追船后这招也有效，警报会显示方向和剩余时间。</p><p>水迹出现后的 8 秒内，向航线靠近 40 单位也能让水迹散去。被追击时也可驶回航道，或发动旗鱼快帆拉开距离。被追上会损失 2 点船体。</p></section>
               <section><h3>自由掌舵</h3><p>按住方向键或圆舵转向并逐渐加速，在航行画面拖动也能掌舵。↑＋→ 让船头转向东北。普通帆从零持续掌舵 8 秒达到本级推进上限。起步时提速快，随着船速提高，水阻逐渐增大。按住 2 秒约到推进上限的 32%，4 秒约到 61%，6 秒约到 83%。松舵后船会惯性滑行，再以风速的四分之一漂航。重新掌舵会从剩下的速度继续加速。</p><p>开局背包里有 2 件旗鱼快帆。出港前点「背包与装配」（B），在槽一选择快帆，两面会一起装入。同类道具每槽最多装 3 件，旁边的「数量」可以调整。航行时按 Shift+1 发动槽一，按 Shift+2 发动槽二。安装领航仪架后，按 Shift+3 发动槽三。点击槽位按钮也能发动装备。空槽会提示到哪里装配，冷却中的装备会提示还要等几秒。</p><p>在港口或友岛装上「自动巡航」后，距航线 180 单位以内按住 Shift，再按巡航所在槽位的数字键，邮船会自动接入航线，沿船头方向通过弯道和岔口。已选目的地且航路已测通时，会优先驶向标记。按方向键可随时接管。</p><p>快帆将推进速度上限提高到常速的 3 倍，持续 4 秒。按住舵从静止加到这一上限约需 2 秒，从普通全速起约需 1.3 秒。自动巡航也会逐渐加速，手动航行时松舵会减速。每次发动消耗一面，剩余快帆留在原槽。所有快帆共用 8 秒冷却，最后一面用完才腾出槽位。</p><p>P 暂停，M 查海图，J 打开引航台。查阅期间航行暂停，Esc 收起当前窗口或面板。在本页取消暂停，可从原船位继续。游戏会拦截页面收到的刷新、查找和缩放等快捷键。点「全屏游玩」后，游戏会请求键盘锁定，以接收更多组合键。在 Chrome 中长按 Esc 可退出全屏。</p></section>
@@ -279,10 +314,23 @@
                 <p>松舵、离开弧线、过峡、挂网、掉头、用逆风锚或快帆都会中断抢风。再按 T、开启巡航、靠岸或返回西湾会收回抢风帆。</p>
               </section>
               <section><h3>港口与友岛存档点</h3><p>驶入正式港，或在友岛系泊后按 E 上岛，航程就会自动保存。在岸上办理岛务、领取任务或换装时，存档也会自动更新。</p><p>航行时，顶栏显示上次存档点。在海上确认返回主界面、刷新或关闭游戏，都会放弃离开存档点后的航程。选「继续游戏」即可从该港口或友岛重新出发。</p></section>
-              <section><h3>接人与交接</h3><p>靠近橙色救生圈，按 E 接一人。首航查过海图后，第一次靠近可救的遇险者时会停船，等你按 E 或点「接人上船」再继续。之后可以直接驶过，稍后折返接人。接上船后救生圈就从水面和海图上消失，到达下一处存档点时，这次救援就会记入本局。救援舱初始可载 2 人，改装后最多 4 人。满舱后可在 45 单位内用「放艇救人」再接 1 人，拖艇与舱内乘客一起交接。</p><p>外海救生圈旁有锤子的遇险者是船匠。接人时能修复最多 2 点船体，满血时不会留到以后。先看预计续航，再决定是否转舵，也可用海豚救援哨后按 E。</p><p>在灯塔旁按空格发信交接。暗灯要等指针进入绿区，金区点亮得分更高。也可以在友岛上岸后点「交接」，或驶入任一正式港自动交接。每送到一人得 300 分和 1 金币。</p></section>
+              <section><h3>接人与交接</h3><p>靠近橙色救生圈，按 E 接一人。首次从西湾出航时，按左上提示修舵。第一次靠近可救的遇险者时会停船，等你按 E 或点「接人上船」再继续。之后可以直接驶过，稍后折返接人。接上船后救生圈就从水面和海图上消失，到达下一处存档点时，这次救援就会记入本局。救援舱初始可载 2 人，改装后最多 4 人。满舱后可在 45 单位内用「放艇救人」再接 1 人，拖艇与舱内乘客一起交接。</p><p>外海救生圈旁有锤子的遇险者是船匠。接人时能修复最多 2 点船体，满血时不会留到以后。先看预计续航，再决定是否转舵，也可用海豚救援哨后按 E。</p><p>在灯塔旁按空格发信交接。暗灯要等指针进入绿区，金区点亮得分更高。也可以在友岛上岸后点「交接」，或驶入任一正式港自动交接。每送到一位遇险者得 300 分和 1 金币。渡客只计交接人数。</p></section>
+              <section><h3>出港预报与取件选线</h3>
+                <p>在港口或友岛查看预报，按 B 配装。解缆时沿用港内预报，过风区后查看罗盘。预报优先报目的地或取件路线方向上的已知航口。第 16 章要清封港礁，先在珊瑚港或鹰嘴渡备好锤鲨破礁锤。</p>
+                <p>第 5、9、13、17、21 章取件前，在岔路及其来路的正式港按 J，比较两条取件航线。点一下追踪，改选另一条或再点取消。第 13 章从长礁海走礁门灯少过一峡，绕暮色浅滩可以顺路补亮落霞灯和晚潮灯。</p>
+              </section>
+              <section><h3>随船乘客和海上委托</h3>
+                <p>按 E 接人。老水手会标出避礁路，渔夫指引货匣和渔舟，气象员预报走过的航口对岸天气，制图师补一幅当地海图。商人送到指定港多得 3 金币。灯塔学徒在船上时，绿区前后各宽 0.25 秒。</p>
+                <p>外海遇到金色委托标记，靠近到 45 单位按 G 接单，或直接驶过。拖带商船到港得 4 金币。领邮船过指定航口或送守灯人到指定亮灯交班，另得 3 金币。遇求救信或旧海图按 M 看搜索圈，接近目标后再按 G 救人或取补给。按 J 可看进度和气象员的预报，也能放弃委托。</p>
+                <p>接下杉木坞或双桅埠的送客支线后，若本海区剩余遇险者不足，可在当地正式港预约渡客。通关后任一正式港都能预约。渡客占舱、耗粮，计入印记和支线，交接时不付金币和分数。</p>
+              </section>
+              <section><h3>航运与庆典</h3>
+                <p>亮一灯，邮船往返两岸。亮两灯，商船沿联灯航道来往。本海区全亮后，去本地正式港的商店购买两件装特供。分区亮齐后，在任一正式港点击港名上方的进度，免费领取船帆。再次点击已升起的帆可换回白帆。</p>
+                <p>按 M 选「世界总览」，看四个分区的灯塔进度。金线代表已通邮，虚线表示还没亲自穿越。通关后可看完整的 40 条邮路。</p>
+              </section>
               <section><h3>北风灯的返程近路</h3><p>点亮北风灯，从北汊水道一侧的灯湾沿白桩掌舵。白浪分开时穿过最外一对桩，就到南帆港以东，可接着去双帆灯。桩口通潮、封口各 8 秒，候潮时照常耗粮。首次通过就把白桩水道记入两岸海图。回风口渡可走全天开放的原航口。</p></section>
               <section><h3>远星洋的三盏灯</h3><p>归帆灯会照亮礁尖外的红桩。白浪分开时，从两桩间穿过就能抄近路。望星灯旁有一闪和双闪的星标，各驶近一次，循两线交点寻找守望水船。靠近按空格或点「接取淡水」，每航次最多补 8 点。月轮灯照出带箭纹的月弧流，驶进浪带会被水流推向本侧主航道，随时可以转舵离开。红桩之间和月弧流内都按沿线耗粮。</p></section>
-              <section><h3>沿途遭遇</h3><p>漂流物、渔舟和生物会随机出现在船前。驶近漂流物或渔舟 45 单位内，按 F 或点提示打捞、回旗。漂流补给桶缠着白带，每桶最多补 4 点，画面会显示眼下能装多少。余粮低至 6 点时，原本可能漂来邮袋的地方会漂来补给桶。</p><p>铜扣货匣有 1 金币和 1 件随机道具，95% 为低级。每艘旗语渔舟可回旗一次，领取 1 件旗鱼快帆，并补绘周围 210 单位的水面。渔人随后收起蓝旗，慢慢划走。只要当地还有缺页，开货匣有 15% 的机会多得一页，渔舟回旗有 25%。每次从当地尚缺的改装图页中等概率选一页。带图页时会标出图纸名。部分货匣和渔舟离航迹 65–85 单位，想拿到就要转舵。抛钩能捞到货匣，回旗需要靠近渔舟。</p>
+              <section><h3>沿途遭遇</h3><p>高速航行时，前方的长网会提前显现。看到橙色虚线就向开阔的一端转舵，自动巡航时也要手动绕开。</p><p>漂流物、渔舟和生物会随机出现在船前。驶近漂流物或渔舟 45 单位内，按 F 或点提示打捞、回旗。漂流补给桶缠着白带，每桶最多补 4 点，画面会显示眼下能装多少。余粮低至 6 点时，原本可能漂来邮袋的地方会漂来补给桶。</p><p>铜扣货匣有 1 金币和 1 件随机道具，95% 为低级。每艘旗语渔舟可回旗一次，领取 1 件旗鱼快帆，并补绘周围 210 单位的水面。渔人随后收起蓝旗，慢慢划走。只要当地还有缺页，开货匣有 15% 的机会多得一页，渔舟回旗有 25%。每次从当地尚缺的改装图页中等概率选一页。带图页时会标出图纸名。部分货匣和渔舟离航迹 65–85 单位，想拿到就要转舵。抛钩能捞到货匣，回旗需要靠近渔舟。</p>
                 <p>漂流邮袋每袋 40 分。每航次首次捞到有收件港的邮袋时，左上角会标出投递方向。下一座正式港若是收件港，另得 1 金币和 120 分。靠错港会免费转送，停靠友岛或穿过海峡仍可接着送。</p>
                 <p>从渔网两端大浮标外绕行。硬闯一次，西湾损失 2 点船体和 2 点补给，割网 4 秒。外海各损失 3 点，割网 5 秒。</p>
                 <p>遇到单簇漂木，绕开橙圈。两簇横漂时看箭头，提前瞄准中间 40 单位的空隙，或减速等它们漂过。撞上损失 1 点船体。</p>
@@ -414,6 +462,7 @@
       <aside><label id="places-field" class="field">已发现地标<select id="atlas-place"></select></label>
         <div id="atlas-port-preview" class="atlas-port-preview" aria-hidden="true" hidden></div>
         <p id="atlas-selection" role="status">点选已测水面或地标。</p><label class="field" id="marker-field">标记名<input id="marker-name" maxlength="32" autocomplete="off"></label><button id="add-marker">添加标记</button>
+        <section id="atlas-commerce" hidden><h3>航运网络</h3><p id="atlas-network"></p><div id="atlas-festivals"></div></section>
         <h3>个人标记</h3><div id="marker-list"></div></aside></div>
   </dialog>
   <dialog id="sailing-guide" closedby="none" aria-labelledby="sailing-guide-title" aria-describedby="sailing-guide-speech">

@@ -2,7 +2,7 @@ import { westBayLamp } from './atlas.ts';
 import { button, el } from './dom.ts';
 import { passengerCount } from './harbor.ts';
 import type { createPilotCoach } from './pilot-coach.ts';
-import { beaconOffset, beaconWindow, nearbyBeacon } from './sailing.ts';
+import { beaconOffset, beaconWindow, flash, nearbyBeacon } from './sailing.ts';
 import type { World } from './types.ts';
 
 type Coach=ReturnType<typeof createPilotCoach>;
@@ -14,8 +14,9 @@ export function atFirstHandIn(w:World){
 export function createArrivalLessons(coach:Coach,remember:(id:string)=>void,refresh:()=>void){
   const meter=document.createElement('div'),zone=document.createElement('i'),needle=document.createElement('i');
   meter.className='track pilot-lamp-meter';
-  meter.setAttribute('aria-label','湾口灯练习仪表');
-  zone.className='zone';needle.className='needle';meter.append(zone,needle);
+  meter.setAttribute('aria-label','湾口灯发信仪表');
+  const center=document.createElement('i');
+  zone.className='zone';center.className='center';needle.className='needle';meter.append(zone,center,needle);
   let elapsed=0,offset=0,previous:number|undefined;
   function tick(now:number){
     if(coach.id!=='bay-lamp')return;
@@ -25,29 +26,26 @@ export function createArrivalLessons(coach:Coach,remember:(id:string)=>void,refr
   }
   function practice(w:World){
     const rules=beaconWindow(w.ship);
-    const speech='开着巡航时先轻按方向键接管，进浮标圈后松舵。等黑色指针进入绿区，按空格或点「练习点灯」。这次只练时机。';
+    const speech='船已停稳。等指针进入绿区，按空格或点「点亮湾口灯」。金区能拿更高分，错过可以再试。';
     function attempt(){
       if(coach.id!=='bay-lamp')return;
       if(Math.abs(offset)>rules.window){show('指针还在绿区外。等它走进绿色刻度，再试一次。');return;}
-      const lit=w.progress.lights[westBayLamp.id];
-      w.ship.message=lit?'练习成功。湾口灯已亮，可向东驶入引航港。':
-        '练习成功！等海面仪表进绿区再发信，湾口灯就会亮起。也可以继续向东抵港。';
+      if(!flash(w,offset))return;
       remember('bay-lamp');coach.close();refresh();
     }
     function show(text:string){
-      coach.show({id:'bay-lamp',title:'在湾口灯练一次发信',speech:text,targets:[],meter,
-        action:{label:'练习点灯',run:attempt},key:(code,shift)=>{
+      coach.show({id:'bay-lamp',title:'给湾口灯发信',speech:text,targets:[],meter,
+        action:{label:'点亮湾口灯',run:attempt},key:(code,shift)=>{
           if(code!=='Space'||shift)return false;
           attempt();return true;
         }});
     }
     zone.style.width=rules.window/20+'%';
+    center.style.width=rules.perfect/20+'%';
     previous=undefined;elapsed=0;
     const afloat=w.ship.voyage.keeper?.stage==='aboard'?'送守灯人上灯台':
       passengerCount(w.ship)?'交接船上乘客':'压制哨岛炮火';
-    const effect=w.progress.lights[westBayLamp.id]?'这座灯已经亮了。':
-      '回到海面再正式发信，就能点亮航标、'+afloat+'。';
-    show(speech+effect+'首章只需驶入引航港。');
+    show(speech+'命中就能点亮航标、'+afloat+'。');
     tick(performance.now());
   }
   function handIn(w:World){
@@ -87,7 +85,7 @@ export function createArrivalLessons(coach:Coach,remember:(id:string)=>void,refr
       if(!seen||coach.id&&!coach.id.startsWith('hand-in-')&&coach.id!=='bay-lamp')return false;
       if(handIn(w))return true;
       if(coach.id==='bay-lamp')return true;
-      if(w.ship.phase!=='sailing'||seen['bay-lamp']||nearbyBeacon(w)!==westBayLamp||!el('station-panel').hidden)return false;
+      if(w.ship.phase!=='sailing'||seen['bay-lamp']||w.progress.lights[westBayLamp.id]||nearbyBeacon(w)!==westBayLamp||!el('station-panel').hidden)return false;
       practice(w);return true;
     },
   };

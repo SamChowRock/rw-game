@@ -1,4 +1,5 @@
 import type { Progress, QuestDefinition, World } from './types.ts';
+import { routeTip, trackedItinerary } from './itineraries.ts';
 
 interface LogCheck {
   kind:'ports'|'lights'|'crossings';
@@ -123,8 +124,11 @@ export function outerObjectives(chapter:OuterChapter,p:Progress){
 }
 export function outerCourse(chapter:OuterChapter,w:World){
   const p=w.progress,{dispatch,desk}=chapter;
-  if(dispatch&&p.dispatch!==chapter.id&&p.quests[chapter.id]!=='claimed')
-    return {nextStop:dispatch.from,hint:'靠'+dispatch.from+'取'+dispatch.name+'，收件港是'+desk+'。'+chapter.course};
+  if(dispatch&&p.dispatch!==chapter.id&&p.quests[chapter.id]!=='claimed'){
+    const selected=trackedItinerary(w);
+    if(selected)return selected;
+    return {nextStop:dispatch.from,hint:'靠'+dispatch.from+'取'+dispatch.name+'，收件港是'+desk+'。'+(routeTip(w)||chapter.course)};
+  }
   for(const {kind,names,needed} of chapter.checks){
     const missing=names.filter(name=>!hasRecord(p,kind,name));
     if(names.length-missing.length<needed)return {nextStop:missing[0],hint:chapter.course};
@@ -137,6 +141,7 @@ export function collectDispatch(w:World){
   const chapter=outerChapters.find(q=>q.dispatch?.from===s.berth&&p.quests[q.id]==='active');
   if(!chapter?.dispatch)return '';
   p.dispatch=chapter.id;
+  if(p.trade?.route?.quest===chapter.id)delete p.trade.route;
   return chapter.dispatch.from+'已交给你'+chapter.dispatch.name+'，请送至'+chapter.desk+'。';
 }
 export function restoreDispatch(w:World){

@@ -54,13 +54,13 @@ for(const accepted of [true,false]){
   });
 }
 
-test('未接人也能在湾口灯练习，重试时航程停住，练习命中后仍可实际点灯',async t=>{
+test('未接人也能在湾口灯练习，重试时航程停住，命中立即实际点灯',async t=>{
   const w=newWorld('normal');
   delete w.progress.firstSailLesson;delete w.progress.pilotIntroPending;
   w.progress.pilotLessons={outfit:true,lookout:true};
   w.progress.quests['main-first']='active';
+  w.ship.seed=2;
   const page=await continueAt(t,w,true);
-  await page.evaluate(()=>{Math.random=()=>2/0x100000000;});
   await page.click('#action');
   await page.keyboard.down('ArrowRight');
   const practice=page.locator('#pilot-coach[data-step=bay-lamp]');
@@ -84,16 +84,9 @@ test('未接人也能在湾口灯练习，重试时航程停住，练习命中�
   for(let i=0;i<20&&Math.abs(await position()-50)>8;i++)await page.clock.fastForward(200);
   await page.click('#coach-action');
   await practice.waitFor({state:'hidden'});
-  assert.ok(await page.locator('#instruments').isVisible(),'练习命中后仍须实际发信');
+  assert.ok(await page.locator('#instruments').isHidden(),'点亮后无需再次发信');
   assert.match(await page.locator('#aboard').innerText(),/^0\//);
-  for(let i=0;i<40;i++){
-    const real=await page.locator('#needle').evaluate(node=>parseFloat((node as HTMLElement).style.left));
-    if(Math.abs(real-50)<9)break;
-    await page.clock.fastForward(100);
-  }
-  await page.click('#action');
-  await page.locator('#instruments').waitFor({state:'hidden'});
-  assert.match(await page.locator('#feedback').innerText(),/点亮/);
+  assert.match(await page.locator('#feedback').innerText(),/完美点亮/);
   await page.keyboard.press('b');
   await page.reload();
   await page.click('#continue-game:enabled');

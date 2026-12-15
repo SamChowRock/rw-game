@@ -13,6 +13,9 @@ import { activeSounding, advanceSounding, soundReefs } from './sounding.ts';
 import { resupplySlot } from './resupply.ts';
 import { returnWindow, rewardPickup } from './turnabout.ts';
 import { advanceSeaMonster, leaveMonsterWaters } from './sea-monster.ts';
+import { apprenticeBonus, boardSpecialist } from './sea-passengers.ts';
+import { advanceRequests, crossRequest } from './sea-requests.ts';
+import { shippingNews } from './shipping.ts';
 import { braceForPassage, stormPassageRisk, stormWaveDamage } from './storm-passage.ts';
 import { hazardousEntryDamage, hazardousSeas } from './hazardous-seas.ts';
 import { dangerousSeaClearance } from './outer-chapters.ts';
@@ -88,6 +91,7 @@ function pickUpSurvivor(w:World,tow:boolean) {
     s.message=(tow?'拖艇接起船匠，':'船匠上船，')+(repaired?'帮忙修复了 '+repaired+' 点船体。':'船体完好，无需修补。')+
       (tow?'拖带时推进上限降低 '+worldGearTuning.towPenalty+'%。':cabin);
   }
+  s.message+=boardSpecialist(w,raft);
   rewardPickup(s);
   return true;
 }
@@ -206,7 +210,7 @@ export function toggleTack(w:World){
 export const beaconOffset=(ms:number)=>ms%4000-2000;
 export function beaconWindow(s:Ship) {
   const {window,perfect}=difficulties[s.difficulty];
-  return {window:window+(s.charge?worldGearTuning.signalWindowBonus:0),perfect};
+  return {window:window+(s.charge?worldGearTuning.signalWindowBonus:0)+apprenticeBonus(s),perfect};
 }
 export function needsBeaconCharge(w:World,id:string){
   return id===chargedBeacon&&!w.progress.lights[id]&&!w.ship.charge;
@@ -246,7 +250,7 @@ function checkVictory(w:World) {
 function approach(s:Ship,id:string) {
   if(id!=='湾口灯') unique(s.voyage.approached,id);
 }
-export function flash(w:World) {
+export function flash(w:World,tutorialOffset?:number) {
   const s=w.ship;
   if(s.phase!=='sailing') return false;
   const lamp=nearbyBeacon(w);
@@ -266,7 +270,7 @@ export function flash(w:World) {
     if(needsBeaconCharge(w,lamp.id)){
       s.message='帆羽灯需要电鳐蓄能。先发动已装配的蓄能灯，再等指针进入绿区发信。';return false;
     }
-    const offset=Math.abs(beaconOffset(s.voyage.ms)), rules=beaconWindow(s);
+    const offset=Math.abs(lamp===westBayLamp&&Number.isFinite(tutorialOffset)?tutorialOffset!:beaconOffset(s.voyage.ms)), rules=beaconWindow(s);
     if (offset>rules.window) {s.message='未进入绿区，等指针再转一圈。';return false;}
     const perfect=offset<=rules.perfect;
     w.progress.lights[lamp.id]=perfect?'perfect':'lit';
@@ -284,9 +288,10 @@ export function flash(w:World) {
   approach(s,lamp.id);
   if(passengerCount(s)) {
     const returningKeeper=lamp===westBayLamp&&s.voyage.keeper?.stage==='aboard';
-    const delivered=handover(w,already?lamp.id:undefined);
+    const payment=deliveryRewardText(passengerCount(s),w,lamp.id);
+    const delivered=handover(w,already?lamp.id:undefined,lamp.id);
     if(returningKeeper)s.voyage.keeper={stage:'atLamp',since:s.voyage.ms};
-    s.message+=' · 已交接 '+delivered+' 人，获得 '+deliveryRewardText(delivered)+'。';
+    s.message+=' · 已交接 '+delivered+' 人，获得 '+payment+'。';
   }
   if(!already){
     if(lamp.id==='湾口灯'){
@@ -295,6 +300,7 @@ export function flash(w:World) {
     }
     const answers=answeringLights(w,lamp.id);
     if(answers.length)s.message+='　'+answers.join('、')+'回闪应灯，两灯之间的主航道已联动。';
+    if(s.region!==village)s.message+='　'+shippingNews(w.progress,s.region,lamp.id);
   }
   if(!already&&lampHints[lamp.id])s.message+='　'+lampHints[lamp.id];
   checkVictory(w);
@@ -557,6 +563,7 @@ function cross(w:World,e:Exit,opposite:Exit) {
   if(w.progress.lights[e.id]) unique(s.voyage.crossedLit,e.id);
   recordIslandQuest(w,'cross',e.id);
   s.message='穿过'+e.id+'，驶入'+e.to+'。';
+  crossRequest(w,e.id);
   checkVictory(w);
 }
 function pilot(w:World):number|null {
@@ -764,6 +771,7 @@ function sail(w:World,dt:number) {
   }
   advanceSeaMonster(s,r,offCourse,previous,wind.bearing,groundVelocity);
   if(!s.hp){lose(w,'海怪撞破船体，邮船迷航。');return;}
+  advanceRequests(w,dt,!exit&&distance(start,s.point)>0);
   if(exit) {
     if(r.id===village&&w.progress.quests['main-first']!=='claimed'){
       s.cruise=null;

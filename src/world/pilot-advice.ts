@@ -1,8 +1,9 @@
-import { gear, type Gear } from '../game/campaign.ts';
+import { gear, isAid, type Gear } from '../game/campaign.ts';
 import { distance, isShipwright, regions, village } from './atlas.ts';
+import { sailingForecast } from './forecast.ts';
 import { atShipyard } from './harbor.ts';
 import { bearingDegrees, compassName, destinationBearing, gearEffects, mailCourse, placeName } from './labels.ts';
-import { chargedBeacon, harborReefOpen, passageSpare, reefBeacon } from './passage-gear.ts';
+import { passageSpare } from './passage-gear.ts';
 import { lowSupplies, mailDeliveryBonus, passageCatalog, passageCue, passageDetail } from './passage-events.ts';
 import { driftwoodPositions } from './driftwood.ts';
 import { featuredQuest } from './quest-journal.ts';
@@ -38,11 +39,9 @@ function course(w:World){
 
 function fitting(w:World){
   const s=w.ship;
-  let want:Gear='cruise';
-  if((s.region===village&&!w.progress.lights['湾口灯'])||w.progress.quests['main-first']==='claimed'&&!w.progress.lights[reefBeacon])want='turtle';
-  if(s.region==='碎浪群礁'&&!harborReefOpen(w.progress))want='breaker';
-  if(['帆羽灯','弦月渡','弦沙岛'].some(id=>regions[s.region].places.some(p=>p.id===id))&&!w.progress.lights[chargedBeacon])want='ray';
-  if(s.hp<=shipLimit(w,'hull')/2&&w.progress.aids.includes('patchHull'))want='patchHull';
+  const forecast=sailingForecast(w);
+  let want=forecast.items[0];
+  if(s.hp<=shipLimit(w,'hull')/2&&w.progress.aids.includes('patchHull')&&s.phase!=='port')want='patchHull';
   else if(s.pirates.some(p=>p.phase==='chase')&&s.inventory.sailfish)want='sailfish';
   const slot=s.loadout.indexOf(want);
   const fitted=s.loadout.map((id,i)=>'槽'+(i+1)+'：'+(id?gear[id].name:'空')).join('，');
@@ -52,13 +51,16 @@ function fitting(w:World){
     if(slot>=0)return fitted+'。航行时按 Shift+'+(slot+1)+' 补漏，可修复 '+plan.cost+' 点船体，还剩 '+plan.supplies+' 点补给。按 B 可调整修复上限，每航次限一次。';
   }
   const name=gear[want].name;
+  const detail=want===forecast.items[0]?forecast.advice+'建议带'+forecast.gear.join('、')+'。':'';
   let how=slot>=0?'已经装好'+name+'，航行时按 Shift+'+(slot+1)+' 发动。':
     atShipyard(w)?'现在可以按 B，在装备槽中选择'+name+'。':'下次靠港或登友岛后，按 B 装配'+name+'。';
   if(passageSpare(w)===want)how='本处可以补领'+name+'。按 B 打开背包，点「补领'+name+'」后选一个装备槽。';
   else if(want==='turtle'&&slot<0&&!s.inventory.turtle)how=w.progress.quests['main-first']==='claimed'?'背包里已没有护板。双帆灯还暗着时，可到南帆港或浮标站补领。':'背包里已没有护板。交付「湾口试航」可得一件。';
   else if(want==='breaker'&&!s.inventory.breaker)how='封港礁需要破礁锤。完成第十五章后，可在珊瑚港或鹰嘴渡补领。';
   else if(want==='ray'&&!s.inventory.ray)how='帆羽灯首次点亮需要蓄能。完成第二十章后，可在弦月渡或弦沙岛补领电鳐蓄能灯。';
-  return fitted+'。'+how+gearEffects[want];
+  else if(isAid(want)&&!w.progress.aids.includes(want))how=gear[want].unlock;
+  else if(!isAid(want)&&!s.inventory[want])how='还没有'+name+'，靠港或登上友岛后可查看商店。';
+  return fitted+'。'+detail+how+gearEffects[want];
 }
 
 function nearby(w:World){

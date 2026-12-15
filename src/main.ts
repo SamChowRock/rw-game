@@ -21,7 +21,7 @@ import { createContextTips } from './world/context-tips.ts';
 import { dockControls } from './world/dock-ui.ts';
 import { createPilotCoach } from './world/pilot-coach.ts';
 import { pilotAnswer, pilotQuestions } from './world/pilot-advice.ts';
-import { createSailGuide, sailLessonDue, type SailLesson } from './world/first-sail-guide.ts';
+import { createSailGuide, firstHelmAdvice, sailLessonDue, type SailLesson } from './world/first-sail-guide.ts';
 import { button, choices, el, select, write } from './world/dom.ts';
 import { board, castOff, deliveryRewardText, depart, goAshore, newWorld, passengerCount, recover, savePointName, startGame } from './world/harbor.ts';
 import { cruisingSpeed, fastSail, shipLimit, shipSlots, slotForKey, type ShipSlot } from './world/ship-upgrades.ts';
@@ -36,6 +36,8 @@ import { canChoosePostRoute, firstPostChapter, replyPost } from './world/post.ts
 import { showPilotIntro, showQuestDialog } from './world/quest-dialog.ts';
 import { acceptQuest, missingChartHint, missingChartQuest, questJournal, westBayHint } from './world/quests.ts';
 import { createStationPanel } from './world/station-panel.ts';
+import { createVoyageUI } from './world/voyage-ui.ts';
+import { handleRequest, passengerPreview } from './world/sea-requests.ts';
 import { accelerationSeconds, beaconOffset, beaconWindow, bearingReadout, breakableReef, cast, discoveredBeacons, flash, gearCooldownSeconds, gearMotionBlock, keeperRaft, moor, nearbyBeacon, nearbyRaft, nearbyShore, needsBeaconCharge, offRoute, reefImpactTitle, rescue, shipwrightRepair, steer, step, supplyRate, toggleTack, turnAround, visibleRaft, waterBagGain } from './world/sailing.ts';
 import { hasCheckpoint, isCurrentWorld, loadCheckpoint, loadWorld, resetWorld, saveWorld, stageWorldOnExit, withSaveLock } from './world/storage.ts';
 import type { Phase, Place, Point, World } from './world/types.ts';
@@ -92,6 +94,7 @@ function startSession(savePoint:World,checkpoint=false){
   let pendingSave:World|null=null;
   const phases:Record<Phase,string>={setup:'准备开始',port:'停港整备',sailing:'航行中',moored:'靠岸休息',ashore:'已上岛',paused:'已暂停',away:'已保存离开',lost:'邮船迷航'};
   const panel=dockControls(act);
+  const voyageUI=createVoyageUI(act);
   const backpack=el<HTMLDialogElement>('backpack-dialog');
   const updateBackpack=backpackControls(act);
   const journal=createQuestJournal(act,confirmAction,receiveQuest);
@@ -233,9 +236,6 @@ function startSession(savePoint:World,checkpoint=false){
     if(lesson==='helm'){
       if(code==='ArrowRight')keys.add(code);
       steer(world,0);
-      rememberSailLesson('chart');
-    }else if(lesson==='chart'){
-      atlas.open();
       rememberSailLesson('rescue');
     }else rememberSailLesson();
     refresh();
@@ -376,6 +376,7 @@ function startSession(savePoint:World,checkpoint=false){
   }
   function openStation(from:HTMLElement,quest=false){
     if(!advanceToInput())return;
+    voyageUI.log(world);
     releaseHelm();station.open(from,quest);syncPilotLessons();showHud();
   }
   function closeStation(fromShortcut=false){
@@ -507,6 +508,7 @@ function startSession(savePoint:World,checkpoint=false){
     panel(world);
     if(backpack.open)updateBackpack(world);
     journal(world);
+    voyageUI.panel(world);
     notebook(world);
     station.sync(world,heading);
     if(!mini.hidden&&mini.open)paintMini(world,true);
@@ -546,7 +548,7 @@ function startSession(savePoint:World,checkpoint=false){
     scene.style.setProperty('--wind-bearing',wind.heading+'deg');
     scene.classList.toggle('weather-paused',!pageActive||atlas.isOpen()||backpack.open||confirmation.open||questDialog.open||departure.open||coach.id!==undefined||consult.open||sailGuide.isOpen()||reading||!(sailing||moored||stormPort));
     const compass=el('wind-compass');
-    compass.hidden=p==='port'||p==='away';
+    compass.hidden=p==='port'||p==='ashore'||p==='away';
     if(!compass.hidden){
       write('weather-label',weather.name+' · 风速 '+wind.speed);
       const degrees=Math.round(wind.heading)%360;
@@ -572,10 +574,11 @@ function startSession(savePoint:World,checkpoint=false){
     el('mail-course').hidden=!mail||!['sailing','moored','paused'].includes(p);
     write('mail-course',mail);
     const track=destinationBearing(world.progress,s.region,s.point);
-    const guide=track||(sailing&&s.region===village&&!world.progress.tutorial&&v.keeper?.stage!=='aboard'?'引航港在东面 →':'');
+    const guide=track||firstHelmAdvice(world)||(sailing&&s.region===village&&!world.progress.tutorial&&v.keeper?.stage!=='aboard'?'引航港在东面 →':'');
     el('destination-compass').hidden=!guide||!['sailing','moored','paused'].includes(p);
     write('destination-compass',guide);
     const tipsBlocked=!pageActive||document.hidden||!!coach.id||!!document.querySelector('dialog[open]')||!el('achievement').hidden;
+    voyageUI.sailing(world);
     if(!sailing){
       el('turn-around').hidden=el('tack-toggle').hidden=el('tack-readout').hidden=true;
       speedSample=undefined;
@@ -595,21 +598,22 @@ function startSession(savePoint:World,checkpoint=false){
     const full=s.aboard>=seats,whistle=full?'':readyShortcut('dolphin');
     const closeRaft=nearbyRaft(world),visible=closeRaft??visibleRaft(world);
     const shipwright=visible&&isShipwright(visible);
-    const raft=closeRaft??(shipwright||whistle?visible:undefined);
+    const specialty=visible&&passengerPreview(world,visible);
+    const raft=closeRaft??(shipwright||whistle||specialty?visible:undefined);
     el('rescue-offer').hidden=!raft;
     if(raft){
-      write('rescue-title',shipwright?raft.name+' · '+compassName(bearingDegrees(s.point,raft.point))+' '+Math.round(distance(s.point,raft.point))+' 单位':
+      write('rescue-title',shipwright||specialty?(specialty?.name??raft.name)+' · '+compassName(bearingDegrees(s.point,raft.point))+' '+Math.round(distance(s.point,raft.point))+' 单位':
         raft===keeperRaft(world)?'有人举灯求救':'遇险者求救');
       button('rescue').disabled=full||!closeRaft;
       const rescueSlot=s.loadout.indexOf('rescueBoat');
       const canTow=rescueSlot>=0&&!v.towedSurvivor;
       const fullHint=canTow?'救援舱已满。靠近至 '+actionRadius+' 单位，按 Shift+'+(rescueSlot+1)+' 放艇救人。':'救援舱已满。交接后可回来接人。';
-      if(shipwright){
+      if(shipwright||specialty){
         const repair=shipwrightRepair(world);
         const range=(n:number)=>sailingTime(Math.max(0,s.supplies-s.used)*10/supplyRate(n,offCourse));
         const approach=full?fullHint:closeRaft?'按 E 接人。':actionRadius+' 单位内按 E'+(whistle?'，或用'+whistle+' 后按 E。':'。');
         const estimate=full&&!canTow?'':'预计续航 '+range(passengers)+' → '+range(passengers+1)+'。';
-        write('rescue-terms',(repair?'可修复 '+repair+' 点船体。':'船体完好。')+estimate+'\n'+approach);
+        write('rescue-terms',(specialty?specialty.detail+'。':repair?'可修复 '+repair+' 点船体。':'船体完好。')+estimate+'\n'+approach);
       }else write('rescue-terms',full?fullHint:!closeRaft?'可用'+whistle+'，再按 E 从视野内接人。':
         '也可稍后回来。接人后每 10 秒耗 '+supplyRate(passengers+1,offCourse)+' 点补给。送到灯塔、友岛或正式港可得 '+deliveryRewardText(1)+'。');
     }
@@ -687,7 +691,8 @@ function startSession(savePoint:World,checkpoint=false){
     write('action',water?water.label+(water.amount?'（空格）':''):already?(passengers?'交接 '+passengers+' 人（空格）':'航标已亮 · 空舱'):
       reefLanding?(s.shield?'贴礁校灯（空格）':'双帆灯待护板'):chargeRequired?'帆羽灯待蓄能':'点灯（空格）');
     const primary=button('action');primary.hidden=!lamp&&!water;primary.disabled=water?!water.amount:!!already&&!passengers;
-    el('instruments').hidden=!lamp||!!already;
+    el('instruments').hidden=!lamp||!!already||coach.id==='bay-lamp';
+    if(coach.id==='bay-lamp')primary.hidden=true;
     if(lamp&&!already){
       write('target',lamp.name+(s.charge?' · 已蓄能':''));
       write('signal-timing',reefLanding&&!s.shield?(plate?'先用'+plate:'先装配龟甲护板'):chargeRequired?(ray?'先用'+ray:'先装配电鳐蓄能灯'):'绿区按空格');
@@ -860,6 +865,12 @@ function startSession(savePoint:World,checkpoint=false){
   button('station-close').onclick=()=>closeStation();
   button('quest-track').onclick=()=>openStation(button('quest-track'),true);
   button('open-outfit').onclick=toggleBackpack;
+  button('forecast-outfit').onclick=toggleBackpack;
+  button('shipping-badge').onclick=()=>{
+    if(!station.isOpen())openStation(button('shipping-badge'));
+    button('station-services').click();
+    el('shipping-title').focus({preventScroll:true});
+  };
   function answerQuestion(index:number){
     write('pilot-answer',pilotAnswer(world,index));
     for(const [i,node] of [...el('pilot-questions').children].entries())node.setAttribute('aria-pressed',String(i===index));
@@ -962,6 +973,7 @@ function startSession(savePoint:World,checkpoint=false){
     if(slot!==undefined)useGear(slot);
     else if(code==='KeyE'&&!shiftKey)act(rescue);
     else if(code==='KeyF')act(usePassageFind);
+    else if(code==='KeyG'&&!shiftKey)act(handleRequest);
     else if(code==='KeyR'&&!shiftKey)act(turnAround);
     else if(code==='KeyT'&&!shiftKey&&world.ship.region!==village)act(toggleTack);
     else if(arrows.includes(code)){

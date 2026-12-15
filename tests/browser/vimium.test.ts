@@ -72,6 +72,7 @@ test('game commands, text editing and the title menu coexist with Vimium', { tim
     random: 123, remaining: 2000, bag: [], recent: ['fisher'],
     active: [{ kind: 'fisher', point: [560, 2570], expiresAt: 45000 }],
   };
+  save.ship.voyage.requests = {offer:{point:[560,2570],until:45000,job:{kind:'tow'}}};
   await page.evaluate(world => localStorage.setItem('fog-harbor-world-v1', JSON.stringify(world)), save);
   await page.reload();
   await page.click('#continue-game:enabled');
@@ -83,6 +84,8 @@ test('game commands, text editing and the title menu coexist with Vimium', { tim
   await page.keyboard.press('f');
   await page.locator('#passage-cue').waitFor({ state: 'hidden' });
   assert.match(await page.locator('#feedback').innerText(), /收起蓝旗/);
+  await page.keyboard.press('g');
+  assert.equal(await page.innerText('#order-title'),'拖带商船');
   await page.keyboard.press('b');
   await page.locator('#backpack-dialog').waitFor();
   assert.equal(await page.locator('#bag-items [data-gear=sailfish] .gear-quantity').innerText(), '×3');

@@ -26,8 +26,10 @@ function dock(w:World,port:string) {
 test('the tutorial hand-in opens the ocean and unexplored outer seas admit a ship without a chart',async()=>{
   const {acceptQuest,claimQuest,missingChartQuest}=await import('../src/world/quests.ts');
   const w=newWorld('normal');
-  w.ship.seed=2; // These three crossings have calm enough weather to isolate the quest gate.
   function sailFrom(from:string,to:string){
+    // A port call refreshes the weather. Pin each departure to the same
+    // moderate forecast so this test only exercises the quest gate.
+    w.ship.seed=2;
     const e=regions[from].exits.find(exit=>exit.to===to)!;
     const [nx,ny]=e.normal,heading=Math.atan2(ny,nx);
     Object.assign(w.ship,{phase:'sailing',region:from,point:[e.point[0]-nx,e.point[1]-ny],heading,helm:heading,speed:18,latch:null});

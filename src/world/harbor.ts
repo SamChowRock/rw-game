@@ -11,14 +11,17 @@ import { forgetSpentSlot, rememberSpentSlot, slotCapacity, slotQuantity } from '
 import { gearPrices, stockAtBerth } from './shop-stock.ts';
 import { blueprints, creditQuestPages, fastSail, shipLimit, shipSlots, supplyOffer, syncFittings, upgradeTracks, type ShipSlot } from './ship-upgrades.ts';
 import { observe } from './survey.ts';
+import { clearPassengers, ferryOffer, passengerPayment } from './sea-passengers.ts';
+import { dockRequest } from './sea-requests.ts';
 import type { Place, Settlement, Ship, Voyage, World } from './types.ts';
 
 const pointsPerPassenger=300,coinsPerPassenger=1;
 export function passengerCount(s:Ship) {
   return s.aboard+Number(!!s.voyage.towedSurvivor);
 }
-export function deliveryRewardText(passengers:number) {
-  return passengers*pointsPerPassenger+' 分、'+passengers*coinsPerPassenger+' 金币';
+export function deliveryRewardText(passengers:number,w?:World,destination?:string) {
+  const {paid,bonus}=w?passengerPayment(w,passengers,destination):{paid:passengers,bonus:0};
+  return paid*pointsPerPassenger+' 分、'+paid*coinsPerPassenger+' 金币'+(bonus?'，另获酬谢 '+bonus+' 金币':'');
 }
 function voyage():Voyage {
   return {ms:0,score:0,delivered:0,lights:0,groundings:0,doubleDelivery:false,paidRepair:false,
@@ -92,9 +95,15 @@ export function issueStarterGear(w:World) {
 export function depart(w:World) {
   const s=w.ship;
   if(s.phase!=='port')return false;
+  const ferry=s.voyage.requests?.ferry&&ferryOffer(w)?.seats;
   resetTransient(s);
   Object.assign(s,{voyage:voyage(),phase:'sailing',resume:'sailing',berth:null,latch:s.lastPort,
-    seed:newSeed(),settlement:null,message:'已从'+s.lastPort+'解缆。'});
+    settlement:null,message:'已从'+s.lastPort+'解缆。'});
+  if(ferry){
+    s.voyage.requests={ferry};
+    s.aboard=ferry;
+    s.message+=' 已接上 '+ferry+' 名渡客。';
+  }
   return true;
 }
 
@@ -113,7 +122,9 @@ function tieUp(w:World,id:string) {
   delete s.voyage.patchedHull;
   delete s.voyage.grappleMarker;
   delete s.voyage.sounding;
-  Object.assign(s,{region,point:[...place.point],phase:'port',resume:'sailing',berth:id,lastPort:id,
+  delete s.voyage.requests;
+  // Draw once at check-in. The port snapshot and its next departure share the forecast.
+  Object.assign(s,{region,point:[...place.point],phase:'port',resume:'sailing',berth:id,lastPort:id,seed:newSeed(),
     latch:null,hp:shipLimit(w,'hull'),supplies:shipLimit(w,'supplies'),used:0});
   stockFastSails(s);
   observe(w.progress,region,place.point);
@@ -161,7 +172,8 @@ export function creditAwards(w:World) {
 export function settlePortVoyage(w:World,id:string,previous:Settlement|null=null) {
   const {ship:s,progress:p}=w;
   const keeper=s.voyage.keeper?.stage==='aboard';
-  const passengers=handover(w);
+  const payment=deliveryRewardText(passengerCount(s),w,id);
+  const passengers=handover(w,undefined,id);
   const v=s.voyage,seals=p.seals[id]??=[],fresh=earned(v).filter(seal=>!seals.includes(seal));
   seals.push(...fresh);creditAwards(w);
   const freshAids=(Object.keys(aids) as (keyof typeof aids)[]).filter(aid=>{
@@ -174,7 +186,7 @@ export function settlePortVoyage(w:World,id:string,previous:Settlement|null=null
   if(previous?.pendingItems)s.settlement.pendingItems=[...previous.pendingItems,...fresh];
   p.best[id]=Math.max(p.best[id]??0,v.score);
   if(!passengers)return '';
-  return '已交接 '+passengers+' 人，获得 '+deliveryRewardText(passengers)+'。'+(keeper?'守灯人踏上码头，回身向你挥手。':'');
+  return '已交接 '+passengers+' 人，获得 '+payment+'。'+(keeper?'守灯人踏上码头，回身向你挥手。':'');
 }
 export function mailReceipt(a:Settlement|null){
   if(!a?.mailPort)return '';
@@ -198,7 +210,7 @@ export function arrive(w:World,id:string) {
     s.coins+=mailDeliveryBonus.coins;
     s.voyage.score+=mailDeliveryBonus.score;
   }
-  const delivery=settlePortVoyage(w,id);
+  const delivery=settlePortVoyage(w,id)+dockRequest(w);
   if(mailPort&&s.settlement)s.settlement.mailPort=mailPort;
   delete p.firstSailLesson;
   if(!p.ports.includes(id))p.ports.push(id);
@@ -224,13 +236,15 @@ export function castOff(w:World) {
   if(w.ship.phase!=='moored')return false;
   w.ship.phase='sailing';w.ship.berth=null;w.ship.message='已离岸，可以继续掌舵。';return true;
 }
-export function handover(w:World,alreadyLitBeacon?:string) {
+export function handover(w:World,alreadyLitBeacon?:string,destination=alreadyLitBeacon) {
   const {ship:s}=w, passengers=passengerCount(s);
   if(!passengers)return 0;
   delete s.voyage.towedSurvivor;
   if(s.voyage.keeper?.stage==='aboard')delete s.voyage.keeper;
-  s.voyage.score+=passengers*pointsPerPassenger;
-  s.coins+=passengers*coinsPerPassenger;
+  const {paid,bonus}=passengerPayment(w,passengers,destination);
+  s.voyage.score+=paid*pointsPerPassenger;
+  s.coins+=paid*coinsPerPassenger+bonus;
+  clearPassengers(s);
   s.voyage.delivered+=passengers;s.aboard=0;
   if(passengers>=2)s.voyage.doubleDelivery=true;
   if(alreadyLitBeacon&&!s.voyage.deliveredAt.includes(alreadyLitBeacon))s.voyage.deliveredAt.push(alreadyLitBeacon);
@@ -238,10 +252,11 @@ export function handover(w:World,alreadyLitBeacon?:string) {
 }
 export function handoverAtIsland(w:World) {
   const port=island(w);if(!port)return false;
+  const payment=deliveryRewardText(passengerCount(w.ship),w);
   const count=handover(w);
   if(!count)return false;
   recordIslandQuest(w,'handover',port.id,count);
-  w.ship.message='已在友岛交接 '+count+' 人，获得 '+deliveryRewardText(count)+'。';return true;
+  w.ship.message='已在友岛交接 '+count+' 人，获得 '+payment+'。';return true;
 }
 export function buySupplies(w:World) {
   const s=w.ship,added=Math.min(6,shipLimit(w,'supplies')-s.supplies);

@@ -381,18 +381,16 @@ test('桌面收起港务所时箭头指向打开任务入口，点开即消失�
   assert.equal((await arrowState(tracker)).visible, false, '已接单后收起面板应停止领取指引');
 });
 
-test('首航在解缆、查图和救援时停船，玩家须亲自掌舵、开图和接人', async t => {
-  const page = await openGame(t);
+test('首航练习掌舵和接人，港内学过的查图不会再打断操船', async t => {
+  const w=newWorld('normal');
+  w.ship.seed=17;
+  const page = await openGame(t,w);
   await page.clock.install();
-  await page.click('#choose-game');
-  await page.click('#start-game');
   await readPilotIntro(page,1);
   await page.click('#quest-action');
   const briefing = page.locator('#quest-dialog');
   await briefing.getByRole('button', { name: '下一步' }).click();
   await briefing.getByRole('button', { name: '知道了' }).click();
-  // A steady east wind keeps this trip to the starter life ring reproducible.
-  await page.evaluate(() => { Math.random = () => 17 / 0x100000000; });
   await page.click('#action');
 
   const guide = page.locator('#sailing-guide');
@@ -415,14 +413,10 @@ test('首航在解缆、查图和救援时停船，玩家须亲自掌舵、开�
   await page.keyboard.press('ArrowLeft');
   assert.ok(await guide.isVisible());
   await page.keyboard.down('ArrowRight');
-  await checkPaused('chart');
-  await page.keyboard.up('ArrowRight');
-  await page.keyboard.press('m');
-  await atlas.waitFor();
-  await page.click('#atlas-close');
-  await atlas.waitFor({ state: 'hidden' });
+  await page.clock.fastForward(3200);
+  assert.ok(await atlas.isHidden());
   assert.ok(await guide.isHidden());
-  await page.keyboard.down('ArrowRight');
+  assert.match(await page.locator('#destination-compass').innerText(),/白线/);
   await checkPaused('rescue');
   await page.keyboard.up('ArrowRight');
   assert.match(await page.locator('#aboard').innerText(), /^0\//);
@@ -430,7 +424,7 @@ test('首航在解缆、查图和救援时停船，玩家须亲自掌舵、开�
   await guide.waitFor({ state: 'hidden' });
   assert.match(await page.locator('#aboard').innerText(), /^1\//);
   assert.equal(await page.locator('#supplies').innerText(), initialSupplies,
-    '三次弹窗中经过的一分钟不消耗航行补给');
+    '两次弹窗内时间不消耗航行补给');
   await page.keyboard.press('b');
   await page.locator('#backpack-dialog').waitFor();
   await page.reload();
@@ -446,6 +440,19 @@ test('首航在解缆、查图和救援时停船，玩家须亲自掌舵、开�
   await page.keyboard.up('ArrowRight');
   await page.keyboard.press('b');
   await page.locator('#backpack-dialog').waitFor();
+});
+
+test('停在第二次查图教学的旧存档直接续到救援提示',async t=>{
+  const legacy=newWorld('normal');
+  delete legacy.progress.pilotIntroPending;
+  legacy.progress.quests['main-first']='active';
+  legacy.progress.pilotLessons={outfit:true};
+  Object.assign(legacy.progress,{firstSailLesson:'chart'});
+  const page=await openGame(t,legacy);
+  await page.click('#action');
+  await page.locator('#scene[data-phase=sailing]').waitFor();
+  assert.ok(await page.locator('#sailing-guide').isHidden());
+  assert.match(await page.innerText('#destination-compass'),/白线/);
 });
 
 test('未包含新教学记录的旧版首港存档可以直接解缆', async t => {

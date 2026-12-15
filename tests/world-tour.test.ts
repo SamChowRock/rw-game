@@ -114,6 +114,11 @@ test('a new captain sails all 24 chapters, earns each dangerous passage and ligh
   }
   function launch(seed=departures+1){
     checkJournal();
+    // Prepare for the long round trips to the storm beacons. The itinerary
+    // has already called at all three suppliers and earned the purchase price.
+    if(s.tier===1&&w.progress.quests['main-star-meridian']==='claimed'){
+      assert.ok(upgrade(w));assert.equal(s.supplies,90);
+    }
     if(w.progress.quests['main-first']==='claimed'&&!w.progress.lights['双帆灯'])assert.ok(fit(w,0,'turtle'));
     if(w.progress.quests['main-inner']==='claimed')assert.ok(fit(w,0,s.inventory.turtle?'turtle':'sailfish'));
     if(w.progress.quests['main-shoal-marks']==='claimed'&&!harborReefOpen(w.progress))assert.ok(fit(w,0,'breaker'));

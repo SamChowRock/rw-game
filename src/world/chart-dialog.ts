@@ -4,6 +4,8 @@ import { button, choices, el, select, write } from './dom.ts';
 import { lampHints } from './lighthouse.ts';
 import { counts, placeName, sailingTime } from './labels.ts';
 import { missingChartHint, missingChartQuest } from './quests.ts';
+import { requestCue } from './sea-requests.ts';
+import { showFleetAtlas } from './voyage-ui.ts';
 import { addMarker, cellSize, chartShowsPlace, isMapped, knownRouteSeconds, removeMarker, setDestination } from './survey.ts';
 import type { Marker, Place, Point, Progress, Region, Ship, World } from './types.ts';
 
@@ -125,6 +127,12 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
   function collectCharts(progress: Progress, ship: Ship) {
     const visible = [...new Set([ship.region, ...progress.visited])].filter(id => regions[id]);
     charts = new Map(visible.map(id => [id, chartFor(regions[id], progress,ship.voyage.cleared)]));
+    const cue=requestCue(getWorld());
+    if(cue?.point&&cue.radius){
+      const [x,y]=cue.point,r=cue.radius,b=charts.get(ship.region)!.bounds;
+      b[0]=Math.min(b[0],x-r);b[1]=Math.min(b[1],y-r);
+      b[2]=Math.max(b[2],x+r);b[3]=Math.max(b[3],y+r);
+    }
     worldBounds = [Infinity, Infinity, -Infinity, -Infinity];
     for (const chart of charts.values()) {
       const [left, top, right, bottom] = chart.bounds;
@@ -145,17 +153,24 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
     for (const chart of charts.values()) {
       for (const exit of chart.region.exits) {
         const other = charts.get(exit.to);
-        if (!other || !crossings.has(exit.id) || drawn.has(exit.id)) continue;
+        if (!other || drawn.has(exit.id)) continue;
+        const crossed=crossings.has(exit.id),lit=!!progress.lights[exit.id];
+        if (!crossed&&!lit)continue;
         const back = other.region.exits.find(entry => entry.id === exit.id);
         if (!back) continue;
+        if(!crossed&&!progress.won&&(!chart.places.some(p=>p.id==='航口/'+exit.id)||
+            !other.places.some(p=>p.id==='航口/'+exit.id)))continue;
         drawn.add(exit.id);
+        context.beginPath();
         context.moveTo(...view.project(overviewPoint(chart, exit.point)));
         context.lineTo(...view.project(overviewPoint(other, back.point)));
+        context.setLineDash(crossed?[]:[4,3]);
+        context.strokeStyle=lit?gold:'#456c62';
+        context.lineWidth=lit?2:1.5;
+        context.stroke();
       }
     }
-    context.strokeStyle = '#456c62';
-    context.lineWidth = 1.5;
-    context.stroke();
+    context.setLineDash([]);
     for (const chart of charts.values()) {
       for (const place of chart.places) {
         if (place.kind !== 'exit') continue;
@@ -232,7 +247,24 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
       context.strokeStyle = gold;
       context.stroke();
     }
-    if (ship.region === chartId) drawShip(context, view.project(ship.point), ship.heading);
+    if (ship.region === chartId) {
+      const cue=requestCue(getWorld());
+      if(cue?.point&&(cue.stage==='search'||cue.stage==='target')){
+        const [x,y]=view.project(cue.point),r=cue.radius?cue.radius*view.scale:9;
+        context.save();
+        context.beginPath();
+        context.arc(x,y,r,0,2*Math.PI);
+        context.fillStyle='#e9ab3530';context.fill();
+        context.strokeStyle='#96491c';context.lineWidth=2;
+        if(cue.radius)context.setLineDash([6,4]);
+        context.stroke();context.setLineDash([]);
+        context.beginPath();context.moveTo(x-5,y-5);context.lineTo(x+5,y+5);
+        context.moveTo(x+5,y-5);context.lineTo(x-5,y+5);context.stroke();
+        chartText(context,cue.title,[x+8,y-r-4]);
+        context.restore();
+      }
+      drawShip(context, view.project(ship.point), ship.heading);
+    }
   }
 
   function paint() {
@@ -261,6 +293,10 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
     placeSelect.value = selection?.place?.id ?? '';
     const label = selection?.marker?.label ?? (selection?.place && visitedPlaceName(selection.place, chart.region, progress));
     let detail = message ?? (overview ? '点选海区查看局部海图。' : label || (selection ? '已测绘水面' : prompt));
+    if(!message&&!selection&&!overview&&chartId===ship.region){
+      const cue=requestCue(getWorld());
+      if(cue?.stage==='search'||cue?.stage==='target')detail=cue.title+' · '+cue.detail;
+    }
     const berth = overview ? undefined : selection?.place;
     if(!message&&berth?.kind==='seamark'){
       const gate=chart.region.tideGate;
@@ -364,7 +400,8 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
     add.hidden = overview;
     write('atlas-count', overview ? counts(progress) : chartId + '　' + counts(progress));
     const missing=missingChartQuest(progress,chartId);
-    write('map-legend', overview ? '➤ 船位　◎ 已发现航口　实线 已穿过的海峡' :
+    showFleetAtlas(progress,overview);
+    write('map-legend', overview ? '➤ 船位　◎ 已发现航口　实线 已穿过的海峡　金线 通邮（虚线未穿过）' :
       missing?'目视航行 · '+missingChartHint(progress,missing):legend);
     canvas.setAttribute('aria-label', overview ? '世界总览，点选海区查看局部图' : '已测绘水面与地标，轻点选点，拖动平移，滚轮缩放');
     regionSelect.setAttribute('aria-label', '已发现海区，当前船位在' + ship.region);

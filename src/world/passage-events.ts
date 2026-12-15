@@ -47,7 +47,7 @@ export function isWildlife(entry:Sighting):entry is Sighting & {kind:Species} { 
 type Family = (typeof passageCatalog)[PassageKind]['family'];
 export interface PassageEvent {
   kind:PassageKind; point:Point; expiresAt:number; cargoItem?:WorldItem; fragment?:Blueprint;
-  net?:{angle:number;halfLength:number;hit?:boolean};
+  net?:{angle:number;halfLength:number;hit?:boolean;lookout?:number};
   drift?:Driftwood;
 }
 export interface DepartingFisher {point:Point; direction:-1|0|1} // West, resting at the coast, or east.
@@ -112,7 +112,23 @@ export function netAdvice(s:Ship,event:PassageEvent){
   if(!event.net)return '绕开橙色虚线圈。碰到这张旧网会失去推进力。';
   const {damage,supplies,durationMs}=netRules(s.region);
   if(event.net.hit)return '船体 −'+damage+' · 补给 −'+supplies+'。割开后可重新加速。';
-  return (s.cruise?'巡航不会避网，接管船舵':'提前转舵')+'，从端头浮标外绕过。硬闯扣 '+damage+' 船体、'+supplies+' 补给，缠住 '+durationMs/1000+' 秒。';
+  const eta=netApproachSeconds(s,event);
+  const warning=eta!==undefined?'照此约 '+eta.toFixed(1)+' 秒挂网。':'';
+  return warning+(s.cruise?'巡航不会避网，接管船舵':'提前转舵')+'，从端头浮标外绕过。硬闯扣 '+damage+' 船体、'+supplies+' 补给，缠住 '+durationMs/1000+' 秒。';
+}
+
+// Intersect the actual ground track with the near edge of the net. Turning
+// toward a clear end immediately cancels the straight-ahead warning.
+function netApproachSeconds(s:Ship,event:PassageEvent){
+  const velocity=s.voyage.velocity;
+  if(!event.net||event.net.hit||!velocity)return;
+  const {angle,halfLength}=event.net,dx=Math.cos(angle),dy=Math.sin(angle);
+  const x=event.point[0]-s.point[0],y=event.point[1]-s.point[1];
+  const across=x*dy-y*dx,closing=velocity[0]*dy-velocity[1]*dx;
+  if(across*closing<=0||Math.abs(across)<=netRadius)return;
+  const seconds=(Math.abs(across)-netRadius)/Math.abs(closing);
+  const along=(x-velocity[0]*seconds)*dx+(y-velocity[1]*seconds)*dy;
+  if(seconds<=6&&Math.abs(along)<=halfLength)return seconds;
 }
 export const grappleMarkerMs=1200;
 const {grappleRange}=worldGearTuning;
@@ -223,11 +239,18 @@ function offsetFind(event:PassageEvent,s:Ship,r:Region,dx:number,dy:number,state
 function placeNet(event:PassageEvent,s:Ship,r:Region,course:number,state:PassageState){
   if(s.boostUntil>s.voyage.ms||s.speed>45)return false;
   const {halfLength}=netRules(r.id);
-  const angle=course+Math.PI/2+(roll(state)-.5)*.4;
-  const front=netPoint(s.point,course,138+roll(state)*12);
+  const skew=(roll(state)-.5)*.4,angle=course+Math.PI/2+skew;
+  const ordinary=138+roll(state)*12;
+  const offset=(roll(state)*2-1)*(r.id===village?22:28);
+  // At high speed give three seconds before the leading edge reaches the ship,
+  // including tailwinds, currents, hull inertia and the worst lateral shift.
+  const speed=s.voyage.velocity?Math.hypot(...s.voyage.velocity):s.speed;
+  const edge=netRadius/Math.cos(skew)+Math.abs(offset*Math.tan(skew));
+  const ahead=speed>55?3*speed+edge:ordinary;
+  if(Math.hypot(ahead,offset)>300)return false;
+  const front=netPoint(s.point,course,ahead);
   // Leave space to come back onto the approach and align with the quay.
   if(r.places.some(p=>p.kind==='port'&&distance(p.point,front)<220))return false;
-  const offset=(roll(state)*2-1)*(r.id===village?22:28);
   for(const shift of [offset,-offset,0]){
     const center=netPoint(front,course+Math.PI/2,shift);
     if(!openSite(r,s.point,center))continue;
@@ -241,6 +264,8 @@ function placeNet(event:PassageEvent,s:Ship,r:Region,course:number,state:Passage
     if(!canPass)continue;
     event.point=center;
     event.net={angle,halfLength};
+    const lookout=Math.ceil(distance(center,s.point));
+    if(lookout>sight)event.net.lookout=lookout;
     if(r.places.some(p=>p.kind==='raft'&&passageDistance(event,p.point)<=actionRadius+netRadius))continue;
     if(state.active.every(other=>other.drift
       ?driftwoodPositions(other.point,other.drift,s.voyage.ms).every(point=>passageDistance(event,point)>92)
@@ -281,7 +306,7 @@ export function advancePassage(w:World,r:Region,from:Point,dt=0) {
   for(let i=state.active.length-1;i>=0;i--){
     const event=state.active[i],gap=passageDistance(event,s.point,v.ms);
     const struckWood=event.drift&&driftwoodHit(event.point,event.drift,from,s.point,v.ms-dt,v.ms);
-    if(!struckWood&&(event.expiresAt<=v.ms || gap>sight+75)){
+    if(!struckWood&&(event.expiresAt<=v.ms || gap>Math.max(sight+75,event.net?.lookout??0))){
       state.active.splice(i,1);
       if(event.net?.hit)s.message='网绳已割开，船可以重新加速了。';
       continue;
@@ -356,9 +381,12 @@ export function passageCue(w:World) {
   let best:{event:PassageEvent;gap:number;ready:boolean;refill:number}|undefined;
   for(const event of s.voyage.passage?.active??[]){
     const gap=passageDistance(event,s.point,s.voyage.ms);
-    if(gap>sight || event.expiresAt<=s.voyage.ms)continue;
+    if(gap>(event.net?.lookout??sight) || event.expiresAt<=s.voyage.ms)continue;
     const refill=findRefill(w,event),ready=refill!==undefined && gap<=findRadius;
-    if(!best || ready&&!best.ready || ready===best.ready&&gap<best.gap)best={event,gap,ready,refill:refill??0};
+    const urgent=netApproachSeconds(s,event)!==undefined;
+    const otherUrgent=best&&netApproachSeconds(s,best.event)!==undefined;
+    if(!best || ready&&!best.ready || ready===best.ready&&(urgent!==otherUrgent?urgent:gap<best.gap))
+      best={event,gap,ready,refill:refill??0};
   }
   return best;
 }

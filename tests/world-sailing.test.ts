@@ -579,14 +579,14 @@ test('each Far Star crossing fits its fair-weather time budget with a dark-light
       assert.equal(s.settlement!.supplies,60-Math.floor(seconds/10));assert.ok(s.settlement!.health>0);
       assert.ok(detour>=15&&detour<=32,from+' lamp bay '+detour);
       assert.ok(Math.abs(seconds-budget)<=8,from+' to '+to+' took '+seconds);
-      t.diagnostic(from+' → '+to+' ('+cruiseSpeed+') '+seconds.toFixed(1)+' s, '+s.settlement!.supplies+' supplies on arrival');
+      t.diagnostic(from+' → '+to+' ('+cruiseSpeed+') '+seconds.toFixed(2)+' s, '+s.settlement!.supplies+' supplies, '+s.settlement!.health+' hull on arrival');
     }
   }
 });
 
 test('three unlit passages remain navigable and the full rig saves rations when the captain skirts the shoals',()=>{
   for(const [outer,inner,initialRemaining,fullRigRemaining] of [
-    ['深水渡','观星港',9,18],['避礁埠','东望埠',3,14],['外环埠','长帆渡',5,15],
+    ['深水渡','观星港',9,18],['避礁埠','东望埠',3,14],['外环埠','长帆渡',5,16],
   ] as const){
     const seed=fairPassageWinds[outer];
     const bypass:Point|undefined=inner==='长帆渡'?[2220,3740]:undefined;
@@ -595,6 +595,7 @@ test('three unlit passages remain navigable and the full rig saves rations when 
     assert.equal(basic.s.settlement!.supplies,initialRemaining);assert.ok(basic.s.settlement!.health>0);
     const fitted=sailFarStar(outer,inner,0,seed,3,false,bypass);
     assert.equal(fitted.s.phase,'port');assert.equal(fitted.s.lastPort,inner);
+    assert.equal(fitted.s.settlement!.supplies,36-Math.floor(fitted.seconds/10));
     assert.equal(fitted.s.settlement!.supplies,fullRigRemaining);assert.ok(fitted.s.settlement!.health>0);
     assert.ok(fitted.seconds<basic.seconds);
   }

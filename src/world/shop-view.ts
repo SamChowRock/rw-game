@@ -1,5 +1,6 @@
 import { worldItemIds } from '../game/campaign.ts';
-import { el, write } from './dom.ts';
+import { button, el, write } from './dom.ts';
+import { buySpecial, seaShipping } from './shipping.ts';
 import { buyAtShop, localShop, sellAtShop, type ShopOffer } from './shop.ts';
 import type { World } from './types.ts';
 
@@ -66,6 +67,12 @@ export function createShopView(act:(command:(w:World)=>unknown)=>void) {
   const cards=new Map<string,ReturnType<typeof makeCard>>();
   let lastWorld:World|undefined, lastBerth:string|null=null;
   let saleMessage='';
+  const bundle=button('bundle-buy');
+  bundle.onclick=()=>act(w=>{
+    if(!buySpecial(w))return;
+    saleMessage=w.ship.message;
+    receipt.textContent=saleMessage+' 余额 '+w.ship.coins+' 金币。';
+  });
 
   function filter(category:string) {
     for(const b of filters)b.setAttribute('aria-pressed',String(b.value===category));
@@ -106,6 +113,14 @@ export function createShopView(act:(command:(w:World)=>unknown)=>void) {
       }
     }
     if(!shop)return;
+    const sea=seaShipping(w.progress,w.ship.region),offer=sea.special;
+    el('shop-special').hidden=!sea.open||!offer||w.ship.phase!=='port';
+    if(offer&&sea.open){
+      write('bundle-name',offer.name);
+      write('bundle-contents',offer.contents);
+      write('bundle-buy','买入 · '+offer.price+' 金币');
+      bundle.disabled=w.ship.coins<offer.price;
+    }
     if(saleMessage&&saleMessage!==w.ship.message){
       saleMessage='';
       receipt.textContent='';

@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import test, { type TestContext } from 'node:test';
+import { chromium, type Page } from 'playwright-core';
+import { portLocation, regions } from '../../src/world/atlas.ts';
+import { newWorld } from '../../src/world/harbor.ts';
+import { outerChapters } from '../../src/world/outer-chapters.ts';
+import { observe, oceanLights, oceanRegions } from '../../src/world/survey.ts';
+import type { World } from '../../src/world/types.ts';
+
+function harbor(port:string){
+  const w=newWorld('normal'),{region,place}=portLocation(port),p=w.progress;
+  p.tutorial=true;
+  delete p.pilotIntroPending;delete p.firstSailLesson;delete p.pilotLessons;
+  p.quests['main-first']='claimed';
+  Object.assign(w.ship,{region,berth:port,lastPort:port,point:[...place.point],seed:32,coins:30});
+  p.visited.push(region);p.ports.push(port);
+  observe(p,region,place.point);
+  return w;
+}
+async function open(t:TestContext,w:World){
+  const browser=await chromium.launch({channel:'chrome',executablePath:process.env.CHROME_PATH});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1366,height:768},reducedMotion:'reduce'});
+  const errors:string[]=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  t.after(()=>assert.deepEqual(errors,[]));
+  page.setDefaultTimeout(5000);
+  await page.addInitScript(save=>{
+    const key='fog-harbor-world-v1';
+    if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(save));
+  },w);
+  await page.goto(new URL('../../dist/index.html',import.meta.url).href);
+  await page.click('#continue-game:enabled');
+  await page.locator('#scene:visible').waitFor();
+  return page;
+}
+async function saved(page:Page){
+  return page.evaluate(()=>JSON.parse(localStorage.getItem('fog-harbor-world-v1')!) as World);
+}
+
+test('取件追踪、改选和取消不改任务，预报与实际出港风况一致',async t=>{
+  const w=harbor('礁南站'),p=w.progress;
+  p.firstPost={route:'south',collected:true};
+  for(const id of ['main-inner','main-four','main-far',...outerChapters.slice(0,8).map(c=>c.id)])p.quests[id]='claimed';
+  p.quests['main-south-post']='active';
+  for(const e of regions[w.ship.region].exits)observe(p,w.ship.region,e.point);
+  const page=await open(t,w),plans=page.locator('#voyage-plans button');
+  await plans.first().click();
+  assert.match(await page.innerText('#quest-hint'),/礁门灯直返/);
+  await plans.last().click();
+  assert.match(await page.innerText('#forecast-mouths'),/^落霞灯/);
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('fog-harbor-world-v1')!).progress.trade?.route?.plan==='暮色浅滩绕行');
+  await page.reload();
+  await page.click('#continue-game:enabled');
+  await plans.last().waitFor();
+  assert.equal(await plans.last().getAttribute('aria-pressed'),'true');
+  await plans.last().click();
+  await page.waitForFunction(()=>!JSON.parse(localStorage.getItem('fog-harbor-world-v1')!).progress.trade?.route);
+  assert.equal((await saved(page)).progress.trade?.route,undefined);
+  assert.match(await page.innerText('#quest-hint'),/红树渡/);
+  await page.click('#forecast-outfit');
+  await page.locator('#backpack-dialog').waitFor();
+  await page.keyboard.press('b');
+  const [sky,direction,speed]=(await page.innerText('#forecast-wind')).split(' · ');
+  await page.click('#action');
+  await page.locator('#scene[data-phase=sailing]').waitFor();
+  assert.equal(await page.innerText('#weather-label'),sky+' · '+speed);
+  assert.ok((await page.innerText('#wind-heading')).startsWith(direction));
+});
+
+test('全球通航后能领帆、购买本地特供、查看世界总览与预约渡客',async t=>{
+  const w=harbor('潮门港'),p=w.progress;
+  for(const r of oceanRegions){
+    if(!p.visited.includes(r.id))p.visited.push(r.id);
+    for(const e of r.exits)observe(p,r.id,e.point);
+  }
+  for(const lamp of oceanLights)p.lights[lamp]='lit';
+  const page=await open(t,w);
+  await page.click('#shipping-badge');
+  await page.getByRole('button',{name:'领取潮门青帆'}).click();
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('fog-harbor-world-v1')!).progress.trade?.sail);
+  assert.equal((await saved(page)).progress.trade?.sail,'内湾诸港');
+  await page.click('#station-shop');
+  await page.click('#shop-filters [value=chart]');
+  assert.equal(await page.isVisible('#shop-special'),false);
+  await page.click('#shop-filters [value=gear]');
+  const before=(await saved(page)).ship.coins;
+  await page.click('#bundle-buy');
+  await page.waitForFunction(n=>JSON.parse(localStorage.getItem('fog-harbor-world-v1')!).ship.coins!==n,before);
+  assert.equal((await saved(page)).ship.coins,before-5);
+  await page.keyboard.press('m');
+  await page.click('#atlas-world');
+  assert.match(await page.innerText('#atlas-network'),/全球通航 · 40 条邮路.*\n26 片海区全亮 · 4 区庆典/);
+  await page.keyboard.press('m');
+  await page.click('#station-overview');
+  await page.click('#ferry-book');
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('fog-harbor-world-v1')!).ship.voyage.requests?.ferry===2);
+  await page.reload();
+  await page.click('#continue-game:enabled');
+  await page.locator('#ferry-book').waitFor();
+  assert.equal(await page.innerText('#ferry-book'),'取消渡客预约');
+  await page.click('#action');
+  await page.click('#depart-skip');
+  await page.locator('#scene[data-phase=sailing]').waitFor();
+  assert.match(await page.innerText('#aboard'),/^2\//);
+});
+
+test('友岛续航后按 G 接残图，查海区图并在 J 中看气象员和放弃委托',async t=>{
+  const w=harbor('潮门港'),{ship:s,progress:p}=w;
+  p.visited.push('北汊水道');p.crossings.push('北风灯');p.lights['北风灯']='lit';
+  const id='潮门湾/raft/5';
+  p.rescued.push(id);
+  Object.assign(s,{phase:'ashore',berth:'青帆集',latch:'青帆集',point:[1500,1400],anchorUntil:60000,aboard:1});
+  observe(p,s.region,s.point);
+  s.voyage.requests={riders:[{id}],offer:{point:[1535,1400],until:45000,
+    job:{kind:'chart',center:[1750,1400],point:[1650,1400]}}};
+  const page=await open(t,w);
+  await page.getByRole('button',{name:'返回船上',exact:true}).click();
+  await page.getByRole('button',{name:'离岸续航',exact:true}).click();
+  await page.locator('#order-action:enabled').waitFor();
+  await page.keyboard.press('g');
+  assert.match(await page.innerText('#order-detail'),/圈心西侧/);
+  await page.keyboard.press('m');
+  await page.locator('#atlas-dialog').waitFor();
+  assert.match(await page.innerText('#atlas-selection'),/寻找补给点.*圈心西侧/);
+  await page.keyboard.press('m');
+  await page.keyboard.press('j');
+  assert.match(await page.innerText('#crew-detail'),/北汊水道入口/);
+  assert.match(await page.innerText('#order-log'),/寻找补给点/);
+  await page.click('#order-abandon');
+  assert.equal(await page.isVisible('#order-log'),false);
+  await page.keyboard.press('j');
+  assert.equal(await page.isVisible('#sea-order'),false);
+});

@@ -12,6 +12,8 @@ import { creditQuestRewards, normalizeQuestLog } from './quests.ts';
 import { resupplySlot } from './resupply.ts';
 import { outerChapters, restoreDispatch } from './outer-chapters.ts';
 import { restorePost } from './post.ts';
+import { restoreShipping } from './shipping.ts';
+import { restoreRequests } from './sea-requests.ts';
 import { blueprintPagePrice, chartFragmentPrice, grapplePrice } from './shop-ledger.ts';
 import { blueprintIds, blueprints, collectFragment, isBlueprint, localBlueprints, shipLimit, syncFittings, upgradeTracks } from './ship-upgrades.ts';
 import { cleanMarkers, hasChartedWorld } from './survey.ts';
@@ -57,6 +59,7 @@ function validPassageEvent(event:PassageEvent,r:Region,ms:number) {
   if(net===undefined)return true; // Older nets have only a center point.
   const rules=netRules(r.id);
   if(event.kind!=='net'||!object(net)||!finite(net.angle)||net.halfLength!==rules.halfLength||
+    net.lookout!==undefined&&(!finite(net.lookout)||net.lookout<155||net.lookout>300)||
     net.hit!==undefined&&typeof net.hit!=='boolean')return false;
   return event.expiresAt>ms&&event.expiresAt<=Number.MAX_SAFE_INTEGER&&event.expiresAt<=ms+(net.hit?rules.durationMs:passageLifetimeMs)&&
     pointInRegion(netPoint(event.point,net.angle,-net.halfLength),r)&&pointInRegion(netPoint(event.point,net.angle,net.halfLength),r);
@@ -320,6 +323,10 @@ function parseWorld(raw:string|null):World|null {
     if(object(p.pilotLessons))p.pilotLessons=Object.fromEntries(Object.entries(p.pilotLessons!).filter(([,seen])=>seen===true));
     else delete p.pilotLessons;
     const intro=p.pilotIntroPending;
+    // The first chart is now taught only in port. Resume at the next live lesson.
+    const previousLesson:unknown=p.firstSailLesson;
+    if(previousLesson==='chart')p.firstSailLesson='rescue';
+    if(p.tutorial||!['helm','rescue'].includes(p.firstSailLesson??''))delete p.firstSailLesson;
     if(p.tutorial||p.pilotLessons?.outfit||(intro!==true&&intro!=='station'&&intro!=='atlas'&&intro!=='outfit')){
       delete p.pilotIntroPending;
     }else p.pilotLessons??={};
@@ -331,6 +338,8 @@ function parseWorld(raw:string|null):World|null {
     p.quests=normalizeQuestLog(p.quests);
     restorePost(w);
     restoreDispatch(w);
+    restoreShipping(p,p.trade);
+    restoreRequests(w);
     creditQuestRewards(w);
     issueStarterGear(w);
     syncFittings(w);
@@ -442,7 +451,7 @@ export function loadWorld(store:Storage,onUnsaved?:()=>void):World {
     let saved=automatic;
     const island=islandSnapshot(base.manual,automatic.id);
     if(!canStoreWorld(saved)){
-      // A new seed is assigned at each departure. An island from an older voyage predates this port.
+      // Matching seeds identify the same voyage in legacy offshore snapshots.
       if(island&&island.ship.lastPort===automatic.ship.lastPort&&island.ship.seed===automatic.ship.seed){
         saved=island;
         if(automatic.ship.voyage.ms>=island.ship.voyage.ms)restoreIslandProgress(saved,automatic);

@@ -1,5 +1,5 @@
 import { gear } from '../game/campaign.ts';
-import { regions, village } from './atlas.ts';
+import { finaleLead } from './itineraries.ts';
 import { islandQuestHint, islandQuests } from './island-quests.ts';
 import { hazardousEntryDamage } from './hazardous-seas.ts';
 import { collectDispatch, outerChapters, outerCourse, outerObjectives, seaPermitForHandIn } from './outer-chapters.ts';
@@ -16,23 +16,6 @@ const farPassages=[
   {region:'断桅群礁',port:'避礁埠',direction:'向东',light:'归帆灯'},
   {region:'月牙环礁',port:'外环埠',direction:'向北',light:'月轮灯'},
 ];
-
-// Give one reachable lead from a sea already visited. Opening the journal does
-// not survey a cell or mark a strait as discovered.
-function nextLead(w:World) {
-  const {progress:p}=w;
-  const here=regions[w.ship.region];
-  const known=[here,...oceanRegions.filter(r=>r!==here&&p.visited.includes(r.id))];
-  for(const r of known){
-    const exit=r.exits.find(e=>e.to!==village&&!p.visited.includes(e.to));
-    if(exit)return '从'+r.id+'经'+exit.id+'航口驶入相邻海区。';
-  }
-  for(const r of known){
-    const dark=r.exits.find(e=>e.id!=='引航水道'&&!p.lights[e.id]);
-    if(dark)return '可从'+r.id+'出发，沿'+dark.id+'航口雾前的支线进湾点灯。';
-  }
-  return '在海图上查看已走过的航路。';
-}
 
 type Objective={label:string;value:number;target:number};
 export function westBayHint({progress}:World){
@@ -114,7 +97,7 @@ const chapters:(Chapter|typeof firstPostChapter)[]=[
       const {seas,lights}=worldCoverage(p);
       return [{label:'海区',value:seas,target:oceanRegions.length},{label:'航标',value:lights,target:oceanLights.length}];
     },
-    hint:nextLead,
+    hint:finaleLead,
   },
 ];
 

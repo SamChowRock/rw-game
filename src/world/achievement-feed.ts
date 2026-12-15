@@ -9,7 +9,7 @@ const victoryDetail=`已驶入 ${oceanRegions.length} 片海区，点亮全部 $
 export function victoryRecord(p:Progress):Notice|undefined{
   if(p.won){
     const history=p.originalWorldVictory?'原海图的通关记录已保留。':'';
-    return {title:'点亮全世界',detail:victoryDetail+history+'可以继续探港和救援。'};
+    return {title:'点亮全世界',detail:victoryDetail+history+'按 M 查看全球邮路，回港可领四区船帆、接渡客。可以继续探港和救援。'};
   }
   if(p.originalWorldVictory){
     const {seas,lights}=worldCoverage(p);

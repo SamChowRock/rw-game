@@ -157,6 +157,8 @@ test('sounding follows the heading at the cast and omits cleared reefs',()=>{
 
 test('crossing to another sea clears local marine effects and keeps their sailing cooldowns',()=>{
   const w=withSounding([2999,500],0,village),s=w.ship;
+  // Keep a storm at the mouth from sinking the ship before the cooldown check.
+  s.seed=2;
   w.progress.quests['main-first']='claimed';
   w.progress.aids.push('grapple');s.loadout[1]='grapple';
   s.voyage.passage={random:4,remaining:300,bag:[],recent:[],

@@ -6,6 +6,9 @@ import { distance, harborReef, isShipwright, regions, sight, westBayLamp, within
 import { cellSize, isRescuedRaft, nextKnownExit } from '../world/survey.ts';
 import { activeBearing, keeperRaft, nearbyRaft } from '../world/sailing.ts';
 import { gateTide, linkedTrunks, litTideGate, moonWidth } from '../world/lighthouse.ts';
+import { equippedSail, festivals } from '../world/shipping.ts';
+import { passingShips } from '../world/traffic.ts';
+import { drawSeaOrders } from './sea-orders.ts';
 import { shipLimit } from '../world/ship-upgrades.ts';
 import { missingChartQuest } from '../world/quests.ts';
 import { reefBeacon } from '../world/passage-gear.ts';
@@ -156,22 +159,32 @@ function lantern(c:Pen,x:number,y:number){
   c.fillStyle='#344d49';c.fillRect(-3.5,-22,7,5);c.fillStyle='#f9dd87';c.fillRect(-2,-21,4,3);
   polygon(c,[[-5,-22],[0,-26],[5,-22]],'#a85f46');c.restore();
 }
-function quay(c:Pen,r:Region,place:Place){
-  const polygon=r.land.find(l=>l.id===place.id)?.polygon;
-  if(!polygon)return;
+function quay(c:Pen,r:Region,place:Place,festival?:string){
+  const coast=r.land.find(l=>l.id===place.id)?.polygon;
+  if(!coast)return;
   // The first edge follows the actual quay, including west/east facing ports.
-  const a=polygon[0],b=polygon[1],angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
+  const a=coast[0],b=coast[1],angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
   c.save();c.rotate(angle);
   c.fillStyle='#423e30';c.fillRect(-14,-7,29,7);
   c.fillStyle='#cead7c';c.fillRect(-14,-6,29,5);
   for(let x=-13;x<15;x+=4){line(c,[[x,-6],[x,-1]],'#987954',.8);}
   c.restore();
-  const cx=polygon.reduce((sum,p)=>sum+p[0],0)/polygon.length-place.point[0];
-  const cy=polygon.reduce((sum,p)=>sum+p[1],0)/polygon.length-place.point[1];
+  const cx=coast.reduce((sum,p)=>sum+p[0],0)/coast.length-place.point[0];
+  const cy=coast.reduce((sum,p)=>sum+p[1],0)/coast.length-place.point[1];
   line(c,[[0,0],[cx*.35,cy*.35],[cx-8,cy+4],[cx+10,cy-6]],'#d2c59a',3);
   cottage(c,cx-9,cy+2,1.05);cottage(c,cx+9,cy-7,.8);
   if(place.kind==='port'||place.address==='tower')lantern(c,cx*.56+6,cy*.56+3);
   if(place.kind==='port')cottage(c,cx+4,cy+11,.65);
+  if(festival){
+    // Suspend the regatta flags above the cottages, away from the berth.
+    const y=cy-22;
+    for(const x of [cx-22,cx+22])line(c,[[x,y+17],[x,y-2]],'#6c4e3d',1.5);
+    line(c,[[cx-22,y],[cx,y+4],[cx+22,y]],'#ffecba');
+    for(let i=-3;i<=3;i++){
+      const x=cx+i*6,top=y+4-Math.abs(i);
+      polygon(c,[[x-3,top],[x+3,top],[x,top+6]],i%2?festival:'#ffcf66');
+    }
+  }
 }
 function label(c:Pen,text:string,x:number,y:number,scale:number){
   c.save();c.translate(x,y);c.scale(1/scale,1/scale);
@@ -186,7 +199,8 @@ function site(c:Pen,w:World,r:Region,p:Place,scale:number,rescueTarget:Place|und
   let offset=19,caption=placeName(p,r,w.progress);
   switch(p.kind){
     case 'island':case 'port':case 'pirate':case 'fort':{
-      quay(c,r,p);
+      const festival=p.kind==='port'?festivals(w.progress).find(f=>f.group===r.group&&f.open):undefined;
+      quay(c,r,p,festival?.color);
       if(p.kind==='island')flag(c,false);
       if(p.kind==='pirate'||p.kind==='fort'){
         if(hostileShore(s,p)){
@@ -381,13 +395,49 @@ function drawLampWaters(c:Pen,w:World,r:Region,scale:number,seconds:number){
   c.restore();
 }
 
-function hull(c:Pen,x:number,y:number,angle:number,enemy:boolean){
+function drawShipping(c:Pen,w:World,seconds:number){
+  for(const {kind,point,heading,opacity} of passingShips(w,seconds)){
+    const mail=kind==='mail';
+    c.save();c.translate(...point);c.rotate(heading);c.globalAlpha*=opacity*.9;
+    if(mail)c.scale(.82,.82);
+    for(const side of [-1,1]){
+      line(c,[[-6,side*3],[-14,side*5],[-23,side*9]],'#b9e4db99');
+    }
+    const hull=outline([[-10,-4],[-4,-5],[6,-4],[12,0],[6,4],[-4,5],[-10,4]]);
+    c.fillStyle=mail?'#2e8b89':'#a36d49';c.fill(hull);
+    c.strokeStyle='#203c41';c.lineWidth=1.3;c.stroke(hull);
+    if(mail){
+      c.fillStyle='#ffe9ab';c.fillRect(-7,-3,10,6);
+      line(c,[[-7,-3],[-2,1],[3,-3]],'#915636',1.1);
+      polygon(c,[[3,-5],[9,0],[3,3]],'#f7faf0');
+    }else{
+      for(const x of [-8,-2]){
+        c.fillStyle='#e2b775';c.fillRect(x,-3,5,6);
+        line(c,[[x,-2],[x+5,2]],'#8c613b');
+      }
+      polygon(c,[[3,-8],[10,0],[3,4]],'#df9764');
+      line(c,[[3,-5],[7,-3]],'#ffe5ac',1.2);
+    }
+    c.restore();
+  }
+}
+
+function hull(c:Pen,x:number,y:number,angle:number,enemy:boolean,sail?:ReturnType<typeof equippedSail>){
   c.save();c.translate(x,y);c.rotate(angle);
   const hull=outline([[-12,-5],[-2,-6],[8,-5],[17,0],[8,5],[-2,6],[-12,5],[-14,0]]);
   c.fillStyle=enemy?'#263739':'#bd7958';c.fill(hull);c.strokeStyle='#242f31';c.lineWidth=1.6;c.stroke(hull);
   polygon(c,[[-10,-3],[5,-4],[12,0],[5,4],[-10,3]],enemy?'#625a4e':'#eacb94');
-  polygon(c,[[1,-9],[9,0],[-6,-1]],enemy?'#2f3433':'#fff3ce');
-  polygon(c,[[-5,1],[5,1],[-2,7]],enemy?'#444744':'#e3e4cc');
+  polygon(c,[[1,-9],[9,0],[-6,-1]],enemy?'#2f3433':sail?.color??'#fff3ce');
+  polygon(c,[[-5,1],[5,1],[-2,7]],enemy?'#444744':sail?.color??'#e3e4cc');
+  if(sail){
+    const ink='#24435c';
+    if(sail.group==='内湾诸港')line(c,[[-2,-2],[1,-4],[3,-2],[5,-3]],ink,1.1);
+    if(sail.group==='北岸峡湾')polygon(c,[[-2,-2],[1,-7],[4,-2]],ink);
+    if(sail.group==='东部外海')polygon(c,[[2,-7],[-1,-3],[2,-3],[1,-1],[5,-4],[2,-4]],ink);
+    if(sail.group==='南部群岛')ring(c,2,-3.6,1.6,'#ffe9a6',1,true);
+    line(c,[[-8,0],[-9,-9]],'#564237',1.1);
+    polygon(c,[[-9,-9],[-17,-8],[-14,-6],[-17,-4],[-9,-5]],sail.color);
+  }
   line(c,[[0,-7],[0,5]],'#705d43');c.restore();
 }
 
@@ -745,7 +795,7 @@ function actionEffects(c:Pen,w:World,wind:Weather){
   if(s.voyage.towedSurvivor)towDinghy(c);
   if(s.shield||s.charge||(s.phase==='sailing'&&s.anchorUntil>now))ring(c,0,0,20,s.charge?'#fbd47c':'#abe6d4',1.6);
   if(s.escort)polygon(c,[[-14,13],[-18,17],[-24,16],[-19,13],[-20,11]],'#8fcacb');
-  c.restore();hull(c,x,y,s.heading,false);
+  c.restore();hull(c,x,y,s.heading,false,equippedSail(w.progress));
 }
 
 function drawSounding(c:Pen,s:Ship,r:Region,scale:number){
@@ -941,6 +991,7 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
     }
     c.restore();
     drawLinkedLights(c,w,r,seconds);
+    drawShipping(c,w,seconds);
     drawLampWaters(c,w,r,scale,seconds);
     c.setLineDash([2,6]);ring(c,...s.point,sight,'#d9ead78f',.9);c.setLineDash([]);
     if(sightedHarborReef(w)!==undefined)label(c,'封港礁',...harborReef.point,scale);
@@ -953,7 +1004,7 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
       if(intersects(v,x-margin,y-margin,x+margin,y+margin)&&(remembered||distance(s.point,p.point)<=sight))site(c,w,r,p,scale,rescueTarget,keeper);
     }
     for(const event of s.voyage.passage?.active??[]){
-      if(passageDistance(event,s.point,s.voyage.ms)>sight)continue;
+      if(passageDistance(event,s.point,s.voyage.ms)>(event.net?.lookout??sight))continue;
       if(event.kind==='net'&&event.net)drawFishingNet(c,s,event,scale,seconds);
       else if(event.drift)drawDriftwood(c,s,event,scale,seconds);
       else passageSite(c,event.kind,event.point,scale,seconds,undefined,findPage(w,event));
@@ -965,6 +1016,7 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
       passageSite(c,'fisher',boat.point,scale,seconds,boat.direction);
       c.restore();
     }
+    drawSeaOrders(c,w,scale,seconds);
     drawSeaMonster(c,s,scale,seconds);
     guidance(c,w,scale);actionEffects(c,w,wind);drawGrapple(c,s);
   }

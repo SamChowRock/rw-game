@@ -45,7 +45,8 @@ export function windAt(s:Ship,point:Point) {
 export function windFor(w:World) {
   const s=w.ship;
   const rigSpeed=cruisingSpeed(w.progress);
-  const cruiseSpeed=s.voyage.towedSurvivor?rigSpeed*(1-worldGearTuning.towPenalty/100):rigSpeed;
+  const rescueFactor=s.voyage.towedSurvivor?1-worldGearTuning.towPenalty/100:1;
+  const cruiseSpeed=rigSpeed*rescueFactor*(s.voyage.requests?.job?.kind==='tow' ? .8 : 1);
   const fullDrive=cruiseSpeed*(s.boostUntil>s.voyage.ms?fastSail.multiplier:1);
   const wind=windAt(s,s.point);
   const calmSpeed=(s.voyage.calmUntil??0)>s.voyage.ms?wind.clearSpeed:undefined;

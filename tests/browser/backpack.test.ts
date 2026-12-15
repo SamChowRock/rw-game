@@ -248,9 +248,9 @@ for(const deployed of [false,true]){
     w.progress.quests['main-first']='active';
     w.progress.pilotLessons={outfit:true};
     w.ship.point=deployed?[1140,500]:[1350,500];
+    w.ship.seed=17;
     if(deployed)w.ship.loadout[1]='turtle';
     const page=await enterGame(t,w);
-    await page.evaluate(()=>{Math.random=()=>17/0x100000000;});
     await page.click('#action');
     if(deployed){
       await page.click('#use-1');

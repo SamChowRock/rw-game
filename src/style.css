@@ -1,5 +1,6 @@
 @import './port-scenes.css';
 @import './shop.css';
+@import "./voyage.css";
 
 :root{color-scheme:light;--ink:#173e3e;--muted:#526963;--line:#c9d1c4;--paper:#f7f5ed;--teal:#195e59;--serif:"Songti SC","STSong","Noto Serif CJK SC",serif}
 *{box-sizing:border-box}[hidden]{display:none!important}

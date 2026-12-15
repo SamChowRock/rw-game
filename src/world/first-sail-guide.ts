@@ -1,4 +1,4 @@
-import { distance, portLocation, startPort, village } from './atlas.ts';
+import { portLocation, startPort, village } from './atlas.ts';
 import { button, el, write } from './dom.ts';
 import { nearbyRaft } from './sailing.ts';
 import { shipLimit } from './ship-upgrades.ts';
@@ -7,14 +7,20 @@ import type { Progress, World } from './types.ts';
 export type SailLesson=NonNullable<Progress['firstSailLesson']>;
 
 const quay=portLocation(startPort).place.point;
+// Keep the first steering exercise on the water. The seaward leg of the
+// western pier runs due east, so a keyboard correction can be shown directly.
+export function firstHelmAdvice(w:World){
+  const {ship:s,progress:p}=w;
+  if(p.firstSailLesson!=='rescue'||s.phase!=='sailing'||s.region!==village||
+    s.lastPort!==startPort||p.tutorial||s.cruise||s.point[0]>1215)return '';
+  const offset=s.point[1]-quay[1];
+  if(Math.abs(offset)>=15)return offset<0?'偏北了 · 按住 →，短按 ↓ 修回白线':'偏南了 · 按住 →，短按 ↑ 修回白线';
+  return '沿白线按住 →，靠近救生圈接人';
+}
 const lessons={
   helm:{
     title:'把船驶出栈桥',button:'向东掌舵',key:'→',code:'ArrowRight',
     speech:'船长，航线向东。按住右方向键，或点下面的按钮驶出栈桥。留意左上角的航迹，横风会把船吹离航线。松舵后船会滑行一段，再随风漂。',
-  },
-  chart:{
-    title:'在海图上找到船位',button:'打开海图',key:'M',code:'KeyM',
-    speech:'打开海图，找找代表邮船的箭头。看完按 M 或点「收起海图」，沿航线向东掌舵。风把船吹向北时，按住 → 再短按 ↓ 往南修正。',
   },
   rescue:{
     title:'接起遇险者',button:'接人上船',key:'E',code:'KeyE',
@@ -26,7 +32,6 @@ export function sailLessonDue(w:World):SailLesson|undefined {
   const {ship,progress}=w,lesson=progress.firstSailLesson;
   if(!lesson||ship.phase!=='sailing'||ship.lastPort!==startPort||ship.region!==village||progress.tutorial)return;
   if(lesson==='helm')return lesson;
-  if(lesson==='chart'&&distance(ship.point,quay)>=18)return lesson;
   if(lesson==='rescue'&&ship.aboard<shipLimit(w,'berths')&&nearbyRaft(w))return lesson;
 }
 
