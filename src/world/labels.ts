@@ -1,10 +1,10 @@
 import { aids, worldGearTuning, worldItems, type Gear, type Skill } from '../game/campaign.ts';
-import { nextKnownExit, oceanLights, oceanRegions, worldCoverage } from './survey.ts';
+import { destinationRoute, nextKnownExit, oceanLights, oceanRegions, worldCoverage } from './survey.ts';
 import { distance, portLocation, village } from './atlas.ts';
 import { hazardousEntryDamage } from './hazardous-seas.ts';
 import { dangerousSeaClearance } from './outer-chapters.ts';
 import { fastSail } from './ship-upgrades.ts';
-import type { Place, Point, Progress, Region, World } from './types.ts';
+import type { Place, Point, Progress, Region, Ship, World } from './types.ts';
 
 export const seals:Record<Skill,[string,string]>={
   breaker:['同舟共济','在一次交接中送下至少两名乘客。'],
@@ -74,7 +74,9 @@ export function mailCourse(w:World){
   const s=w.ship,port=s.voyage.mailPort;
   if(!port)return '';
   const {region,place}=portLocation(port);
-  const exit=region===s.region?null:nextKnownExit(w.progress,s.region,region);
+  const route=destinationRoute(w.progress,s);
+  const addressed=route?.marker.region===region&&distance(route.marker.point,place.point)<1e-6;
+  const exit=addressed?route.exit:nextKnownExit(w.progress,s.region,region);
   const target=exit??(region===s.region?place:null);
   const address='邮袋 → '+port;
   if(!target)return address+'（'+region+'）';
@@ -82,11 +84,15 @@ export function mailCourse(w:World){
   const leg=exit?'先到'+exit.id+'航口 · ':'';
   return address+' · '+leg+compassName(degrees)+' '+degrees+'° · '+Math.round(distance(s.point,target.point))+' 单位';
 }
-export function destinationBearing(p:Progress,from:string,point:Point){
-  const m=p.markers.find(m=>m.id===p.destination);
-  if(!m)return '';
-  const to=m.region===from?m.point:nextKnownExit(p,from,m.region)?.point;
+export function destinationBearing(p:Progress,ship:Ship):string;
+export function destinationBearing(p:Progress,from:string,point:Point):string;
+export function destinationBearing(p:Progress,ship:Ship|string,origin?:Point){
+  const here=typeof ship==='string'?{region:ship,point:origin!}:ship;
+  const route=destinationRoute(p,here);
+  if(!route)return '';
+  const {marker:m,exit}=route;
+  const to=exit?.point??(m.region===here.region?m.point:null);
   if(!to)return m.label+' · 航路尚未测通';
-  const deg=bearingDegrees(point,to);
-  return '⚑ '+m.label+' · '+compassName(deg)+' '+String(deg).padStart(3,'0')+'°'+(from===m.region?'':'（本区航口）');
+  const deg=bearingDegrees(here.point,to);
+  return '⚑ '+m.label+' · '+compassName(deg)+' '+String(deg).padStart(3,'0')+'°'+(exit?'（'+exit.id+'航口）':'');
 }

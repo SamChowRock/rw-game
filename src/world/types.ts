@@ -45,7 +45,16 @@ export interface ShopBook {
   grappleBought?:true;
   pages:{id:Blueprint;sea:string}[];
 }
+export interface Playtime {
+  totalMs:number;
+  chapters:number[];
+  victoryMs?:number;
+  partial?:true;
+}
+export type Trial='anchor'|'sounding'|'storm';
 export interface Progress {
+  playtime?:Playtime;
+  trials?:Trial[];
   trade?:ShippingState;
   requestDelay?:number;
   tutorial:boolean; visited:string[]; ports:string[]; crossings:string[]; rescued:string[];
@@ -55,6 +64,7 @@ export interface Progress {
   pilotNewSkill?:Aid;
   firstSailLesson?:'helm'|'rescue';
   chartReminderSeen?:true;
+  postReminderSeen?:true;
   sightings:Sighting[];
   lights:Record<string,Rating>; won:boolean; charts:Record<string,Survey>;
   harborReefCleared?:true;
@@ -74,6 +84,8 @@ export interface PirateContact extends Contact {
   nextFireAt?:number; lastRamAt?:number;
 }
 export interface Voyage {
+  log?:{distance:number;coins:number;known:number;rescued:number;from:string;trials:Trial[]};
+  detour?:string;
   requests?:SeaRequests;
   ms:number; score:number; delivered:number; lights:number; groundings:number;
   trim?:{side:-1|0|1;heldMs:number};

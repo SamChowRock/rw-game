@@ -30,7 +30,7 @@ function course(w:World){
     return '就在'+s.lastPort+'办。打开港务所，'+(task.canClaim?'交付「'+task.title+'」并领奖。':'先领取「'+task.title+'」。');
   if(s.supplies<=lowSupplies&&!atShipyard(w))return '还剩 '+s.supplies+' 点补给。'+
     (waterBagAdvice(w)||'先按 M 查已发现的港口，回港补满。路上可用 F 打捞白带补给桶。');
-  const destination=destinationBearing(w.progress,s.region,s.point);
+  const destination=destinationBearing(w.progress,s);
   if(destination)return '你在海图上追踪的目的地是「'+destination+'」。按 M 可以查看或更换标记。';
   if(s.region===village&&!w.progress.tutorial)return '沿西湾主航线向东驶入引航港，抵港后就能交第一章。湾口灯在途中，有守灯人在船上时可以顺路送他回灯台。';
   if(task)return (task.nextStop?'下一站是'+task.nextStop+'。':'')+task.hint;

@@ -1,7 +1,8 @@
 import { actionRadius, village } from './atlas.ts';
 import { button, el, write } from './dom.ts';
 import { sailingForecast } from './forecast.ts';
-import { chooseItinerary, routePlans, routeTip } from './itineraries.ts';
+import { chooseDetour, chooseItinerary, detourPlans, routePlans, routeTip } from './itineraries.ts';
+import { showLogbook, showTimes } from './logbook-ui.ts';
 import { abandonRequest, ferryOffer, handleRequest, hasMeteorologist, passengerSummary, requestCue, toggleFerry } from './sea-requests.ts';
 import { claimSail, equipSail, festivals, seaShipping, shippingReport } from './shipping.ts';
 import type { Progress, World } from './types.ts';
@@ -108,7 +109,11 @@ function showOrder(w:World,lookup:boolean){
 export function createVoyageUI(act:Act){
   const plans=el('voyage-plans');
   const options=[...plans.querySelectorAll('button')];
-  for(const b of options)b.onclick=()=>act(w=>chooseItinerary(w,b.getAttribute('aria-pressed')==='true'?null:b.value));
+  for(const b of options)b.onclick=()=>act(w=>{
+    const id=b.getAttribute('aria-pressed')==='true'?null:b.value;
+    if(w.ship.phase==='sailing')chooseDetour(w,id);
+    else chooseItinerary(w,id);
+  });
   button('ferry-book').onclick=()=>act(toggleFerry);
   button('order-action').onclick=()=>act(handleRequest);
   button('order-abandon').onclick=()=>act(abandonRequest);
@@ -116,12 +121,15 @@ export function createVoyageUI(act:Act){
   let previousFork='',until=0,previousWorld:World|undefined;
   let nextForecast=0;
   return {
+    times:showTimes,
     panel(w:World){
       showWeather(w);
       nextForecast=w.ship.berthMs;
       showFleet(w,act);
-      const choices=routePlans(w);
+      const temporary=w.ship.phase==='sailing';
+      const choices=temporary?detourPlans(w):routePlans(w);
       plans.hidden=!choices.length;
+      write('plans-label',temporary?'临时改道 · 只追踪到下次抵港':'取件航线 · 任选一条追踪');
       for(const [index,item] of choices.entries()){
         const b=options[index];
         b.value=item.id;
@@ -141,6 +149,8 @@ export function createVoyageUI(act:Act){
       this.log(w);
     },
     log(w:World){
+      showTimes(w);
+      showLogbook(w);
       showOrder(w,true);
       const crew=passengerSummary(w);
       const reports=hasMeteorologist(w);
@@ -162,7 +172,7 @@ export function createVoyageUI(act:Act){
       const fork=atSea?routeTip(w):'';
       if(fork!==previousFork||previousWorld!==w){
         previousWorld=w;previousFork=fork;until=s.voyage.ms+14000;
-        write('route-fork',fork);
+        write('route-fork',fork?'取件岔路 · 按 J 比较走法，临时改道':'');
       }
       el('route-fork').hidden=!fork||s.voyage.ms>=until;
       showOrder(w,false);

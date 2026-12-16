@@ -6,7 +6,7 @@ import { compassName } from './labels.ts';
 import { litTideGate } from './lighthouse.ts';
 import { chargedBeacon, harborReefOpen, passageSpare, reefBeacon } from './passage-gear.ts';
 import { stormPassageRisk } from './storm-passage.ts';
-import { chartShowsPlace, nextKnownExit } from './survey.ts';
+import { chartShowsPlace, destinationRoute } from './survey.ts';
 import type { Exit, Point, World } from './types.ts';
 import { windAt } from './wind.ts';
 
@@ -16,9 +16,9 @@ function describe(wind:ReturnType<typeof windAt>){
 
 function knownMouths(w:World){
   const {ship:s,progress:p}=w,r=regions[s.region],known=p.charts[s.region]?.places??[];
-  const destination=p.markers.find(m=>m.id===p.destination);
+  const navigation=destinationRoute(p,s),destination=navigation?.marker;
   const local=destination?.region===s.region?destination.point:undefined;
-  const first=destination?nextKnownExit(p,s.region,destination.region)?.id:trackedItinerary(w)?.nextStop;
+  const first=navigation?navigation.exit?.id:trackedItinerary(w)?.nextStop;
   const mouths:{exit:Exit;name:string}[]=[];
   for(const exit of r.exits){
     if(exit.id==='引航水道'&&p.quests['main-first']!=='claimed')continue;

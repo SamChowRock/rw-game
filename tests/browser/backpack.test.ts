@@ -47,7 +47,7 @@ test('西湾邮埠提示在首航前装护板，航海快捷键可以展开一�
   await page.locator('#quest-dialog').waitFor({state:'hidden'});
   await page.keyboard.press('b');
   await page.locator('#bag-items [data-gear=turtle]').hover();
-  assert.match(await page.getByRole('tooltip').innerText(),/岸炮命中或触礁/);
+  assert.match(await page.getByRole('tooltip').innerText(),/岸炮、海盗炮击或触礁/);
   assert.equal(await page.locator('#equip-0').inputValue(),'turtle');
   await page.locator('#backpack-close').click();
   await page.locator('#action').click();

@@ -3,7 +3,7 @@ import { swellSpeed } from './waves.js';
 import { paintReefWaters } from './chart-ink.ts';
 import { Mesh } from './mesh.js';
 import { distance, harborReef, inPolygon, isShipwright, regions, sight, westBayLamp, withinLane } from '../world/atlas.ts';
-import { cellSize, isRescuedRaft, nextKnownExit } from '../world/survey.ts';
+import { cellSize, destinationRoute, isRescuedRaft } from '../world/survey.ts';
 import { isInletCoast } from '../world/inlets.ts';
 import { activeBearing, keeperRaft, nearbyRaft } from '../world/sailing.ts';
 import { gateTide, linkedTrunks, litTideGate, moonWidth } from '../world/lighthouse.ts';
@@ -936,9 +936,8 @@ function drawGrapple(c:Pen,s:Ship){
 }
 
 function guidance(c:Pen,w:World,scale:number){
-  const s=w.ship,marker=w.progress.markers.find(m=>m.id===w.progress.destination);
-  const destination=marker?.region===s.region?marker.point:
-    marker?nextKnownExit(w.progress,s.region,marker.region)?.point:null;
+  const s=w.ship,navigation=destinationRoute(w.progress,s),marker=navigation?.marker;
+  const destination=navigation?.exit?.point??(marker?.region===s.region?marker.point:null);
   const lamp=activeBearing(w);
   const next=lamp?.via?lamp.via+'航口':lamp?.name;
   for(const [target,color,caption] of [[destination,'#f2cf83',null],[lamp?.point,'#a4e6de',next]] as const){

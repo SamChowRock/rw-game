@@ -3,6 +3,7 @@ import { distance, landAt, regions } from './atlas.ts';
 import { button, choices, el, select, write } from './dom.ts';
 import { lampHints } from './lighthouse.ts';
 import { counts, placeName, sailingTime } from './labels.ts';
+import { supplyProjection } from './logbook.ts';
 import { hostileShore, patrolDispersed } from './pirates.ts';
 import { missingChartHint, missingChartQuest } from './quests.ts';
 import { requestCue } from './sea-requests.ts';
@@ -80,6 +81,7 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
   const nameInput = el<HTMLInputElement>('marker-name');
   const list = el('marker-list');
   const add = button('add-marker');
+  const direct = button('atlas-destination');
   const localView = button('atlas-local');
   const worldView = button('atlas-world');
   const controls = [button('zoom-out'), button('zoom-in')];
@@ -93,7 +95,7 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
   let overviewHits: { id: string; bounds: Bounds }[] = [];
 
   const legend = '➤ 船位　◇ 暗灯　◆ 亮灯　斜纹 雾带　∷ 灯照礁区　□ 未停靠　■ 已停靠　🔧 修船　⚑ 标记';
-  const prompt = '点选已测水面或地标。';
+  const prompt = '点选港口或航标可直接设为目的地，也可标记已测水面。';
   const size = (): Point => [canvas.clientWidth, canvas.clientHeight];
   const cameraKey = () => overview ? '' : chartId;
   const bounds = () => overview ? worldBounds : charts.get(chartId)!.bounds;
@@ -289,6 +291,13 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
     chartText(ctx, '↑ 北', [width - 11, 10], true);
   }
 
+  function selectedMarker(progress:Progress) {
+    if (!selection) return;
+    if (selection.marker) return selection.marker;
+    const point = selection.point;
+    return progress.markers.find(m => m.region === chartId && distance(m.point,point)<1e-6);
+  }
+
   function describeSelection(message?: string) {
     const world = getWorld(), { progress, ship } = world;
     const chart = charts.get(chartId)!;
@@ -300,6 +309,11 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
       if(cue?.stage==='search'||cue?.stage==='target')detail=cue.title+' · '+cue.detail;
     }
     const berth = overview ? undefined : selection?.place;
+    const marker = selectedMarker(progress);
+    const active = !!marker && marker.id === progress.destination;
+    direct.hidden = overview || (!marker && !berth);
+    direct.setAttribute('aria-pressed', String(active));
+    direct.textContent = active ? '取消目的地' : '设为目的地';
     if (!message && berth?.kind === 'pirate') {
       if (!hostileShore(world, berth)) {
         detail += patrolDispersed(progress, berth) ? ' · 灯亮后转为中立，靠岸 −2' : ' · 驻船已沉，靠岸 −2';
@@ -324,13 +338,35 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
     }
     if (!overview && selection) {
       const seconds = knownRouteSeconds(progress, ship, { region: chartId, point: selection.point });
-      if(seconds!==null)detail+=' · 本船常速约 '+sailingTime(seconds);
+      if(seconds!==null)detail+=' · 本船常速约 '+sailingTime(seconds)+' · '+supplyProjection(world,seconds).text;
       else if(berth?.kind!=='seamark')detail+=' · 航路尚未测通';
     }
     write('atlas-selection', detail);
     add.disabled = overview || !selection;
     nameInput.disabled = add.disabled;
   }
+
+  function toggleDestination(marker:Marker) {
+    const {progress,ship}=getWorld();
+    const cancel=progress.destination===marker.id;
+    setDestination(progress,cancel?null:marker.id);
+    ship.cruise=null;
+    onEdit();
+    renderMarkers();
+    const feedback=(cancel?'已取消目的地':'已设为目的地')+'「'+marker.label+'」';
+    describeSelection(selectedMarker(progress)?.id===marker.id?feedback:undefined);
+    paint();
+  }
+
+  direct.onclick=()=>{
+    if(overview||!selection||direct.hidden)return;
+    const {progress}=getWorld();
+    const label=nameInput.value.trim()||(selection.place&&placeName(selection.place,charts.get(chartId)!.region,progress));
+    const marker=selectedMarker(progress)??addMarker(progress,chartId,selection.point,label);
+    if(!marker){describeSelection('此处不能设为目的地');return;}
+    nameInput.value='';
+    toggleDestination(marker);
+  };
 
   function renderMarkers() {
     const { progress } = getWorld();
@@ -357,13 +393,8 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
         placeSelect.focus();
       });
       const destination = control(active ? '取消目的地' : '设为目的地', () => {
-        const world = getWorld();
-        setDestination(world.progress, world.progress.destination === marker.id ? null : marker.id);
-        world.ship.cruise = null;
-        onEdit();
-        renderMarkers();
+        toggleDestination(marker);
         toolbarFor(marker.id)?.querySelector<HTMLButtonElement>('button[aria-pressed]')?.focus();
-        paint();
       });
       destination.setAttribute('aria-pressed', String(active));
       const remove = control('删除', () => {

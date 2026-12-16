@@ -1,4 +1,4 @@
-import {bearing,distance,harborReef,landAt,regions,routeRadius,segmentFraction,sight,village} from './atlas.ts';
+import {bearing,distance,dockRadius,harborReef,landAt,regions,routeRadius,segmentFraction,sight,village} from './atlas.ts';
 import {harborReefOpen} from './passage-gear.ts';
 import {isInletCoast} from './inlets.ts';
 import {cruisingSpeed} from './ship-upgrades.ts';
@@ -57,22 +57,27 @@ export function surveyTile(progress:Progress,r:Region,column:number,row:number,c
     }
   }
   surveyPlaces(progress,r,chart,point=>tile.has(chartKey(r,point)));
+  if(added)routeCache.delete(progress);
   return added;
 }
 export function observe(progress:Progress,id:string,p:Point,radius=sight){
   const r=regions[id];
   if(!r||!progress.visited.includes(id)||!inside(r,p)||!Number.isFinite(radius)||radius<0)return;
   const chart=progress.charts[id]??={cells:{},places:[]};
+  const here=chartKey(r,p);
+  let changed=!chart.cells[here];
   const xmin=Math.max(0,Math.floor((p[0]-radius)/cellSize)),xmax=Math.min(Math.ceil(r.width/cellSize)-1,Math.floor((p[0]+radius)/cellSize));
   const ymin=Math.max(0,Math.floor((p[1]-radius)/cellSize)),ymax=Math.min(Math.ceil(r.height/cellSize)-1,Math.floor((p[1]+radius)/cellSize));
   for(let y=ymin;y<=ymax;y++)for(let x=xmin;x<=xmax;x++){
     const key=x+','+y;
     if(chart.cells[key])continue;
     const center:Point=[(x*cellSize+Math.min((x+1)*cellSize,r.width))/2,(y*cellSize+Math.min((y+1)*cellSize,r.height))/2];
-    if(distance(center,p)<=radius)chart.cells[key]=1;
+    if(distance(center,p)<=radius){chart.cells[key]=1;changed=true;}
   }
-  chart.cells[chartKey(r,p)]=1;
+  chart.cells[here]=1;
+  const known=chart.places.length;
   surveyPlaces(progress,r,chart,point=>distance(point,p)<=radius);
+  if(progress.destination&&(changed||known!==chart.places.length))routeCache.delete(progress);
 }
 function markerSiteName(progress:Progress,region:string,p:Point,existing=false):string|null{
   const r=regions[region],chart=progress.charts[region];
@@ -167,6 +172,13 @@ function join(a:number,b:number,seam?:string){
 function buildGraph(){
   for(const r of Object.values(regions)){
     const segments=r.routes.flatMap(line=>line.slice(1).map((b,i)=>({a:line[i],b,cuts:[0,1]})));
+    // A lane inside the harbor circle is reachable from the quay. Without the
+    // short link a ship can take the pier to the hub, then sail back into port.
+    const quays=r.places.filter(p=>p.kind==='port');
+    for(const {a,b} of segments.slice())for(const {point} of quays){
+      const foot=lerp(a,b,segmentFraction(point,a,b)),gap=distance(foot,point);
+      if(gap>1e-6&&gap<=dockRadius)segments.push({a:point,b:foot,cuts:[0,1]});
+    }
     for(const s of segments){
       const dx=s.b[0]-s.a[0],dy=s.b[1]-s.a[1],len=distance(s.a,s.b);
       if(!len)continue;
@@ -286,14 +298,51 @@ export function knownRoute(progress:Progress,region:string,from:Point,destinatio
   return null;
 }
 
-export function knownRouteSeconds(progress:Progress,from:Location,destination:Location):number|null{
-  const path=knownRoute(progress,from.region,from.point,destination);
-  if(!path)return null;
-  let length=0,previous=from;
-  for(const next of path){
-    // A crossing resets the local coordinates at the other end of the same boundary.
-    if(next.region===previous.region)length+=distance(previous.point,next.point);
-    previous=next;
+// Region coordinates reset at each crossing. The first point on the far
+// shore identifies the same strait in both directions.
+function routeLength(path:Location[]){
+  let length=0;
+  for(let i=1;i<path.length;i++){
+    if(path[i].region===path[i-1].region)length+=distance(path[i-1].point,path[i].point);
   }
-  return length/cruisingSpeed(progress);
+  return length;
+}
+type Navigator=Location & Partial<Pick<Ship,'cruise'>>;
+function activeCourse(ship:Navigator,target:Location){
+  const end=ship.cruise?.at(-1);
+  return end?.region===target.region&&distance(end.point,target.point)<1e-6?ship.cruise:null;
+}
+export function knownRouteSeconds(progress:Progress,from:Navigator,destination:Location):number|null{
+  const path=activeCourse(from,destination)??knownRoute(progress,from.region,from.point,destination);
+  if(!path)return null;
+  return (routeLength(path)+(path.length?distance(from.point,path[0].point):0))/cruisingSpeed(progress);
+}
+
+interface NavigationCache extends Location {
+  marker:Marker; crossings:number; cruise?:Location[]|null; first?:Location;
+  exit:Exit|null; length:number|null;
+}
+const routeCache=new WeakMap<Progress,NavigationCache>();
+
+// The HUD, both maps, the pilot and the weather card share the cruise planner.
+// At sea reuse the active course until the next waypoint. Under manual helm
+// allow at most a quarter chart cell of movement between route searches.
+export function destinationRoute(progress:Progress,ship:Navigator){
+  const marker=progress.markers.find(m=>m.id===progress.destination);
+  if(!marker)return;
+  const {region,point}=ship,cruise=activeCourse(ship,marker);
+  let plan=routeCache.get(progress);
+  if(!plan||plan.marker!==marker||plan.region!==region||plan.crossings!==progress.crossings.length||
+    plan.cruise!==cruise||(cruise?plan.first!==cruise[0]:distance(plan.point,point)>=cellSize/4)){
+    const path=cruise??knownRoute(progress,region,point,marker);
+    const next=path?.find(leg=>leg.region!==region);
+    const exit=next?regions[region].exits.find(e=>e.to===next.region)??null:
+      path?null:nextKnownExit(progress,region,marker.region);
+    const length=path?routeLength(path):null;
+    plan={region,point:[...point],marker,crossings:progress.crossings.length,cruise,exit,length,first:path?.[0]};
+    routeCache.set(progress,plan);
+  }
+  const approach=plan.first?distance(cruise?point:plan.point,plan.first.point):0;
+  const seconds=plan.length===null?null:(plan.length+approach)/cruisingSpeed(progress);
+  return {marker,exit:plan.exit,seconds};
 }

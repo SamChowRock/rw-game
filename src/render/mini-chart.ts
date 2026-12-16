@@ -1,5 +1,5 @@
 import { regions } from '../world/atlas.ts';
-import { cellSize, chartShowsPlace, nextKnownExit } from '../world/survey.ts';
+import { cellSize, chartShowsPlace, destinationRoute } from '../world/survey.ts';
 import type { Point, World } from '../world/types.ts';
 import { chartPlaceName, drawShip, paintWater, placeGlyph } from './chart-ink.ts';
 
@@ -54,9 +54,8 @@ export function createMiniChart(canvas: HTMLCanvasElement, button: HTMLButtonEle
       ctx.fillStyle = place.kind === 'beacon' && progress.lights[place.id] ? '#92521e' : '#174247';
       ctx.fillText(glyph, px, gy);
     }
-    const marker = progress.markers.find(m => m.id === progress.destination);
-    const target = marker?.region === ship.region ? marker.point :
-      marker ? nextKnownExit(progress, ship.region, marker.region)?.point : null;
+    const navigation = destinationRoute(progress, ship), marker = navigation?.marker;
+    const target = navigation?.exit?.point ?? (marker?.region === ship.region ? marker.point : null);
     if (target && marker) {
       const [tx, ty] = project(target);
       // Keep distant destinations visible as an edge flag on the same bearing.

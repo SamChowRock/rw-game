@@ -1,6 +1,7 @@
 import { difficulties, isDifficulty, type Difficulty } from './game/game.ts';
 import { button, el, write } from './world/dom.ts';
 import { savePointName } from './world/harbor.ts';
+import { recoveryInfo, damagedSave } from './world/storage.ts';
 import type { World } from './world/types.ts';
 
 export type MenuPage = 'title' | 'difficulty';
@@ -12,6 +13,8 @@ export function createTitleMenu(navigate: (page: MenuPage) => void, resume: () =
   const form = el<HTMLFormElement>('start-form');
   const continueButton = button('continue-game');
   const newButton = button('choose-game');
+  const recoveryPanel = el('save-recovery');
+  const download = button('export-damaged');
   let displayed: Screen | undefined;
 
   continueButton.onclick = resume;
@@ -43,6 +46,8 @@ export function createTitleMenu(navigate: (page: MenuPage) => void, resume: () =
     root.dataset.page = screen;
     menu.hidden = screen !== 'title';
     form.hidden = screen !== 'difficulty';
+    const recovery = recoveryInfo(world);
+    recoveryPanel.hidden = menu.hidden || !recovery;
     el('title-keys').hidden = menu.hidden;
     if (screen === 'difficulty') {
       if (changed) {
@@ -51,10 +56,28 @@ export function createTitleMenu(navigate: (page: MenuPage) => void, resume: () =
       }
       return;
     }
-    const ship = world.ship;
+    const ship = recovery?.candidate?.ship ?? world.ship;
     continueButton.disabled = ship.phase === 'setup';
     newButton.disabled = false;
-    write('continue-detail', continueButton.disabled ? '暂无航程记录' : '存档点 · ' + savePointName(world) + ' · ' + difficulties[ship.difficulty].name);
+    write('continue-game', recovery?.source === 'backup' ? '恢复备份' : recovery?.source === 'island' ? '恢复旧友岛档' : '继续游戏');
+    write('continue-detail', continueButton.disabled ? (recovery ? '未找到同一局的有效备份' : '暂无航程记录') :
+      '存档点 · ' + (recovery?.place ?? savePointName(world)) + ' · ' + difficulties[ship.difficulty].name);
+    if (recovery) {
+      write('save-recovery-note', recovery.source ?
+        '已找到同一局的' + (recovery.source === 'island' ? '旧友岛档' : '备份') + '。确认恢复后，将从「' + recovery.place + '」继续。' :
+        '已保留现有记录。开始新游戏前需确认替换。');
+      const original = damagedSave(world);
+      download.hidden = original === null;
+      download.onclick = () => {
+        if (original === null) return;
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(new Blob([original], {type:'application/octet-stream'}));
+        link.href = url;
+        link.download = '雾港引航-原始存档.txt';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      };
+    } else download.onclick = null;
     if (changed) (continueButton.disabled ? newButton : continueButton).focus({preventScroll: true});
   };
 }

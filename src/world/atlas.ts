@@ -4,6 +4,7 @@ import type {Exit,Kind,Place,Point,Region,Service,TideGate} from './types.ts';
 
 export const village='西湾新手村',startPort='西湾邮埠',baseSpeed=30,sight=155;
 export const actionRadius=45;
+export const dockRadius=32;
 export const routeRadius=180;
 export const westBayLookout='西湾哨岛';
 export const harborReef={region:'碎浪群礁',port:'浪齿埠',id:'浪齿埠封港礁',point:[1485,1390] as Point,range:90};

@@ -57,9 +57,12 @@ export function braceForPassage(w:World){
 
 // Only an actual storm crossing consumes a draw. Waiting, warnings and
 // rendering never advance the sequence kept in the voyage snapshot.
-export function stormWaveDamage(s:Ship,mouth:Exit,risk:number) {
+export function passageBraced(s:Ship,mouth:Exit){
   const guard=s.voyage.ballastGuard;
-  const braced=guard&&guard.region===s.region&&guard.mouth===mouthId(s,mouth)&&s.voyage.ms<=guard.until;
+  return !!guard&&guard.region===s.region&&guard.mouth===mouthId(s,mouth)&&s.voyage.ms<=guard.until;
+}
+export function stormWaveDamage(s:Ship,mouth:Exit,risk:number) {
+  const braced=passageBraced(s,mouth);
   delete s.voyage.ballastGuard;
   if(!risk)return 0;
   const crossing=(s.voyage.stormPassages??0)+1;

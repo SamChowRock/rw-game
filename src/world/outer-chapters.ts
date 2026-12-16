@@ -1,3 +1,4 @@
+import { distance, regions } from './atlas.ts';
 import type { Progress, QuestDefinition, World } from './types.ts';
 import { routeTip, trackedItinerary } from './itineraries.ts';
 
@@ -99,6 +100,17 @@ export const outerChapters:OuterChapter[]=[
     course:'回风海现已开放。从碎浪群礁或月牙环礁一侧进海，风眼港外当心双岬炮台的连续齐射。在风带里看清红圈再转舵，靠港后从另一侧出海。',
   },
 ];
+
+// A suggested detour should never tell the captain to postpone a chapter requirement.
+const requiredLights=new Set(outerChapters.flatMap(q=>q.checks.filter(c=>c.kind==='lights').flatMap(c=>c.names)));
+export function optionalLights(w:World){
+  const {progress:p,ship:s}=w;
+  if(p.quests['main-far']!=='claimed'||p.quests['main-return-wind']==='claimed'||p.won)return [];
+  const known=p.charts[s.region]?.places;
+  return regions[s.region].places.filter(site=>site.kind==='beacon'&&known?.includes(site.id)&&!p.lights[site.id]&&
+    site.id!=='湾口灯'&&site.id!=='双帆灯'&&!requiredLights.has(site.id))
+    .sort((a,b)=>distance(s.point,a.point)-distance(s.point,b.point)).map(site=>site.name);
+}
 
 const clearances=new Map(outerChapters.flatMap(({hazardousSea,title},i)=>hazardousSea
   ? [[hazardousSea,{chapter:i+5,title,previous:outerChapters[i-1]?.id??'main-far'}] as const]:[]));

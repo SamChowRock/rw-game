@@ -3,6 +3,7 @@ import { isDifficulty, type Difficulty } from '../game/game.ts';
 import { mailReward, resalePrice } from '../game/islands.ts';
 import { distance, harborReef, portLocation, regions, startPort, westBayLamp } from './atlas.ts';
 import { recordIslandQuest } from './island-quests.ts';
+import { completeVoyageLog, startVoyageLog } from './logbook.ts';
 import { collectFirstLetter } from './post.ts';
 import { collectDispatch } from './outer-chapters.ts';
 import { harborReefOpen } from './passage-gear.ts';
@@ -54,6 +55,7 @@ export function newWorld(difficulty?:Difficulty):World {
 export function startGame(w:World,difficulty:unknown) {
   if(w.ship.phase!=='setup'||!isDifficulty(difficulty))return false;
   w.ship.difficulty=difficulty;
+  w.progress.playtime={totalMs:0,chapters:[]};
   w.ship.phase='port';
   w.progress.pilotIntroPending=true;
   w.progress.pilotLessons={};
@@ -99,6 +101,7 @@ export function depart(w:World) {
   resetTransient(s);
   Object.assign(s,{voyage:voyage(),phase:'sailing',resume:'sailing',berth:null,latch:s.lastPort,
     settlement:null,message:'已从'+s.lastPort+'解缆。'});
+  startVoyageLog(w);
   if(ferry){
     s.voyage.requests={ferry};
     s.aboard=ferry;
@@ -123,6 +126,7 @@ function tieUp(w:World,id:string) {
   delete s.voyage.grappleMarker;
   delete s.voyage.sounding;
   delete s.voyage.requests;
+  delete s.voyage.detour;
   // Draw once at check-in. The port snapshot and its next departure share the forecast.
   Object.assign(s,{region,point:[...place.point],phase:'port',resume:'sailing',berth:id,lastPort:id,seed:newSeed(),
     latch:null,hp:shipLimit(w,'hull'),supplies:shipLimit(w,'supplies'),used:0});
@@ -216,8 +220,9 @@ export function arrive(w:World,id:string) {
   if(!p.ports.includes(id))p.ports.push(id);
   if(id==='引航港')p.tutorial=true;
   tieUp(w,id);recordIslandQuest(w,'arrive',id);
+  const trials=completeVoyageLog(w);
   const pages=creditQuestPages(w);
-  s.message='抵达'+id+'，船体已修复，补给已装满。'+mailReceipt(s.settlement)+delivery+collectFirstLetter(w)+collectDispatch(w)+pages.join('');return true;
+  s.message='抵达'+id+'，船体已修复，补给已装满。'+trials+mailReceipt(s.settlement)+delivery+collectFirstLetter(w)+collectDispatch(w)+pages.join('');return true;
 }
 
 function island(w:World):Place|undefined {

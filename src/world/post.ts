@@ -38,6 +38,17 @@ export function collectFirstLetter(w:World){
 export function canChoosePostRoute(w:World){
   return w.ship.phase==='port'&&w.progress.quests[firstPostChapter.id]==='active'&&!w.progress.firstPost;
 }
+// Chart commissions and mail are independent. Remind the captain while the
+// first letter is still within reach, without silently committing to a route.
+export function firstLetterOffer(w:World){
+  const {progress:p,ship:s}=w;
+  if(s.phase!=='port'||p.quests['main-inner']!=='claimed'||p.quests[firstPostChapter.id])return '';
+  const choices=postRoutes.filter(r=>r.home===s.berth);
+  if(!choices.length)return '';
+  const paired=choices.find(r=>p.quests['route-'+r.id]==='active');
+  return paired?'选'+paired.name+'邮路，就能在'+s.berth+'取信。去'+paired.lamp+'绘图时可顺路送到'+paired.port+'。':
+    '这里能取'+choices.map(r=>r.name).join('或')+'邮路的首封信。选好邮路再走，可少跑一趟。';
+}
 export function choosePostRoute(w:World,id:string){
   const route=postRoutes.find(option=>option.id===id);
   if(!route||!canChoosePostRoute(w))return false;

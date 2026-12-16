@@ -10,6 +10,7 @@ import { validDriftwood } from './driftwood.ts';
 import { creditAwards, fit, issueStarterGear, newWorld, passengerCount, returnToLastPort, savePointName, settlePortVoyage, slotCapacity, spareItemCount, stockFastSails } from './harbor.ts';
 import { grappleMarkerMs, netPoint, netRules, passageCatalog, passageFamilies, passageLifetimeMs, stockCargo, type PassageEvent, type PassageState, type Sighting } from './passage-events.ts';
 import { creditQuestRewards, normalizeQuestLog } from './quests.ts';
+import { cleanPlaytime, restoreLogbook } from './logbook.ts';
 import { resupplySlot } from './resupply.ts';
 import { outerChapters, restoreDispatch } from './outer-chapters.ts';
 import { restorePost } from './post.ts';
@@ -21,6 +22,7 @@ import { cleanMarkers, hasChartedWorld } from './survey.ts';
 import type { Point, Region, Ship, ShopBook, World } from './types.ts';
 
 const autoKey='fog-harbor-world-v1', islandKey='fog-harbor-world-island-v1';
+const backupKey='fog-harbor-world-backup-v1', identityKey='fog-harbor-world-id', clockKey='fog-harbor-world-clock-v1';
 const migratedKey='fog-harbor-world-migrated', legacyKey='fog-harbor-logbook-v1';
 const places=Object.values(regions).flatMap(r=>r.places);
 const portIds=new Set(places.filter(p=>p.kind==='port').map(p=>p.id));
@@ -296,7 +298,7 @@ function restoreWorldVictory(w:World){
   }
   p.won=complete;
 }
-function parseWorld(raw:string|null):World|null {
+function parseWorld(raw:string|null,clock?:string|null):World|null {
   if(!raw)return null;
   try {
     const w=JSON.parse(raw) as World,p=w.progress;
@@ -315,6 +317,7 @@ function parseWorld(raw:string|null):World|null {
     restoreOldPatrols(w.ship);
     if(object(w.ship.inventory)&&w.ship.inventory.waterBag===undefined)w.ship.inventory.waterBag=0;
     if(!validShip(w))return null;
+    if(clock)restoreClock(w,clock);
     restorePatrols(w.ship);
     if(!count(w.ship.patchLimit,worldGearTuning.patchLimit)||!w.ship.patchLimit)delete w.ship.patchLimit;
     restoreSlotReserves(w);
@@ -350,6 +353,7 @@ function parseWorld(raw:string|null):World|null {
     // The first chart is now taught only in port. Resume at the next live lesson.
     const previousLesson:unknown=p.firstSailLesson;
     if(p.chartReminderSeen!==true)delete p.chartReminderSeen;
+    if(p.postReminderSeen!==true)delete p.postReminderSeen;
     if(previousLesson==='chart')p.firstSailLesson='rescue';
     if(p.tutorial||!['helm','rescue'].includes(p.firstSailLesson??''))delete p.firstSailLesson;
     if(p.tutorial||p.pilotLessons?.outfit||(intro!==true&&intro!=='station'&&intro!=='atlas'&&intro!=='outfit')){
@@ -361,6 +365,7 @@ function parseWorld(raw:string|null):World|null {
     p.sightings=readSightings(p.sightings);
     restoreWorldVictory(w);
     p.quests=normalizeQuestLog(p.quests);
+    restoreLogbook(w);
     restorePost(w);
     restoreDispatch(w);
     restoreShipping(p,p.trade);
@@ -387,6 +392,8 @@ function restoreIslandProgress(island:World,current:World){
   const knownBlueprints=new Set([...current.progress.blueprints,...island.progress.blueprints]);
   const rescued=mergeRescues(current.progress.rescued,island.progress.rescued);
   const islandShop=island.progress.shop;
+  // Like quest rewards, trial coins earned since this snapshot follow the world record.
+  island.ship.coins+=current.progress.trials?.filter(id=>!island.progress.trials?.includes(id)).length??0;
   island.progress=structuredClone(current.progress);
   if(islandShop.grappleBought)island.progress.shop.grappleBought=true;
   island.progress.blueprints=[...knownBlueprints];
@@ -421,18 +428,105 @@ function migrate(store:Storage,w:World) {
     if(count(score))w.progress.practice[mode]=score;
   }
 }
-// A loaded ship may write only the pair of snapshots it actually observed.
+// A loaded ship may write only the snapshots it actually observed.
 // Keeping the original strings also accepts the original unversioned save format.
 type Baseline={auto:string|null;manual:string|null};
 const baselines=new WeakMap<World,Baseline>();
-function snapshots(store:Storage):Baseline {return {auto:read(store,autoKey),manual:read(store,islandKey)};}
+function snapshots(store:Storage):Baseline {
+  // A storage access error is not an empty slot. Let the session fall back to memory.
+  return {auto:store.getItem(autoKey),manual:store.getItem(islandKey)};
+}
+function matches(base:Baseline,latest:Baseline){
+  // Foreground time alone does not give one tab ownership of the voyage.
+  return base.auto===latest.auto&&base.manual===latest.manual;
+}
+
+// While waiting for wind only these timers move. Keep the large charts and inventory
+// out of the periodic write. A normal save folds the timers back into the ship.
+function restoreClock(w:World,raw:string) {
+  const s=w.ship;
+  try {
+    const c=JSON.parse(raw);
+    if(c?.id!==w.id||c.seed!==s.seed||c.berth!==s.berth||c.voyageMs!==s.voyage.ms)return;
+    if(s.phase==='ashore'&&finite(c.berthMs)&&c.berthMs<=Number.MAX_SAFE_INTEGER&&c.berthMs>=s.berthMs)s.berthMs=c.berthMs;
+    const latest=cleanPlaytime(c.playtime),time=cleanPlaytime(w.progress.playtime);
+    if(latest&&latest.totalMs>(time?.totalMs??-1)){
+      // Winning is progress, not a timer-only event.
+      if(time?.victoryMs===undefined)delete latest.victoryMs;
+      else latest.victoryMs=time.victoryMs;
+      w.progress.playtime=latest;
+    }
+  }catch{/* A damaged clock should not invalidate an otherwise usable save. */}
+}
+export function saveClock(store:Storage,w:World) {
+  if(recoveries.has(w)||!savePointName(w)||!isCurrentWorld(store,w))return false;
+  const base=baselines.get(w),s=w.ship;
+  if(!base?.auto)return false;
+  const latest=read(store,clockKey);
+  if(latest)restoreClock(w,latest);
+  const clock=JSON.stringify({id:w.id,seed:s.seed,berth:s.berth,voyageMs:s.voyage.ms,berthMs:s.berthMs,playtime:w.progress.playtime});
+  return clock===latest||write(store,clockKey,clock);
+}
+function writeAuto(store:Storage,w:World,raw:string) {
+  if(!write(store,autoKey,raw))return false;
+  try {store.removeItem(clockKey);}catch{/* Mismatched or older clocks are ignored. */}
+  // Remember the active world independently, even if the primary JSON later
+  // becomes unreadable. A backup failure must not invalidate a working save.
+  const previous=read(store,identityKey);
+  write(store,identityKey,w.id);
+  if(!write(store,backupKey,raw)&&previous!==w.id){
+    try {store.removeItem(backupKey);}catch{/* Recovery checks the world id too. */}
+  }
+  return true;
+}
+
+type Recovery={source?:'backup'|'island';place?:string;candidate?:World};
+const recoveries=new WeakMap<World,Recovery>();
+export function recoveryInfo(w:World){return recoveries.get(w);}
+export function damagedSave(w:World){return recoveries.has(w)?baselines.get(w)?.auto??null:null;}
+
+function findRecovery(store:Storage,base:Baseline):Recovery {
+  let id=read(store,identityKey);
+  try {
+    const header=JSON.parse(base.auto??'null');
+    if(string(header?.id)&&header.id)id=header.id;
+  }catch{/* Use the independent identity when the JSON cannot be read. */}
+  if(!id)return {};
+  const backup=parseWorld(read(store,backupKey),read(store,clockKey));
+  const validBackup=backup?.id===id&&savePointName(backup);
+  const candidate=validBackup?backup:islandSnapshot(base.manual,id);
+  if(!candidate)return {};
+  restorePassage(candidate);
+  candidate.ship.helm=null;
+  return {source:validBackup?'backup':'island',place:savePointName(candidate)!,candidate};
+}
+
+// Only an explicit restore or new game can replace an unreadable record.
+// Keep the exact original bytes first, even if the chosen replacement fails.
+function archiveDamaged(store:Storage,base:Baseline) {
+  if(base.auto===null)return true;
+  const prefix='fog-harbor-world-damaged/';
+  // Repeated attempts after a quota error should not fill storage with copies.
+  for(let i=0;i<store.length;i++){
+    const key=store.key(i);
+    if(key?.startsWith(prefix)&&read(store,key)===base.auto)return true;
+  }
+  return write(store,prefix+(globalThis.crypto?.randomUUID?.()??Date.now()+'-'+Math.random()),base.auto);
+}
+export function recoverWorld(store:Storage,current:World):World|null {
+  const recovery=recoveries.get(current),base=baselines.get(current);
+  if(!recovery?.candidate||!base||!isCurrentWorld(store,current)||!archiveDamaged(store,base))return null;
+  const w=recovery.candidate;
+  baselines.set(w,base);
+  if(!saveWorld(store,w))return null;
+  return w;
+}
 // pagehide cannot await an origin lock. Each closing page leaves its own
 // conditional write for the next locked reader/writer, without touching the save.
 const handoffPrefix='fog-harbor-world-exit/';
 const staged=new WeakMap<World,{key:string;raw:string}>();
-function matches(base:Baseline,latest:Baseline){return base.auto===latest.auto&&base.manual===latest.manual;}
 export function stageWorldOnExit(store:Storage,w:World) {
-  if(!canStoreWorld(w))return false;
+  if(recoveries.has(w)||!canStoreWorld(w))return false;
   const base=baselines.get(w);
   if(!base||!base.auto||!matches(base,snapshots(store)))return false;
   const raw=JSON.stringify(w);
@@ -455,7 +549,7 @@ function settleHandoffs(store:Storage) {
       const entry=JSON.parse(read(store,key)??'null');
       if(entry?.base?.auto&&matches(entry.base,snapshots(store))){
         const ship=parseWorld(entry.raw);
-        if(ship&&canStoreWorld(ship)&&ship.id===parseWorld(entry.base.auto)?.id&&!write(store,autoKey,entry.raw))continue;
+        if(ship&&canStoreWorld(ship)&&ship.id===parseWorld(entry.base.auto)?.id&&!writeAuto(store,ship,entry.raw))continue;
       }
     }catch{/* Discard an incomplete record. */}
     try {store.removeItem(key);}catch{/* A committed snapshot no longer matches its own baseline. */}
@@ -471,7 +565,9 @@ export function isCurrentWorld(store:Storage,w:World) {
 }
 export function loadWorld(store:Storage,onUnsaved?:()=>void):World {
   settleHandoffs(store);
-  const base=snapshots(store),automatic=parseWorld(base.auto);
+  let base:Baseline;
+  try {base=snapshots(store);}catch{onUnsaved?.();return newWorld();}
+  const automatic=parseWorld(base.auto,read(store,clockKey));
   if(automatic){
     let saved=automatic;
     const island=islandSnapshot(base.manual,automatic.id);
@@ -491,17 +587,29 @@ export function loadWorld(store:Storage,onUnsaved?:()=>void):World {
     return saved;
   }
   const w=newWorld();baselines.set(w,base);
+  if(base.auto!==null||read(store,backupKey)!==null||base.manual!==null){
+    recoveries.set(w,findRecovery(store,base));
+    return w;
+  }
   if(!read(store,migratedKey)) migrate(store,w);
   if(saveWorld(store,w))write(store,migratedKey,'1');
   else onUnsaved?.();
   return w;
 }
-function commit(store:Storage,w:World,slot:keyof Baseline) {
-  if(!isCurrentWorld(store,w))return false;
+function commit(store:Storage,w:World,slot:'auto'|'manual') {
+  if(recoveries.has(w)||!isCurrentWorld(store,w))return false;
   const base=baselines.get(w)??{auto:null,manual:null};
+  const clock=slot==='auto'?read(store,clockKey):null;
+  if(clock)restoreClock(w,clock);
   const raw=JSON.stringify(w);
-  if(raw!==base[slot]&&!write(store,slot==='auto'?autoKey:islandKey,raw))return false;
-  baselines.set(w,{...base,[slot]:raw});return true;
+  if(slot==='auto'){
+    if((raw!==base.auto||clock)&&!writeAuto(store,w,raw))return false;
+    baselines.set(w,{...base,auto:raw});
+  }else {
+    if(raw!==base.manual&&!write(store,islandKey,raw))return false;
+    baselines.set(w,{...base,manual:raw});
+  }
+  return true;
 }
 export function saveWorld(store:Storage,w:World){return canStoreWorld(w)&&commit(store,w,'auto');}
 export function saveCheckpoint(store:Storage,w:World) {
@@ -526,7 +634,10 @@ export function resetWorld(store:Storage,current:World,difficulty?:Difficulty):W
 export function resetWorld(store:Storage,current?:World,difficulty?:Difficulty):World|null {
   if(current&&!isCurrentWorld(store,current))return null;
   const w=newWorld(difficulty);
-  baselines.set(w,snapshots(store));
+  const base=snapshots(store);
+  if(current&&recoveries.has(current)&&!archiveDamaged(store,base))return null;
+  if(!current&&base.auto!==null&&!parseWorld(base.auto))return w;
+  baselines.set(w,base);
   if(!saveWorld(store,w))return current?null:w;
   write(store,migratedKey,'1');
   try {store.removeItem(islandKey);}catch{/* A checkpoint from another world is ignored. */}

@@ -19,6 +19,11 @@
         <p id="continue-detail"></p>
         <button id="choose-game" type="button" class="title-choice" disabled>新游戏</button>
       </nav>
+      <section id="save-recovery" aria-labelledby="save-recovery-title" hidden>
+        <strong id="save-recovery-title">自动存档无法读取</strong>
+        <p id="save-recovery-note" role="status"></p>
+        <button type="button" id="export-damaged">下载原始存档</button>
+      </section>
       <form id="start-form" hidden>
         <fieldset class="start-choices" aria-describedby="difficulty-note">
           <legend>航行难度</legend>
@@ -46,6 +51,7 @@
   <div id="supply-pulse" aria-hidden="true" hidden></div>
   <canvas id="hull-damage" aria-hidden="true" hidden></canvas>
   <div class="overlay" id="overlay" hidden><strong id="overlay-title"></strong><span id="overlay-text"></span></div>
+  <div id="danger-cue" hidden><b id="danger-time"></b><span id="danger-action" role="status"></span></div>
   <div class="scene-hud">
     <header class="stage-header">
       <h1>雾港引航</h1><b id="map-title">西湾新手村</b>
@@ -81,6 +87,10 @@
               <span class="underway">对地 <b id="ground-speed"></b> 单位/秒　<b id="speed-trend"></b></span>
               <span class="underway">满帆目标 <b id="full-speed"></b> 单位/秒</span>
             </div>
+            <div id="alert" hidden>
+              <span id="alert-summary" role="status"></span>
+              <button type="button" id="alert-open" aria-controls="alert-details" title="暂停航行，查看海上警报">详情 <kbd>J</kbd></button>
+            </div>
             <div id="destination-compass" class="hud-line" hidden></div>
             <div id="mail-course" class="hud-line" hidden></div>
             <button id="quest-track" class="hud-line" type="button" aria-controls="station-panel" title="查看当前任务" hidden><span id="quest-track-title"></span> <span id="quest-track-progress"></span></button>
@@ -88,7 +98,6 @@
             <div id="route-fork" class="hud-line" hidden></div>
             <div id="crew-line" class="hud-line" hidden></div>
             <output id="bearing-output" class="hud-line"></output>
-            <p id="alert" role="status" hidden></p>
             <p id="context-tip" role="status" hidden><b>引航员</b><span id="context-tip-speech"></span></p>
           </div>
           <aside id="departure-weather" aria-label="出港预报" hidden>
@@ -174,6 +183,10 @@
         </nav>
         <div id="station-scroll" class="station-scroll">
           <div id="pane-overview" class="station-page">
+            <section id="alert-details" class="dispatch-box" hidden>
+              <h3>海上警报</h3>
+              <p id="alert-report"></p>
+            </section>
             <section id="order-log" class="dispatch-box" hidden>
               <h3 id="order-log-title">海上委托</h3>
               <p id="order-log-detail"></p>
@@ -187,6 +200,7 @@
                 <p id="quest-goal"></p>
                 <button id="quest-action" type="button" hidden></button>
                 <p id="quest-hint"></p>
+                <p id="optional-lights" hidden></p>
                 <section id="quest-outposts" aria-label="沿途黑帆前哨" hidden>
                   <div><strong>黑帆前哨</strong><span>点亮一盏灯，前哨转中立，△ 常驻敌岛保留</span></div>
                   <dl id="outpost-states"></dl>
@@ -194,13 +208,29 @@
                 </section>
                 <div id="quest-post-routes" role="group" tabindex="-1" aria-label="选择首封信的邮路" aria-describedby="quest-goal" hidden></div>
                 <div id="voyage-plans" role="group" aria-label="取件航线" hidden>
-                  <strong>取件航线 · 任选一条追踪</strong>
+                  <strong id="plans-label">取件航线 · 任选一条追踪</strong>
                   <button type="button"></button><button type="button"></button>
                 </div>
                 <p id="quest-progress"></p>
                 <div class="quest-payout"><span id="quest-reward"></span><span id="quest-desk"></span></div>
               </article>
               <div id="quest-local" role="group" aria-label="本地可办任务" hidden></div>
+              <section id="trip-report" aria-label="航次结算" hidden>
+                <header><b>航次结算</b><span id="trip-title"></span></header>
+                <dl>
+                  <div><dt>航程</dt><dd id="trip-length"></dd></div>
+                  <div><dt>航行时间</dt><dd id="trip-time"></dd></div>
+                  <div><dt>净收入</dt><dd id="trip-earnings"></dd></div>
+                  <div><dt>救起</dt><dd id="trip-rescued"></dd></div>
+                  <div><dt>新地标</dt><dd id="trip-discovered"></dd></div>
+                  <div><dt>点灯</dt><dd id="trip-lights"></dd></div>
+                </dl>
+                <p id="trip-trials"></p>
+              </section>
+              <details id="gear-trials" hidden>
+                <summary id="trial-summary"></summary>
+                <ul id="trial-list"></ul>
+              </details>
               <details id="quest-routes" hidden>
                 <summary id="quest-routes-label">分区绘图 · 本局三选一</summary>
                 <p id="quest-route-note">在任一正式港选定一份。其余两区凭目视航行，五片险海的通行许可随主线开放。</p>
@@ -315,6 +345,14 @@
             </details>
           </div>
           <div id="pane-guide" class="station-page" hidden>
+            <section id="play-time">
+              <header><span id="time-label">本局累计</span><strong id="active-time">00:00:00</strong></header>
+              <p id="first-win-time"></p>
+              <details><summary>逐章用时</summary>
+                <p>从上一章交付起计时，含查图和靠港。暂停、切到后台、练习及迷航等待不计。</p>
+                <ol id="chapter-times"></ol>
+              </details>
+            </section>
             <div class="help">
               <details><summary>F 或 M 被 Vimium 占用怎么办？</summary><p>点 Chrome 工具栏的 Vimium 图标，选「Exclude Vimium keys on this page」。网址填当前游戏地址，「Keys to exclude」留空并保存，Vimium 就会在该地址停用快捷键。</p></details>
               <section><h3>西湾哨岛与湾口灯</h3><p>从西湾邮埠向东，留意从救生圈旁举起的手灯。第一次在西湾救起的人是守灯人。他会指出湾口灯的方向，靠近浮标时提醒你松舵。湾口灯以西的南侧红旗标出哨岛。普通难度下，暗灯时首轮命中会从 12 点降至 10 点。展开龟甲护板可挡下这一轮。</p><p>首航时等放大仪表的指针进绿区，按空格就能点亮湾口灯，错过可原地再试。灯亮雾散，哨岛改为单发，红圈定住后有 2.6 秒驶离。送守灯人回到灯台，他会向邮船回闪两次。已经点过灯时，靠近按空格就能送他回去接班。</p></section>
@@ -485,7 +523,9 @@
     <div class="atlas-layout"><div><canvas id="atlas-canvas" aria-label="已测绘水面与地标，轻点选点，拖动平移，滚轮缩放"></canvas><div class="atlas-tools"><small id="map-legend">▲ 船位　◇ 暗灯　◆ 亮灯　斜纹 雾带</small><div class="toolbar"><button id="zoom-out" aria-label="缩小海图">−</button><button id="zoom-fit">全览</button><button id="zoom-in" aria-label="放大海图">＋</button></div></div></div>
       <aside><label id="places-field" class="field">已发现地标<select id="atlas-place"></select></label>
         <div id="atlas-port-preview" class="atlas-port-preview" aria-hidden="true" hidden></div>
-        <p id="atlas-selection" role="status">点选已测水面或地标。</p><label class="field" id="marker-field">标记名<input id="marker-name" maxlength="32" autocomplete="off"></label><button id="add-marker">添加标记</button>
+        <p id="atlas-selection" role="status">点选已测水面或地标。</p>
+        <button id="atlas-destination" type="button" class="primary" aria-describedby="atlas-selection" hidden>设为目的地</button>
+        <label class="field" id="marker-field">标记名<input id="marker-name" maxlength="32" autocomplete="off"></label><button id="add-marker">添加标记</button>
         <section id="atlas-commerce" hidden><h3>航运网络</h3><p id="atlas-network"></p><div id="atlas-festivals"></div></section>
         <h3>个人标记</h3><div id="marker-list"></div></aside></div>
   </dialog>

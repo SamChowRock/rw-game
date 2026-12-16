@@ -1,4 +1,5 @@
 @import './port-scenes.css';
+@import './title-recovery.css';
 @import './shop.css';
 @import "./voyage.css";
 
@@ -167,7 +168,8 @@ button{cursor:pointer;font-weight:600;touch-action:manipulation}button:hover:ena
 .compass-dial{position:relative;width:36px;height:36px;border:1px solid #91b2a4;border-radius:50%}.compass-dial b{position:absolute;top:-4px;left:50%;transform:translateX(-50%);background:#153a41;font:10px monospace}
 .compass-dial i{position:absolute;inset:5px 12px;transform:rotate(var(--wind-bearing,0deg));background:linear-gradient(#ffd188 53%,#739797 53%);clip-path:polygon(50% 0,100% 64%,55% 52%,50% 100%,45% 52%,0 64%)}
 .hud-line{width:fit-content;max-width:100%;padding:3px 8px;font-size:12px;overflow-wrap:anywhere}
-#destination-compass{color:#ffdfa1}
+#destination-compass{color:#ffdfa1;white-space:pre-line;font-variant-numeric:tabular-nums}
+#destination-compass[data-shortage]{border-left:3px solid #ff9979;color:#ffd6bd}
 #mail-course{color:#f8eac0;border-left:3px solid #f2bc65;font-variant-numeric:tabular-nums}
 #tack-toggle,#turn-around{margin-top:4px;min-width:78px;min-height:30px;padding:4px 10px;background:#164a4c;border-color:#78a699;color:#faebc7;font-size:12px}
 #turn-around:hover:enabled,#turn-around.release:enabled,#fitted-gear button.release:enabled{background:#ace2cf;color:#113d3e;border-color:#c4f1e4}
@@ -413,6 +415,7 @@ body:has(dialog[open],#pilot-coach:not([hidden])) .context-tip-target{box-shadow
 #quest-current[data-prompt] .quest-meta{color:#f1daaa}
 #quest-current[data-prompt] #quest-title{font-size:26px}
 #quest-current[data-prompt] #quest-goal{color:#f4f2e3;font-size:14px}
+#quest-current[data-prompt] #quest-hint{color:#ffe1a5}
 #quest-current[data-prompt] #quest-state,#quest-current[data-state=active] #quest-state{
   padding:2px 9px;border-radius:3px;background:#f4da9f;color:#45351d;font-weight:750;
 }
@@ -524,8 +527,24 @@ body:not(:has(dialog[open],#pilot-coach:not([hidden]))) .map:not(:has(#quest-rou
 #sailing-guide .game-keys:focus-visible+button{outline:3px solid #ac6925;outline-offset:3px}
 #feedback{font-size:13px;color:#e1ecdf}#feedback:empty,#bearing-output:empty{display:none}
 #alert,#save-status{border-left:3px solid #b46d32;padding:5px 10px;color:#794320;background:#f2e8d7}
-#alert{padding:4px 8px;border-color:#ffb16b;background:#62351eee;color:#fff2d9;font-size:12px}
-#alert[data-shell=locked],#alert[data-monster=chase],#alert.passage-warning{border-color:#ff9478;background:#702d28f2;color:#fff3e4}
+#alert{
+  display:flex;align-items:center;gap:8px;max-width:min(410px,37vw);padding:4px 7px 4px 9px;border-radius:4px;
+  border-color:#ffb16b;background:#62351eee;color:#fff2d9;font-size:12px;font-variant-numeric:tabular-nums
+}
+#alert[data-critical]{border-color:#ff9478;background:#702d28f2;color:#fff3e4}
+#alert-open{flex:none;padding:3px 7px;color:inherit;background:#ffffff0a;border-color:#ffdf9f77}
+#alert-open:hover{background:#ffffff20}
+#alert-open kbd{font-size:12px}
+#alert-details{background:#fcf0db;border-color:#dbbc90}
+#alert-details h3,#alert-report{color:#6b391b}
+#alert-report{white-space:pre-line;line-height:1.7}
+#danger-cue{
+  position:absolute;left:50%;top:calc(50% + clamp(80px,10vh,96px));transform:translateX(-50%);pointer-events:none;
+  white-space:nowrap;padding:4px 12px;border-radius:5px;border:1px solid #ffac84;background:#6b261fed;
+  color:#fff5e5;font-size:14px;font-weight:650;box-shadow:0 2px 8px #08272b66
+}
+#danger-time{font-variant-numeric:tabular-nums;color:#ffe09d}
+.map[data-phase=sailing] .achievement-region{align-items:start;padding-top:12vh}
 .primary{width:100%;background:#edbe77;color:#263931;border-color:#c39356;font-size:17px;font-weight:700;padding:11px}.primary:hover:enabled{background:#f3cc93}
 .stack{display:grid;gap:9px}.field{display:grid;gap:4px;font-size:13px;font-weight:600}.field select,.field input{width:100%;min-width:0}
 details{border-top:1px solid var(--line);padding:7px 0}summary{cursor:pointer;list-style-position:inside;color:var(--teal);font-weight:600}details[open]>:not(summary){margin-top:9px}
@@ -633,7 +652,7 @@ dialog::backdrop{background:#0b2a32a8}#atlas-dialog{width:min(1160px,96vw)}.dial
 #gear-tip-status{margin-top:7px;padding-top:5px;border-top:1px solid #55736a;color:#c9dfcc;font-size:12px;white-space:pre-line}
 .atlas-tools{margin:8px 0;flex-wrap:wrap}.atlas-tools label{font-size:13px}.atlas-tools button{padding:6px 10px;font-size:13px}
 button[aria-pressed=true]{background:var(--ink);color:white}
-.atlas-tools button[aria-pressed=true]:hover{background:var(--ink)}
+.atlas-tools button[aria-pressed=true]:hover,#atlas-dialog button[aria-pressed=true]:hover{background:var(--teal);color:white}
 .atlas-port-preview{width:min(100%,215px);aspect-ratio:16/9;border-radius:5px;background:#346459 var(--port-art,none) center/cover no-repeat}
 .atlas-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(165px,215px);gap:17px}.atlas-layout aside{display:flex;flex-direction:column;gap:9px}.atlas-layout aside p{font-size:13px}
 #atlas-canvas{width:100%;height:clamp(280px,54dvh,620px);display:block;background:#e5e1cd;touch-action:none;border:1px solid #a6b09b;border-radius:5px;cursor:crosshair}

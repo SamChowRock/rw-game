@@ -1,6 +1,7 @@
 import { aids } from '../game/campaign.ts';
 import { harborReef, inPolygon, regions, segmentFraction, segmentsTouch } from './atlas.ts';
 import { harborReefOpen } from './passage-gear.ts';
+import { recordTrial } from './logbook.ts';
 import type { Point, Ship, World } from './types.ts';
 
 export const soundingRadius=120, soundingHalfAngle=Math.PI/4;
@@ -49,6 +50,7 @@ export function advanceSounding(w:World) {
     (id!==harborReef.id||!harborReefOpen(w.progress)));
   if(!found.length)return;
   scan.reefIds.push(...found);
+  recordTrial(w,'sounding');
   s.message='投锤探礁 · 前方探到 '+found.length+' 片暗礁，橙线标出了礁缘。';
 }
 

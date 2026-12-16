@@ -1,0 +1,9 @@
+#save-recovery{
+  max-width:28em;margin-top:16px;padding:12px 16px;border-left:3px solid var(--gold);
+  background:#0c2b36e6;color:var(--gold);font-size:14px;
+}
+#save-recovery-note{margin-top:4px;color:var(--ivory)}
+#export-damaged{
+  margin-top:8px;padding:3px 9px;border:1px solid #ecd49f8c;background:transparent;color:var(--ivory);
+}
+#export-damaged:hover{border-color:var(--gold);background:#34535a}

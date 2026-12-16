@@ -5,7 +5,7 @@ import { islandQuestHint, islandQuests } from './island-quests.ts';
 import { hazardousEntryDamage } from './hazardous-seas.ts';
 import { collectDispatch, outerChapters, outerCourse, outerObjectives, seaPermitForHandIn } from './outer-chapters.ts';
 import { isWildlife, speciesCount } from './passage-events.ts';
-import { firstPostChapter, firstPostCourse, postRoutes, replyPost, selectedPostRoute } from './post.ts';
+import { firstLetterOffer, firstPostChapter, firstPostCourse, postRoutes, replyPost, selectedPostRoute } from './post.ts';
 import { blueprints, claimedQuestReward, creditQuestPages, hasCalledAtSea, hasPage, pagesForQuest, shipLimit } from './ship-upgrades.ts';
 import { oceanLights, oceanRegions, worldCoverage } from './survey.ts';
 import type { Progress, QuestDefinition, QuestStatus, World } from './types.ts';
@@ -108,6 +108,7 @@ const chartCommissions:Chapter[]=postRoutes.map(({id,name,mouth,lamp,charts})=>(
   hint:()=>'到海峡入口时，在进雾前拐入小湾。靠近浮标，等指针进绿区按空格或点「点灯」。',
 }));
 const story=[...chapters,...chartCommissions];
+export const mainChapters=chapters.map(({id,title})=>({id,title}));
 const chapterLabels=new Map(chapters.map(({id},i)=>[id,`主线 · 第 ${i+1} / ${chapters.length} 章`]));
 export const wildlifeCommission:Chapter={
   id:'side-wildlife',title:'海上生灵志',goal:'集齐 '+speciesCount+' 种生物，回任一正式港交付。',
@@ -171,7 +172,7 @@ function firstPostEntry(w:World){
   const {progress:p}=w,q=firstPostChapter,route=selectedPostRoute(p),status=p.quests[q.id];
   if(!route)return entry(w,q,'main',{
     state:status??'available',location:'所选邮路的外港',progress:status==='claimed'?'已交付':'待选邮路',
-    hint:'在任一正式港的任务卡上选择邮路。',
+    hint:firstLetterOffer(w)||'在任一正式港的任务卡上选择邮路。',
   },q.charts,anyPort);
 
   const lit=!!p.lights[route.lamp],collected=p.firstPost!.collected;

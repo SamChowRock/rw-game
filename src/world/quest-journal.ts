@@ -1,5 +1,5 @@
 import { button, el, write } from './dom.ts';
-import { canChoosePostRoute, choosePostRoute, firstPostChapter, postRoutes, replyPost } from './post.ts';
+import { canChoosePostRoute, choosePostRoute, firstLetterOffer, firstPostChapter, postRoutes, replyPost } from './post.ts';
 import { claimQuest, questJournal, type QuestEntry } from './quests.ts';
 import type { Ship, World } from './types.ts';
 
@@ -25,6 +25,7 @@ export function featuredQuest(rows:QuestEntry[],ship:Ship){
   return pending.find(q=>ship.phase==='ashore'&&q.location===ship.berth)
     ??underway.find(q=>q.kind==='main')
     ??underway.find(q=>q.id===replyPost.id)
+    ??pending.find(q=>q.id===firstPostChapter.id&&q.canAccept&&postRoutes.some(r=>r.home===ship.berth))
     ??underway.find(q=>q.kind==='route')
     ??pending.find(q=>q.kind!=='route'&&(q.canAccept||q.canClaim))
     ??pending.find(q=>q.kind!=='route');
@@ -152,7 +153,7 @@ export function createQuestJournal(
       write('quest-progress',q.progress);
       el('quest-progress').hidden=choosingPost;
       write('quest-hint',q.nextStop?'下一站　'+q.nextStop+'。'+q.hint:'下一步　'+q.hint);
-      el('quest-hint').hidden=prompt;
+      el('quest-hint').hidden=prompt&&!(q.id===firstPostChapter.id&&firstLetterOffer(w));
       showOutposts(q);
       write('quest-reward','奖励　'+payout(q));
       write('quest-desk','领奖地点　'+q.location);

@@ -147,6 +147,7 @@ export function handleRequest(w:World){
   }
   if(data.job?.kind==='letter'){
     s.aboard++;
+    if(s.voyage.log)s.voyage.log.rescued++;
     s.message='已救起求救者。可送往航标、友岛或正式港交接。';
   }else if(data.job?.kind==='chart'){
     const amount=Math.min(8,shipLimit(w,'supplies')-s.supplies);

@@ -1,8 +1,10 @@
 import { damageHull } from './hull-damage.ts';
+import { recordTrial, supplyRate } from './logbook.ts';
+export { supplyRate } from './logbook.ts';
 import { aids, gear, isAid, surveyRadius, worldGearTuning, type Gear } from '../game/campaign.ts';
 import { difficulties } from '../game/game.ts';
 import { turnHull, wrapBearing } from '../game/helm.ts';
-import { actionRadius, bearing, coastDistance, distance, fogAt, harborReef, isShipwright, landAt, nearbyCoastDistance, reefAt, regions, routeDistance, routeRadius, sight, village, westBayLamp, westBayLookout, withinLane } from './atlas.ts';
+import { actionRadius, bearing, coastDistance, distance, dockRadius, fogAt, harborReef, isShipwright, landAt, nearbyCoastDistance, reefAt, regions, routeDistance, routeRadius, sight, village, westBayLamp, westBayLookout, withinLane } from './atlas.ts';
 import { chartShowsPlace, followNearbyRoute, hasChartedWorld, isRescuedRaft, knownRoute, nextKnownExit, observe } from './survey.ts';
 import { arrive, deliveryRewardText, finishSlotItem, handover, lose, passengerCount } from './harbor.ts';
 import { cruisingSpeed, fastSail, shipLimit, slotNames, type ShipSlot } from './ship-upgrades.ts';
@@ -17,7 +19,7 @@ import { advanceSeaMonster, leaveMonsterWaters } from './sea-monster.ts';
 import { apprenticeBonus, boardSpecialist } from './sea-passengers.ts';
 import { advanceRequests, crossRequest } from './sea-requests.ts';
 import { shippingNews } from './shipping.ts';
-import { braceForPassage, stormPassageRisk, stormWaveDamage } from './storm-passage.ts';
+import { braceForPassage, passageBraced, stormPassageRisk, stormWaveDamage } from './storm-passage.ts';
 import { hazardousEntryDamage, hazardousSeas } from './hazardous-seas.ts';
 import { dangerousSeaClearance } from './outer-chapters.ts';
 import { answeringLights, gateTide, lampHints, litTideGate, moonWidth, observeLampWaters, recordTideGate, starWaterOffer, takeStarWater } from './lighthouse.ts';
@@ -28,7 +30,6 @@ import { advanceMotion, advanceTack, cruiseHeading, openWaterMotion, recordCoast
 export { seaBrakeActive, windFor } from './wind.ts';
 import type { Exit, Place, Point, Progress, Region, Ship, World } from './types.ts';
 
-const dockRadius=32;
 const westBayRafts=regions[village].places.filter(place=>place.kind==='raft');
 const unique=(ids:string[],id:string)=>{if(!ids.includes(id)) ids.push(id);};
 const regionOf=(w:World)=>regions[w.ship.region];
@@ -72,6 +73,7 @@ function pickUpSurvivor(w:World,tow:boolean) {
   if(!tow&&s.aboard>=seats){s.message='救援舱已满，交接乘客后可回来接人。';return false;}
   const keeper=raft===keeperRaft(w);
   w.progress.rescued.push(raft.id);
+  if(s.voyage.log)s.voyage.log.rescued++;
   if(tow){
     s.voyage.towedSurvivor=raft.id;
     s.speed=Math.min(s.speed,windFor(w).fullDrive);
@@ -245,6 +247,8 @@ function surveyReport(w:World) {
 function checkVictory(w:World) {
   if (!w.progress.won&&hasChartedWorld(w.progress)) {
     w.progress.won=true;
+    const time=w.progress.playtime;
+    if(time)time.victoryMs??=time.totalMs;
     w.ship.message+='　点亮全世界！';
   }
 }
@@ -276,6 +280,7 @@ export function flash(w:World,tutorialOffset?:number) {
     if (offset>rules.window) {s.message='未进入绿区，等指针再转一圈。';return false;}
     const perfect=offset<=rules.perfect;
     w.progress.lights[lamp.id]=perfect?'perfect':'lit';
+    if(seaBrakeActive(s))recordTrial(w,'anchor');
     s.voyage.lights++;
     const lampPoints=(perfect?150:100)+(s.charge?150:0);
     s.voyage.score+=lampPoints;
@@ -656,7 +661,6 @@ export function offRoute(r:Region,p:Point,lights?:Progress['lights']){
   return true;
 }
 // Points of supplies used in ten seconds at sea.
-export const supplyRate=(aboard:number,offCourse:boolean)=>(1+aboard*.5)*(offCourse?2:1);
 function suppliesUsed(w:World,a:Point,b:Point,dt:number,offEnd:boolean) {
   const r=regionOf(w),lights=w.progress.lights,aboard=passengerCount(w.ship);
   const offStart=offRoute(r,a,lights);
@@ -766,6 +770,7 @@ function sail(w:World,dt:number) {
   const groundVelocity=land||boundary?recordCoastalMotion(start,s.point,dt):velocity;
   if(land||boundary&&!exit)s.voyage.velocity=groundVelocity;
   s.voyage.ms+=dt;
+  if(s.voyage.log)s.voyage.log.distance+=distance(start,s.point);
   if(s.voyage.returnTurn&&s.voyage.returnTurn.until<=s.voyage.ms)delete s.voyage.returnTurn;
   if(s.voyage.seaBrakeUntil!==undefined&&!seaBrakeActive(s)){
     delete s.voyage.seaBrakeUntil;
@@ -795,6 +800,7 @@ function sail(w:World,dt:number) {
       s.message='外海尚未开放。请在正式港交付主线「湾口试航」后再通航。';
     } else {
       const risk=stormPassageRisk(w,exit);
+      if(risk&&passageBraced(s,exit))recordTrial(w,'storm');
       const damage=damageHull(s,stormWaveDamage(s,exit,risk));
       const wave=damage?'峡口巨浪击中邮船，船体损失 '+damage+' 点。':'平安穿过暴雨中的峡口。';
       if(!s.hp){lose(w,wave+'邮船沉没。');return;}

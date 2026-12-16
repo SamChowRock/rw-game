@@ -70,8 +70,8 @@ function course(r:Region,from:Point,to:Point,allow:string[],openHarbor:boolean,a
   assert.fail('No charted course in '+r.id+' from '+from+' to '+to);
 }
 
-test('a new captain sails all 24 chapters, earns each dangerous passage and lights the entire world',t=>{
-  const w=newWorld('normal'),s=w.ship;
+for(const difficulty of ['easy','normal'] as const)test(difficulty+' captain sails all 24 chapters, earns each dangerous passage and lights the entire world',t=>{
+  const w=newWorld(difficulty),s=w.ship;
   let sailedMs=0,departures=0,passages=0,victory='',plateUses=0,reefUses=0,chargeUses=0;
   const completed:string[]=[];
   const gearUses=new Map<string,number>(),voyagesWithGearUse=new Set<number>();
@@ -96,7 +96,7 @@ test('a new captain sails all 24 chapters, earns each dangerous passage and ligh
   function checkWin(action:string){
     if(!victory&&w.progress.won){
       assert.equal(s.phase,'sailing');
-      victory=s.region+' · '+action;
+      victory=s.region+' · '+action+' · '+Math.round(sailedMs/1000)+' simulated seconds to first victory';
     }
   }
   function tick(ms:number){advance(w,ms);sailedMs+=ms;checkWin('crossing');}

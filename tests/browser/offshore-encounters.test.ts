@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { chromium } from 'playwright-core';
+import { regions } from '../../src/world/atlas.ts';
 import { depart, newWorld } from '../../src/world/harbor.ts';
 import type { PassageEvent } from '../../src/world/passage-events.ts';
 import type { Point, World } from '../../src/world/types.ts';
@@ -222,17 +223,52 @@ test('稳船停在两簇中间也会被漂木撞上，整组随即散去',async 
   assert.equal(await page.locator('#hp').innerText(),'8/12');
 });
 
+test('海上发信指针按帧移动，查阅引航台时停住，离开金区后按普通点亮计分',async t=>{
+  const lamp=regions['潮门湾'].places.find(p=>p.id==='北风灯')!;
+  const page=await sail(t,lamp.point,[],3,60000,w=>{w.ship.difficulty='hard';});
+  const needle=page.locator('#needle');
+  assert.ok(await needle.isVisible());
+  const position=()=>needle.evaluate(n=>parseFloat(n.style.left));
+  await page.clock.fastForward(2000);
+  const gold=await position();
+  assert.ok(gold>54&&gold<=55.25);
+  await page.clock.runFor(32);
+  const green=await position();
+  assert.ok(green>55.25&&green<56,'两帧内离开金区，无需等待整套读数更新');
+  await page.keyboard.press('j');
+  const paused=await position();
+  await page.clock.runFor(200);
+  assert.equal(await position(),paused);
+  await page.keyboard.press('j');
+  await page.keyboard.press('Space');
+  assert.match(await page.innerText('#feedback'),/航标已点亮 \+100 分/);
+});
+
 test('潮门湾暗灯时临时敌岛出击，停船中弹、掌舵驶离第二个红圈',async t=>{
   const page=await sail(t,[1110,2585],[],3,60000,w=>{
     w.progress.quests['main-first']='claimed';
     w.ship.heading=Math.PI/2;
   });
-  const alert=page.locator('#alert'),hp=page.locator('#hp');
+  const alert=page.locator('#alert'),hp=page.locator('#hp'),cue=page.locator('#danger-cue');
   await page.clock.fastForward(1200);
-  assert.match(await alert.innerText(),/海盗炮击.*驶出红圈.*海盗夹击.*敌船 −1.*点灯可转中立.*145\/725/);
+  assert.match(await alert.innerText(),/海盗炮击.*海盗夹击.*145\/725/);
+  assert.doesNotMatch(await alert.innerText(),/相撞|敌船 −1|点灯可转中立|Shift|落弹/);
+  assert.match(await cue.innerText(),/^\d\.\d 秒后落弹，驶离红圈$/);
+  const box=await cue.boundingBox(),status=await alert.boundingBox();
+  assert.ok(box&&box.y>450&&box.height<40,'倒计时在船体下方单独一行');
+  assert.ok(status&&status.x+status.width<500,'左上警报为船位留出空间');
+  const before=await cue.innerText();
+  await page.click('#alert-open');
+  assert.ok(await cue.isHidden());
+  assert.match(await page.innerText('#alert-details'),/海盗炮击.*驶离红圈.*海盗夹击.*145\/725.*点灯可转中立.*敌船 −1/s);
+  await page.clock.fastForward(1000);
+  await page.keyboard.press('j');
+  assert.equal(await cue.innerText(),before);
+  assert.ok(await cue.isVisible());
   assert.equal(await hp.innerText(),'9/12');
   await page.clock.fastForward(2300);
   assert.equal(await hp.innerText(),'8/12');
+  assert.ok(await cue.isHidden());
   assert.match(await page.locator('#feedback').innerText(),/海盗炮击命中/);
   await page.clock.fastForward(1000);
   assert.match(await alert.innerText(),/海盗炮击/);

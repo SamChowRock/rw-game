@@ -63,11 +63,37 @@ export function validItinerary(p:Progress,raw:unknown){
 export function routePlans(w:World){
   const {ship:s,progress:p}=w,i=current(p);
   if(!i||s.phase!=='port'||!i.approach.includes(s.region))return [];
+  return comparePlans(w,i,false);
+}
+function comparePlans(w:World,i:Itinerary,temporary:boolean){
+  const {ship:s,progress:p}=w;
   return i.choices.map(b=>{
-    const path=legs(i,b,s.region),dark=path.filter(e=>!p.lights[e.id]).length;
-    return {id:b.name,name:b.name,detail:path.length+' 峡 · '+dark+' 盏暗灯。'+b.tip,
-      selected:p.trade?.route?.quest===i.quest&&p.trade.route.plan===b.name};
+    const path=legs(i,b,s.region),dark=path.filter(e=>!p.lights[e.id]);
+    const normal=p.trade?.route?.quest===i.quest&&p.trade.route.plan===b.name;
+    const title=b.name+(temporary&&normal?' · 原定':'');
+    return {id:b.name,name:title,detail:path.length+' 峡 · '+dark.length+' 盏暗灯。'+b.tip+
+      (dark.length?' 可补亮'+dark.map(e=>e.id).join('、')+'。':''),
+      selected:temporary?s.voyage.detour===b.name:normal};
   });
+}
+export function detourPlans(w:World){
+  const i=current(w.progress);
+  if(!i||w.ship.phase!=='sailing'||i.approach.at(-1)!==w.ship.region)return [];
+  return comparePlans(w,i,true);
+}
+export function chooseDetour(w:World,id:string|null){
+  const plans=detourPlans(w),v=w.ship.voyage;
+  if(!plans.length)return false;
+  if(id===null){
+    if(!v.detour)return false;
+    delete v.detour;
+    w.ship.message='已取消临时改道。';
+  }else{
+    if(!plans.some(b=>b.id===id&&!b.selected))return false;
+    v.detour=id;
+    w.ship.message='本航次改走'+id+'，下次抵港恢复原计划。';
+  }
+  return true;
 }
 export function chooseItinerary(w:World,id:string|null){
   const p=w.progress,i=current(p),plans=routePlans(w);
@@ -94,13 +120,14 @@ export function routeTip(w:World){
 }
 export function trackedItinerary(w:World){
   const {progress:p,ship:s}=w,i=current(p),route=p.trade?.route;
-  if(!i||!route||route.quest!==i.quest)return;
-  const b=i.choices.find(choice=>choice.name===route.plan);
+  if(!i)return;
+  const temporary=s.phase!=='port'&&i.choices.find(choice=>choice.name===s.voyage.detour);
+  const b=temporary||(route?.quest===i.quest&&i.choices.find(choice=>choice.name===route.plan));
   if(!b)return;
   const [next]=legs(i,b,s.region);
   if(!next)return;
   const through=p.lights[next.id]?'经'+next.id:'进湾点亮'+next.id+'，再';
-  return {nextStop:next.id,hint:'「'+b.name+'」'+through+'穿峡去'+next.to+'，到'+i.port+'取件。'};
+  return {nextStop:next.id,hint:(temporary?'本航次改道':'')+'「'+b.name+'」'+through+'穿峡去'+next.to+'，到'+i.port+'取件。'};
 }
 
 // Estimate the remaining course along the actual junction-to-mouth lanes.

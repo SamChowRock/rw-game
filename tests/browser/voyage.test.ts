@@ -38,6 +38,47 @@ async function saved(page:Page){
   return page.evaluate(()=>JSON.parse(localStorage.getItem('fog-harbor-world-v1')!) as World);
 }
 
+test('已发现地标可在海图中直接导航，改选或取消后复用原标记',async t=>{
+  const w=harbor('旧桅港'),p=w.progress;
+  p.quests['route-east']='claimed';
+  observe(p,w.ship.region,w.ship.point,1000);
+  const page=await open(t,w);
+  await page.keyboard.press('m');
+  const direct=page.locator('#atlas-destination'),markers=page.locator('#marker-list .marker-record');
+  await page.selectOption('#atlas-place','断桅灯');
+  await direct.click();
+  assert.match(await page.innerText('#atlas-selection'),/已设为目的地「断桅灯」.*本船常速.*预计耗粮/);
+  assert.equal(await direct.innerText(),'取消目的地');
+  assert.equal(await markers.count(),1);
+  await direct.click();
+  assert.equal(await direct.innerText(),'设为目的地');
+  await page.selectOption('#atlas-place','旧桅港');
+  await direct.click();
+  assert.equal(await markers.count(),2);
+  await page.selectOption('#atlas-place','缆绳岛');
+  await direct.click();
+  assert.match(await page.innerText('#atlas-selection'),/已设为目的地「缆绳岛/);
+  await page.selectOption('#atlas-place','断桅灯');
+  await direct.click();
+  assert.equal(await markers.count(),3);
+  await page.waitForFunction(()=>{
+    const p=JSON.parse(localStorage.getItem('fog-harbor-world-v1')!).progress as World['progress'];
+    return p.markers.length===3&&p.markers.find(m=>m.id===p.destination)?.label==='断桅灯';
+  });
+  await page.reload();
+  await page.click('#continue-game:enabled');
+  await page.locator('#scene[data-phase=port]:visible').waitFor();
+  await page.keyboard.press('m');
+  await page.selectOption('#atlas-place','断桅灯');
+  assert.equal(await direct.innerText(),'取消目的地');
+  assert.equal(await markers.count(),3);
+  await page.keyboard.press('m');
+  await page.click('#action');
+  await page.click('#depart-skip');
+  await page.locator('#scene[data-phase=sailing]').waitFor();
+  assert.match(await page.innerText('#destination-compass'),/断桅灯.*\n常速约.*预计耗粮.*余/);
+});
+
 test('取件追踪、改选和取消不改任务，预报与实际出港风况一致',async t=>{
   const w=harbor('礁南站'),p=w.progress;
   p.firstPost={route:'south',collected:true};
