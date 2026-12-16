@@ -55,7 +55,7 @@ export function createMiniChart(canvas: HTMLCanvasElement, button: HTMLButtonEle
       ctx.fillText(glyph, px, gy);
     }
     const navigation = destinationRoute(progress, ship), marker = navigation?.marker;
-    const target = navigation?.exit?.point ?? (marker?.region === ship.region ? marker.point : null);
+    const target = navigation?.direction ?? (marker?.region === ship.region ? marker.point : null);
     if (target && marker) {
       const [tx, ty] = project(target);
       // Keep distant destinations visible as an edge flag on the same bearing.

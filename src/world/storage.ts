@@ -298,7 +298,8 @@ function restoreWorldVictory(w:World){
   }
   p.won=complete;
 }
-function parseWorld(raw:string|null,clock?:string|null):World|null {
+const rebuiltLogs=new WeakSet<World>();
+function parseWorld(raw:string|null):World|null {
   if(!raw)return null;
   try {
     const w=JSON.parse(raw) as World,p=w.progress;
@@ -317,7 +318,6 @@ function parseWorld(raw:string|null,clock?:string|null):World|null {
     restoreOldPatrols(w.ship);
     if(object(w.ship.inventory)&&w.ship.inventory.waterBag===undefined)w.ship.inventory.waterBag=0;
     if(!validShip(w))return null;
-    if(clock)restoreClock(w,clock);
     restorePatrols(w.ship);
     if(!count(w.ship.patchLimit,worldGearTuning.patchLimit)||!w.ship.patchLimit)delete w.ship.patchLimit;
     restoreSlotReserves(w);
@@ -365,7 +365,6 @@ function parseWorld(raw:string|null,clock?:string|null):World|null {
     p.sightings=readSightings(p.sightings);
     restoreWorldVictory(w);
     p.quests=normalizeQuestLog(p.quests);
-    restoreLogbook(w);
     restorePost(w);
     restoreDispatch(w);
     restoreShipping(p,p.trade);
@@ -374,6 +373,9 @@ function parseWorld(raw:string|null,clock?:string|null):World|null {
     issueStarterGear(w);
     syncFittings(w);
     restoreSkillSlots(w);
+    const priorLog=voyage.log;
+    restoreLogbook(w);
+    if(voyage.log&&voyage.log!==priorLog)rebuiltLogs.add(w);
     if(w.ship.phase==='port'&&passengerCount(w.ship)){
       w.ship.message=settlePortVoyage(w,w.ship.lastPort,w.ship.settlement);
     }
@@ -391,10 +393,11 @@ function restoreIslandProgress(island:World,current:World){
   island.ship.difficulty=current.ship.difficulty;
   const knownBlueprints=new Set([...current.progress.blueprints,...island.progress.blueprints]);
   const rescued=mergeRescues(current.progress.rescued,island.progress.rescued);
-  const islandShop=island.progress.shop;
+  const islandShop=island.progress.shop,islandTime=island.progress.playtime;
   // Like quest rewards, trial coins earned since this snapshot follow the world record.
   island.ship.coins+=current.progress.trials?.filter(id=>!island.progress.trials?.includes(id)).length??0;
   island.progress=structuredClone(current.progress);
+  mergePlaytime(island,islandTime);
   if(islandShop.grappleBought)island.progress.shop.grappleBought=true;
   island.progress.blueprints=[...knownBlueprints];
   island.progress.rescued=rescued;
@@ -404,6 +407,11 @@ function restoreIslandProgress(island:World,current:World){
   restoreShopPurchases(island,islandShop);
   syncFittings(island);
   restoreSkillSlots(island);
+  if(rebuiltLogs.has(island)){
+    // The first partial report starts after inherited rewards and chart discoveries.
+    delete island.ship.voyage.log;
+    restoreLogbook(island);
+  }
 }
 
 // Setup holds only the unstarted profile, including assets migrated from early versions.
@@ -441,31 +449,75 @@ function matches(base:Baseline,latest:Baseline){
   return base.auto===latest.auto&&base.manual===latest.manual;
 }
 
-// While waiting for wind only these timers move. Keep the large charts and inventory
-// out of the periodic write. A normal save folds the timers back into the ship.
-function restoreClock(w:World,raw:string) {
+// The live ship can replace the contents of the same save-point object between
+// writes. Remember its last saved timers even once the auxiliary key is folded in.
+function timers(w:World){
   const s=w.ship;
+  return {id:w.id,seed:s.seed,berth:s.berth,voyageMs:s.voyage.ms,berthMs:s.berthMs,playtime:cleanPlaytime(w.progress.playtime)};
+}
+type Timers=ReturnType<typeof timers>;
+const savedTimers=new WeakMap<World,Timers>();
+function sameBerth(a:Timers,b:Timers){
+  return a.id===b.id&&a.seed===b.seed&&a.berth===b.berth&&a.voyageMs===b.voyageMs;
+}
+function validClock(c:Timers){
+  return string(c?.id)&&count(c.seed,0xffffffff)&&string(c.berth)&&finite(c.voyageMs)&&c.voyageMs>=0&&
+    finite(c.berthMs)&&c.berthMs>=0&&c.berthMs<=Number.MAX_SAFE_INTEGER;
+}
+function readClock(raw:string|null):Timers|undefined {
+  if(!raw)return;
   try {
     const c=JSON.parse(raw);
-    if(c?.id!==w.id||c.seed!==s.seed||c.berth!==s.berth||c.voyageMs!==s.voyage.ms)return;
-    if(s.phase==='ashore'&&finite(c.berthMs)&&c.berthMs<=Number.MAX_SAFE_INTEGER&&c.berthMs>=s.berthMs)s.berthMs=c.berthMs;
-    const latest=cleanPlaytime(c.playtime),time=cleanPlaytime(w.progress.playtime);
-    if(latest&&latest.totalMs>(time?.totalMs??-1)){
-      // Winning is progress, not a timer-only event.
-      if(time?.victoryMs===undefined)delete latest.victoryMs;
-      else latest.victoryMs=time.victoryMs;
-      w.progress.playtime=latest;
-    }
+    if(validClock(c))return c;
   }catch{/* A damaged clock should not invalidate an otherwise usable save. */}
+}
+function mergePlaytime(w:World,source:unknown){
+  const latest=cleanPlaytime(source),time=cleanPlaytime(w.progress.playtime);
+  if(!latest||latest.totalMs<=(time?.totalMs??0))return false;
+  // First victory belongs to each snapshot, even when the live ship is at sea.
+  if(time?.victoryMs===undefined)delete latest.victoryMs;
+  else latest.victoryMs=time.victoryMs;
+  w.progress.playtime=latest;
+  return true;
+}
+function mergeTimers(w:World,c:Timers){
+  if(w.id!==c.id)return false;
+  const changed=mergePlaytime(w,c.playtime);
+  if(w.ship.phase==='ashore'&&sameBerth(timers(w),c)&&c.berthMs>w.ship.berthMs){
+    w.ship.berthMs=c.berthMs;return true;
+  }
+  return changed;
+}
+function mergeSavedTimers(w:World,raw:string|null){
+  const prior=savedTimers.get(w),clock=readClock(raw);
+  if(prior)mergeTimers(w,prior);
+  if(clock&&sameBerth(prior??timers(w),clock))mergeTimers(w,clock);
+}
+// Call after the snapshot conflict check, inside the same lock as the action.
+export function syncSavedClock(store:Storage,point:World,live:World){
+  if(recoveries.has(point)||point.id!==live.id)return false;
+  mergeSavedTimers(point,read(store,clockKey));
+  return mergeTimers(live,timers(point));
 }
 export function saveClock(store:Storage,w:World) {
   if(recoveries.has(w)||!savePointName(w)||!isCurrentWorld(store,w))return false;
-  const base=baselines.get(w),s=w.ship;
+  const base=baselines.get(w);
   if(!base?.auto)return false;
   const latest=read(store,clockKey);
-  if(latest)restoreClock(w,latest);
-  const clock=JSON.stringify({id:w.id,seed:s.seed,berth:s.berth,voyageMs:s.voyage.ms,berthMs:s.berthMs,playtime:w.progress.playtime});
-  return clock===latest||write(store,clockKey,clock);
+  mergeSavedTimers(w,latest);
+  const current=timers(w);
+  if(!validClock(current))return false;
+  const clock=JSON.stringify(current);
+  if(clock!==latest&&!write(store,clockKey,clock))return false;
+  savedTimers.set(w,current);
+  return true;
+}
+function encodeWorld(w:World){
+  // Check the serialized form before replacing both the primary and its backup.
+  try {
+    const raw=JSON.stringify(w);
+    return parseWorld(raw)?raw:null;
+  }catch{return null;}
 }
 function writeAuto(store:Storage,w:World,raw:string) {
   if(!write(store,autoKey,raw))return false;
@@ -492,10 +544,11 @@ function findRecovery(store:Storage,base:Baseline):Recovery {
     if(string(header?.id)&&header.id)id=header.id;
   }catch{/* Use the independent identity when the JSON cannot be read. */}
   if(!id)return {};
-  const backup=parseWorld(read(store,backupKey),read(store,clockKey));
+  const backup=parseWorld(read(store,backupKey));
   const validBackup=backup?.id===id&&savePointName(backup);
   const candidate=validBackup?backup:islandSnapshot(base.manual,id);
   if(!candidate)return {};
+  mergeSavedTimers(candidate,read(store,clockKey));
   restorePassage(candidate);
   candidate.ship.helm=null;
   return {source:validBackup?'backup':'island',place:savePointName(candidate)!,candidate};
@@ -524,32 +577,62 @@ export function recoverWorld(store:Storage,current:World):World|null {
 // pagehide cannot await an origin lock. Each closing page leaves its own
 // conditional write for the next locked reader/writer, without touching the save.
 const handoffPrefix='fog-harbor-world-exit/';
-const staged=new WeakMap<World,{key:string;raw:string}>();
+const clockHandoff=handoffPrefix+'clock/';
+const exitId=()=>globalThis.crypto?.randomUUID?.()??Date.now()+'-'+Math.random();
+const staged=new WeakMap<World,{key:string;raw:string;clock:Timers}>();
+export function stageClockOnExit(store:Storage,w:World){
+  const base=baselines.get(w),prior=savedTimers.get(w);
+  if(!prior||!base?.auto||!savePointName(w)||!matches(base,snapshots(store)))return false;
+  const latest=read(store,clockKey);
+  mergeSavedTimers(w,latest);
+  const current=timers(w);
+  if(!sameBerth(prior,current)||!validClock(current))return false;
+  if(current.berthMs===prior.berthMs&&current.playtime?.totalMs===prior.playtime?.totalMs)return true;
+  const raw=JSON.stringify(current);
+  return raw===latest||write(store,clockHandoff+exitId(),raw);
+}
 export function stageWorldOnExit(store:Storage,w:World) {
   if(recoveries.has(w)||!canStoreWorld(w))return false;
   const base=baselines.get(w);
   if(!base||!base.auto||!matches(base,snapshots(store)))return false;
-  const raw=JSON.stringify(w);
+  mergeSavedTimers(w,read(store,clockKey));
+  const raw=encodeWorld(w);
+  if(!raw)return false;
   if(base.auto===raw)return true;
-  const key=staged.get(w)?.key??handoffPrefix+(globalThis.crypto?.randomUUID?.()??Date.now()+'-'+Math.random());
+  const key=staged.get(w)?.key??handoffPrefix+exitId();
   if(!write(store,key,JSON.stringify({base,raw})))return false;
-  staged.set(w,{key,raw});return true;
+  staged.set(w,{key,raw,clock:timers(w)});return true;
 }
 function settleHandoffs(store:Storage) {
   // Collect keys first: removing one changes the storage indices.
-  const keys:string[]=[];
+  const clocks:string[]=[],keys:string[]=[];
   try {
     for(let i=0;i<store.length;i++){
       const key=store.key(i);
-      if(key?.startsWith(handoffPrefix))keys.push(key);
+      if(key?.startsWith(clockHandoff))clocks.push(key);
+      else if(key?.startsWith(handoffPrefix))keys.push(key);
     }
   }catch{return;}
+  // Fold time in before settling a full handoff, whichever page exited first.
+  for(const key of clocks){
+    const clock=readClock(read(store,key));
+    if(clock){
+      const point=savedPoint(store,snapshots(store));
+      if(point&&sameBerth(timers(point),clock)&&mergeTimers(point,clock)&&
+        !write(store,clockKey,JSON.stringify(timers(point))))continue;
+    }
+    try {store.removeItem(key);}catch{/* An older timer cannot decrease the total. */}
+  }
   for(const key of keys){
     try {
       const entry=JSON.parse(read(store,key)??'null');
       if(entry?.base?.auto&&matches(entry.base,snapshots(store))){
-        const ship=parseWorld(entry.raw);
-        if(ship&&canStoreWorld(ship)&&ship.id===parseWorld(entry.base.auto)?.id&&!writeAuto(store,ship,entry.raw))continue;
+        const ship=parseWorld(entry.raw),previous=savedPoint(store,entry.base);
+        if(ship&&canStoreWorld(ship)&&previous&&ship.id===previous.id){
+          // A handoff can predate another tab's final clock write.
+          const raw=mergeTimers(ship,timers(previous))?encodeWorld(ship):entry.raw;
+          if(raw&&!writeAuto(store,ship,raw))continue;
+        }
       }
     }catch{/* Discard an incomplete record. */}
     try {store.removeItem(key);}catch{/* A committed snapshot no longer matches its own baseline. */}
@@ -558,32 +641,60 @@ function settleHandoffs(store:Storage) {
 export function isCurrentWorld(store:Storage,w:World) {
   settleHandoffs(store);
   const latest=snapshots(store),base=baselines.get(w)??{auto:null,manual:null};
-  if(staged.get(w)?.raw===latest.auto&&base.manual===latest.manual){
+  const exit=staged.get(w);
+  if(exit&&exit.raw===latest.auto&&base.manual===latest.manual){
+    savedTimers.set(w,exit.clock);
     baselines.set(w,latest);staged.delete(w);return true;
   }
   return matches(base,latest);
 }
-export function loadWorld(store:Storage,onUnsaved?:()=>void):World {
-  settleHandoffs(store);
-  let base:Baseline;
-  try {base=snapshots(store);}catch{onUnsaved?.();return newWorld();}
-  const automatic=parseWorld(base.auto,read(store,clockKey));
+function savedPoint(store:Storage,base:Baseline){
+  const automatic=parseWorld(base.auto);
   if(automatic){
     let saved=automatic;
+    const clock=read(store,clockKey);
     const island=islandSnapshot(base.manual,automatic.id);
     if(!canStoreWorld(saved)){
       // Matching seeds identify the same voyage in legacy offshore snapshots.
       if(island&&island.ship.lastPort===automatic.ship.lastPort&&island.ship.seed===automatic.ship.seed){
         saved=island;
         if(automatic.ship.voyage.ms>=island.ship.voyage.ms)restoreIslandProgress(saved,automatic);
-        else saved.ship.difficulty=automatic.ship.difficulty;
-      }else returnToLastPort(saved);
+        else{
+          saved.ship.difficulty=automatic.ship.difficulty;
+          mergePlaytime(saved,automatic.progress.playtime);
+        }
+      }else{
+        // A legacy offshore save is migrated on every read until a full save.
+        // Reuse its forecast so timer-only writes still identify the same berth.
+        const seed=saved.ship.seed,legacy=readClock(clock);
+        returnToLastPort(saved);
+        // Earlier migrations drew a fresh seed when returning to this port.
+        saved.ship.seed=legacy?.id===saved.id&&legacy.berth===saved.ship.berth&&legacy.voyageMs===0?legacy.seed:seed;
+      }
       saved.ship.message='旧版海上航程已迁至存档点「'+savePointName(saved)+'」。';
     }
     if(island&&saved!==island)saved.progress.rescued=mergeRescues(saved.progress.rescued,island.progress.rescued);
     restorePassage(saved);
-    baselines.set(saved,base);
+    if(!automatic.progress.playtime&&savePointName(saved)){
+      // An old primary may lack the clock already kept by a same-game copy.
+      // This must never copy the old berth's weather, inventory or first victory.
+      const backup=parseWorld(read(store,backupKey));
+      if(backup?.id===saved.id)mergePlaytime(saved,backup.progress.playtime);
+      if(island)mergePlaytime(saved,island.progress.playtime);
+    }
+    mergeSavedTimers(saved,clock);
     saved.ship.helm=null;
+    return saved;
+  }
+  return null;
+}
+export function loadWorld(store:Storage,onUnsaved?:()=>void):World {
+  let base:Baseline;
+  try {settleHandoffs(store);base=snapshots(store);}catch{onUnsaved?.();return newWorld();}
+  const saved=savedPoint(store,base);
+  if(saved){
+    savedTimers.set(saved,timers(saved));
+    baselines.set(saved,base);
     return saved;
   }
   const w=newWorld();baselines.set(w,base);
@@ -599,12 +710,14 @@ export function loadWorld(store:Storage,onUnsaved?:()=>void):World {
 function commit(store:Storage,w:World,slot:'auto'|'manual') {
   if(recoveries.has(w)||!isCurrentWorld(store,w))return false;
   const base=baselines.get(w)??{auto:null,manual:null};
-  const clock=slot==='auto'?read(store,clockKey):null;
-  if(clock)restoreClock(w,clock);
-  const raw=JSON.stringify(w);
+  const clock=read(store,clockKey);
+  mergeSavedTimers(w,clock);
+  const raw=encodeWorld(w);
+  if(!raw)return false;
   if(slot==='auto'){
     if((raw!==base.auto||clock)&&!writeAuto(store,w,raw))return false;
     baselines.set(w,{...base,auto:raw});
+    savedTimers.set(w,timers(w));
   }else {
     if(raw!==base.manual&&!write(store,islandKey,raw))return false;
     baselines.set(w,{...base,manual:raw});
@@ -620,13 +733,17 @@ function checkpoint(store:Storage,current:World) {
   return islandSnapshot(read(store,islandKey),current.id);
 }
 export function hasCheckpoint(store:Storage,current:World){return !!checkpoint(store,current);}
-export function loadCheckpoint(store:Storage,current:World):World|null {
+export function loadCheckpoint(store:Storage,current:World,live?:World):World|null {
   const w=checkpoint(store,current);
   if(!w)return null;
+  mergeSavedTimers(current,read(store,clockKey));
   restoreIslandProgress(w,current);
+  // The live clock can be ahead of the last autosave. Keep the island's own berth timer.
+  if(live?.id===w.id)mergePlaytime(w,live.progress.playtime);
   // Resolve older encounters against the merged port calls, claims and completed plans.
   restorePassage(w);
   baselines.set(w,snapshots(store));
+  savedTimers.set(w,timers(w));
   return w;
 }
 export function resetWorld(store:Storage):World;

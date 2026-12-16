@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { chromium, type Page } from 'playwright-core';
-import { portLocation } from '../../src/world/atlas.ts';
+import { portLocation, regions } from '../../src/world/atlas.ts';
 import { depart, newWorld } from '../../src/world/harbor.ts';
 import { outerChapters } from '../../src/world/outer-chapters.ts';
 import { creditQuestRewards } from '../../src/world/quests.ts';
-import { observe } from '../../src/world/survey.ts';
+import { addMarker, observe, oceanLights, setDestination } from '../../src/world/survey.ts';
 import type { World } from '../../src/world/types.ts';
 
 function harbor(port:string){
@@ -222,4 +222,121 @@ test('浮标站暂缓南岛首封信后再次解缆不重复弹窗，也不自�
   await page.click('#action');
   await page.locator('#scene[data-phase=sailing]').waitFor();
   assert.ok(await page.locator('#departure-dialog').isHidden());
+});
+
+test('船具挑战按已学技能显示解锁章节',async t=>{
+  const w=harbor('潮门港');
+  const page=await open(t,w,true);
+  await page.click('#trial-summary');
+  const list=await page.innerText('#trial-list');
+  assert.match(list,/稳船点灯.*可挑战/);
+  assert.match(list,/辨礁领航.*第 10 章解锁/);
+  assert.match(list,/乘浪穿峡.*第 19 章解锁/);
+});
+
+test('全亮的旧友岛档可在已亮航标抛锚复校，成功后等待抵港',async t=>{
+  const w=harbor('潮门港'),s=w.ship;
+  for(const id of oceanLights)w.progress.lights[id]='lit';
+  assert.ok(depart(w));
+  delete s.voyage.log;
+  const site=regions[s.region].places.find(p=>p.id==='北风灯')!;
+  Object.assign(s,{phase:'ashore',berth:'青帆集',latch:'青帆集',point:[...site.point],loadout:['seaBrake',null]});
+  const page=await open(t,w,true);
+  await page.click('#trial-summary');
+  assert.match(await page.innerText('#trial-list'),/复校/);
+  await page.click('#action');
+  await page.click('#action');
+  await page.keyboard.press('Shift+1');
+  assert.ok(await page.isVisible('#instruments'));
+  assert.match(await page.innerText('#action'),/复校/);
+  await page.clock.fastForward(2000);
+  await page.keyboard.press('Space');
+  assert.ok(await page.isHidden('#instruments'));
+  await page.keyboard.press('j');
+  assert.match(await page.textContent('#trial-list')??'',/稳船点灯.*待抵港/);
+});
+
+test('浪齿接班从解缆提醒领取时，背包有锤未装就留港整备',async t=>{
+  const w=harbor('鹰嘴渡'),p=w.progress;
+  p.quests['route-east']='claimed';
+  p.firstPost={route:'south',collected:true};
+  for(const id of ['main-inner','main-four','main-far',...outerChapters.slice(0,11).map(c=>c.id)])p.quests[id]='claimed';
+  p.lights['浪齿灯']=p.lights['回声灯']='lit';
+  w.ship.inventory.breaker=1;
+  const page=await open(t,w);
+  await page.click('#action');
+  assert.match(await page.innerText('#departure-quest'),/浪齿接班/);
+  assert.match(await page.innerText('#depart-with-quest'),/留港整备/);
+  await page.click('#depart-with-quest');
+  await page.click('#quest-next');
+  await page.click('#quest-next');
+  await page.locator('#quest-dialog').waitFor({state:'hidden'});
+  assert.equal(await page.getAttribute('#scene','data-phase'),'port');
+  assert.match(await page.innerText('#quest-hint'),/装配.*回声灯/);
+});
+
+test('在浪齿埠从解缆提醒补领已完成的浪齿接班，留港交付并领奖',async t=>{
+  const w=harbor('浪齿埠'),p=w.progress;
+  p.quests['route-east']='claimed';
+  p.firstPost={route:'south',collected:true};
+  for(const id of ['main-inner','main-four','main-far',...outerChapters.slice(0,11).map(c=>c.id)])p.quests[id]='claimed';
+  p.lights['浪齿灯']=p.lights['回声灯']='lit';
+  p.crossings.push('回声灯');
+  p.visited.push('风剪海峡');
+  p.harborReefCleared=true;
+  creditQuestRewards(w);
+  w.ship.inventory.breaker=0;
+  const page=await open(t,w);
+  await page.click('#action');
+  assert.match(await page.innerText('#departure-quest'),/浪齿接班/);
+  assert.match(await page.innerText('#departure-detail'),/本港.*交付/);
+  assert.equal(await page.innerText('#depart-with-quest'),'补领并留港交付');
+  await page.click('#depart-with-quest');
+  await page.locator('#quest-dialog[open]').waitFor();
+  assert.match(await page.innerText('#quest-speech'),/航海记录已经齐了/);
+  await page.click('#quest-next');
+  assert.equal(await page.innerText('#quest-next'),'去交付');
+  await page.click('#quest-next');
+  assert.equal(await page.getAttribute('#scene','data-phase'),'port');
+  assert.equal(await page.innerText('#quest-action'),'交付并领奖');
+  await page.click('#quest-action');
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('fog-harbor-world-v1')!).progress.quests['main-breakers']==='claimed');
+  assert.equal(await page.getAttribute('#scene','data-phase'),'port');
+});
+
+test('巡航在浪齿埠封港礁前暂停，继续后能破礁并重新巡航进港',async t=>{
+  const w=harbor('鹰嘴渡'),{ship:s,progress:p}=w;
+  const {region,place}=portLocation('浪齿埠');
+  p.quests['route-east']='claimed';
+  p.firstPost={route:'south',collected:true};
+  for(const id of ['main-inner','main-four','main-far',...outerChapters.slice(0,11).map(c=>c.id)])p.quests[id]='claimed';
+  p.quests['main-breakers']='active';
+  p.lights['浪齿灯']=p.lights['回声灯']='lit';
+  p.crossings.push('回声灯');
+  p.visited.push(region);
+  creditQuestRewards(w);
+  s.seed=2;
+  s.inventory.breaker=1;
+  s.loadout=['cruise','breaker'];
+  for(const id of [s.region,region])observe(p,id,[0,0],30000);
+  const marker=addMarker(p,region,place.point,'浪齿埠')!;
+  setDestination(p,marker.id);
+  const page=await open(t,w,true);
+  await page.keyboard.press('m');
+  await page.selectOption('#atlas-region',region);
+  await page.selectOption('#atlas-place',place.id);
+  assert.match(await page.innerText('#atlas-selection'),/封港礁前暂停.*预计耗粮/);
+  await page.keyboard.press('m');
+  await page.click('#action');
+  await page.keyboard.press('Shift+1');
+  await page.clock.fastForward(120000);
+  assert.equal(await page.getAttribute('#scene','data-phase'),'paused');
+  assert.match(await page.innerText('#overlay-text'),/封港礁.*破礁锤/);
+  assert.match(await page.innerText('#destination-compass'),/请先清开封港礁$/);
+  await page.keyboard.press('p');
+  await page.keyboard.press('Shift+2');
+  await page.keyboard.press('Shift+1');
+  await page.clock.fastForward(15000);
+  assert.equal(await page.getAttribute('#scene','data-phase'),'port');
+  assert.equal(await page.innerText('#port-name'),'浪齿埠');
 });

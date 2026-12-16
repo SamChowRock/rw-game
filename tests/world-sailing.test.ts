@@ -6,7 +6,7 @@ import { activeBearing, bearingReadout, bearingTarget, cast, flash, nearbyBeacon
 import { lampWaterCue } from '../src/world/lighthouse.ts';
 import type {PassageEvent} from '../src/world/passage-events.ts';
 import { lookoutShot } from '../src/world/encounters.ts';
-import { isMapped, observe } from '../src/world/survey.ts';
+import { isMapped, observe, oceanLights } from '../src/world/survey.ts';
 import { slotForKey } from '../src/world/ship-upgrades.ts';
 import type {Point} from '../src/world/types.ts';
 import {windFor} from '../src/world/wind.ts';
@@ -768,4 +768,19 @@ test('测距在可发信距离内提示点灯或交接，空舱到亮灯时提�
   assert.match(bearingReadout(w),/灯已亮.*继续航行/);
   s.voyage.ms+=5000;
   assert.equal(bearingReadout(w),'');
+});
+
+test('测距按拖艇降速估时，空舱抛锚时提示复校已亮航标',()=>{
+  const w=atSea(),s=w.ship,[x,y]=westBayLamp.point;
+  s.loadout[0]='bearing';
+  s.point=[x-58,y];s.voyage.ms=2000;
+  observe(w.progress,village,s.point);
+  assert.ok(cast(w,0));
+  s.voyage.towedSurvivor='raft';
+  assert.match(bearingReadout(w),/本船常速约 3 秒/);
+  delete s.voyage.towedSurvivor;
+  s.point=[x-45,y];s.voyage.seaBrakeUntil=5000;
+  w.progress.aids.push('seaBrake');
+  for(const id of [...oceanLights,westBayLamp.id])w.progress.lights[id]='lit';
+  assert.match(bearingReadout(w),/绿区.*空格.*复校/);
 });

@@ -133,7 +133,7 @@ export function missingChartHint(p:Progress,quest:QuestDefinition) {
 }
 export interface QuestEntry {
   id:string;title:string;kind:'main'|'route'|'side'|'archive';location:string;goal:string;hint:string;nextStop?:string;progress:string;reward:string;charts:string[];
-  state:QuestStatus|'available'|'locked';canAccept:boolean;canClaim:boolean;
+  state:QuestStatus|'available'|'locked';canAccept:boolean;canClaim:boolean;canClaimOnAccept?:boolean;
   alreadyAwarded?:boolean;chapterLabel?:string;
   outposts?:ReturnType<typeof outpostLesson>;
 }
@@ -213,8 +213,10 @@ export function questJournal(w:World):QuestEntry[] {
       state==='available'&&ready?'已有航海记录满足目标，领取后可到'+location+'交付。':typeof course==='string'?course:course.hint;
     const nextStop=state==='ready'&&q.desk&&!atDesk(w,location)?q.desk:
       state==='active'&&typeof course!=='string'?course.nextStop:undefined;
-    rows.push(entry(w,q,kind,{location,state,hint,nextStop,
-      progress:goals.map(g=>g.label+' '+g.value+'/'+g.target).join(' · ')},q.charts,anyPort));
+    const row=entry(w,q,kind,{location,state,hint,nextStop,
+      progress:goals.map(g=>g.label+' '+g.value+'/'+g.target).join(' · ')},q.charts,anyPort);
+    if(kind==='main')row.canClaimOnAccept=row.canAccept&&ready&&atDesk(w,location);
+    rows.push(row);
   }
   for(const q of chapters){
     if('objectives' in q)portRow(q,'main');
@@ -247,7 +249,8 @@ export function acceptQuest(w:World,id:string) {
   if(!q)return false;
   w.progress.quests[id]='active';
   const sea=outerChapters.find(chapter=>chapter.id===id)?.hazardousSea;
-  w.ship.message='已领取「'+q.title+'」。'+q.goal+permitNotice(sea)+collectDispatch(w);
+  const goal=q.canClaimOnAccept?'航海记录已经齐了，可在本港交付。':q.goal;
+  w.ship.message='已领取「'+q.title+'」。'+goal+permitNotice(sea)+collectDispatch(w);
   return true;
 }
 export function claimQuest(w:World,id:string) {

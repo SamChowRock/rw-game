@@ -272,8 +272,12 @@ test('潮门湾暗灯时临时敌岛出击，停船中弹、掌舵驶离第二�
   assert.match(await page.locator('#feedback').innerText(),/海盗炮击命中/);
   await page.clock.fastForward(1000);
   assert.match(await alert.innerText(),/海盗炮击/);
+  assert.ok(await cue.isVisible());
   await page.keyboard.down('ArrowUp');
-  await page.clock.fastForward(2500);
+  await page.clock.fastForward(2000);
+  assert.match(await alert.innerText(),/海盗炮击.*已在圈外/);
+  assert.ok(await cue.isHidden(),'已驶出红圈，落弹前就应撤下船旁警报');
+  await page.clock.fastForward(500);
   await page.keyboard.up('ArrowUp');
   assert.equal(await hp.innerText(),'8/12');
 });

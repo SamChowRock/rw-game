@@ -2,13 +2,12 @@ import { chartPlaceName, drawShip, paintWater, placeGlyph } from '../render/char
 import { distance, landAt, regions } from './atlas.ts';
 import { button, choices, el, select, write } from './dom.ts';
 import { lampHints } from './lighthouse.ts';
-import { counts, placeName, sailingTime } from './labels.ts';
-import { supplyProjection } from './logbook.ts';
+import { counts, placeName, routeProjection, sailingTime } from './labels.ts';
 import { hostileShore, patrolDispersed } from './pirates.ts';
 import { missingChartHint, missingChartQuest } from './quests.ts';
 import { requestCue } from './sea-requests.ts';
 import { showFleetAtlas } from './voyage-ui.ts';
-import { addMarker, cellSize, chartShowsPlace, isMapped, knownRouteSeconds, removeMarker, setDestination } from './survey.ts';
+import { addMarker, cellSize, chartShowsPlace, courseStatus, isMapped, knownRoutePlan, needsReefClearance, removeMarker, setDestination } from './survey.ts';
 import type { Marker, Place, Point, Progress, Region, Ship, World } from './types.ts';
 
 type Bounds = [left: number, top: number, right: number, bottom: number];
@@ -68,6 +67,7 @@ function chartText(ctx: CanvasRenderingContext2D, label: string, point: Point, b
 function visitedPlaceName(place: Place, region: Region, world: World) {
   const label = chartPlaceName(place, region, world);
   if (place.kind !== 'port') return label;
+  if(needsReefClearance(world.progress,{region:region.id,point:place.point}))return label+'（封港，待清礁）';
   return label + (world.progress.ports.includes(place.id) ? '（已停靠）' : '（未停靠）');
 }
 
@@ -82,6 +82,7 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
   const list = el('marker-list');
   const add = button('add-marker');
   const direct = button('atlas-destination');
+  const legs = el('atlas-legs');
   const localView = button('atlas-local');
   const worldView = button('atlas-world');
   const controls = [button('zoom-out'), button('zoom-in')];
@@ -295,21 +296,22 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
     if (!selection) return;
     if (selection.marker) return selection.marker;
     const point = selection.point;
-    return progress.markers.find(m => m.region === chartId && distance(m.point,point)<1e-6);
+    const same = (m:Marker) => m.region === chartId && distance(m.point,point)<1e-6;
+    return progress.markers.find(m => m.id === progress.destination && same(m)) ?? progress.markers.find(same);
   }
 
   function describeSelection(message?: string) {
     const world = getWorld(), { progress, ship } = world;
     const chart = charts.get(chartId)!;
     placeSelect.value = selection?.place?.id ?? '';
-    const label = selection?.marker?.label ?? (selection?.place && visitedPlaceName(selection.place, chart.region, world));
+    const marker = selectedMarker(progress);
+    const label = selection?.place ? visitedPlaceName(selection.place, chart.region, world) : marker?.label;
     let detail = message ?? (overview ? '点选海区查看局部海图。' : label || (selection ? '已测绘水面' : prompt));
     if(!message&&!selection&&!overview&&chartId===ship.region){
       const cue=requestCue(getWorld());
       if(cue?.stage==='search'||cue?.stage==='target')detail=cue.title+' · '+cue.detail;
     }
     const berth = overview ? undefined : selection?.place;
-    const marker = selectedMarker(progress);
     const active = !!marker && marker.id === progress.destination;
     direct.hidden = overview || (!marker && !berth);
     direct.setAttribute('aria-pressed', String(active));
@@ -336,10 +338,30 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
     } else {
       delete portPreview.dataset.berth;
     }
+    legs.hidden=true;
+    legs.replaceChildren();
     if (!overview && selection) {
-      const seconds = knownRouteSeconds(progress, ship, { region: chartId, point: selection.point });
-      if(seconds!==null)detail+=' · 本船常速约 '+sailingTime(seconds)+' · '+supplyProjection(world,seconds).text;
-      else if(berth?.kind!=='seamark')detail+=' · 航路尚未测通';
+      const destination = { region: chartId, point: selection.point };
+      const status = courseStatus(progress,ship,destination);
+      if(status==='approach')detail+=' · 巡航将在封港礁前暂停';
+      const plan = status==='arrived'||status==='clearing'?null:knownRoutePlan(progress, ship, destination);
+      if(status==='arrived')detail+=' · 已抵达';
+      else if(status==='clearing')detail+=' · 请先清开封港礁';
+      else if(plan){
+        if(status==='approach')detail+=' · 估算至清礁位置';
+        const budget=routeProjection(world,plan.legs);
+        if(!budget.stop)detail+=' · 本船'+budget.hud;
+        else {
+          detail+=' · 全程约 '+sailingTime(plan.seconds)+' · '+budget.stop+'。';
+          legs.hidden=false;
+          for(const {port,text,shortage} of budget.segments){
+            const item=document.createElement('li');
+            item.textContent=(port??(status==='approach'?'封港礁前':label??'目的地'))+' · '+text;
+            item.toggleAttribute('data-shortage',shortage);
+            legs.append(item);
+          }
+        }
+      }else if(berth?.kind!=='seamark')detail+=' · 航路尚未测通';
     }
     write('atlas-selection', detail);
     add.disabled = overview || !selection;
@@ -477,7 +499,8 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
       return;
     }
     const chart = charts.get(chartId)!;
-    const marker = progress.markers.find(m => m.region === chartId && distance(project(m.point), point) <= 9);
+    const near = (m:Marker) => m.region === chartId && distance(project(m.point), point) <= 9;
+    const marker = progress.markers.find(m => m.id === progress.destination && near(m)) ?? progress.markers.find(near);
     const closest = chart.places.reduce<Place | undefined>((found, place) => {
       const gap = distance(project(place.point), point);
       return gap <= 10 && (!found || gap < distance(project(found.point), point)) ? place : found;

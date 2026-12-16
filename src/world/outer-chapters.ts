@@ -1,4 +1,5 @@
-import { distance, regions } from './atlas.ts';
+import { distance, harborReef, regions } from './atlas.ts';
+import { breakerPorts, harborReefOpen, passageSpare } from './passage-gear.ts';
 import type { Progress, QuestDefinition, World } from './types.ts';
 import { routeTip, trackedItinerary } from './itineraries.ts';
 
@@ -18,6 +19,7 @@ const ports=(...names:string[]):LogCheck=>({kind:'ports',names,needed:names.leng
 const lights=(...names:string[]):LogCheck=>({kind:'lights',names,needed:names.length});
 const crossings=(...names:string[]):LogCheck=>({kind:'crossings',names,needed:names.length});
 const eitherCrossing=(...names:string[]):LogCheck=>({kind:'crossings',names,needed:1});
+const reefPassages=Object.keys(breakerPorts);
 
 // The entry order is the sailing itinerary. A chapter's clearance comes into
 // effect as soon as the preceding chapter is signed off.
@@ -67,9 +69,9 @@ export const outerChapters:OuterChapter[]=[
     checks:[lights('浪齿灯','回声灯')],reward:{coins:1,item:'breaker'},
     course:'浪齿灯可从珊瑚泻湖点亮。沿珍珠浅湾、月牙环礁到风剪海峡，在这侧点亮回声灯。',
   },{
-    id:'main-breakers',title:'浪齿接班',goal:'穿进碎浪群礁，用锤鲨破礁锤清开封港礁，再到浪齿埠报到。',
-    hazardousSea:'碎浪群礁',checks:[eitherCrossing('浪齿灯','回声灯')],desk:'浪齿埠',reward:{coins:2},
-    course:'先装配上一章领到的锤鲨破礁锤，耗尽可在珊瑚港或鹰嘴渡补领。经浪齿灯或回声灯进礁区，对准浪齿埠外的封港礁，进入 90 单位后发动。',
+    id:'main-breakers',title:'浪齿接班',goal:'出港前装好锤鲨破礁锤。经浪齿灯或回声灯穿峡，清开碎浪群礁的封港礁，再到浪齿埠报到。',
+    hazardousSea:harborReef.region,checks:[eitherCrossing(...reefPassages)],desk:harborReef.port,reward:{coins:2},
+    course:'封港礁已清。经浪齿灯或回声灯穿峡一次，再到浪齿埠交付。',
   },{
     id:'main-moon-post',title:'月轮夜邮',goal:'在外环埠取星历，穿过月轮灯海峡，送到远星洋的长帆渡。',
     dispatch:{from:'外环埠',name:'夜航星历'},checks:[crossings('月轮灯')],desk:'长帆渡',reward:{coins:1},
@@ -132,8 +134,39 @@ export function outerObjectives(chapter:OuterChapter,p:Progress){
   }));
   if(chapter.dispatch)result.unshift({label:chapter.dispatch.name,
     value:Number(p.dispatch===chapter.id||p.quests[chapter.id]==='claimed'),target:1});
+  if(chapter.id==='main-breakers')result.push({label:'清礁',value:Number(harborReefOpen(p)),target:1});
   return result;
 }
+
+function preferredCrossing({ship:s}:World,names:string[]){
+  const local=regions[s.region].exits.filter(e=>names.includes(e.id));
+  return local.sort((a,b)=>distance(s.point,a.point)-distance(s.point,b.point))[0]?.id??names[0];
+}
+
+export function needsHarborBreaker(p:Progress){
+  return p.quests['main-shoal-marks']==='claimed'&&!harborReefOpen(p);
+}
+
+export function breakerCourse(w:World){
+  const {progress:p,ship:s}=w;
+  if(!needsHarborBreaker(p))return;
+  const mouth=preferredCrossing(w,reefPassages),port=breakerPorts[mouth];
+  const inside=s.region===harborReef.region,slot=s.loadout.indexOf('breaker');
+  const back=inside?'经'+mouth+'返回':'到';
+  if(!s.inventory.breaker&&passageSpare(w)!=='breaker')
+    return {nextStop:port,hint:back+port+'，按 B 补领锤鲨破礁锤并装配。珊瑚港和鹰嘴渡均可补领。'};
+  if(slot<0&&s.phase!=='port'&&s.phase!=='ashore'){
+    const berth=!inside&&regions[s.region].places.some(site=>site.id===s.lastPort)?s.lastPort:port;
+    return {nextStop:berth,hint:back+berth+'，按 B 装配背包里的锤鲨破礁锤。也可在其他正式港或登上友岛后装配。'};
+  }
+  const prep=slot>=0?'':s.inventory.breaker?'先按 B 装配锤鲨破礁锤。':'先按 B 补领锤鲨破礁锤并装配。';
+  const clear='船头对准浪齿埠外的封港礁，靠近至 '+harborReef.range+' 单位内，'+
+    (slot>=0?'按 Shift+'+(slot+1)+' 清礁。':'发动破礁锤。');
+  if(inside&&reefPassages.some(id=>p.crossings.includes(id)))return {nextStop:'封港礁',hint:prep+clear};
+  const route=inside?'经'+mouth+'出峡后折返。':'经'+mouth+'穿入碎浪群礁。';
+  return {nextStop:mouth,hint:prep+route+clear};
+}
+
 export function outerCourse(chapter:OuterChapter,w:World){
   const p=w.progress,{dispatch,desk}=chapter;
   if(dispatch&&p.dispatch!==chapter.id&&p.quests[chapter.id]!=='claimed'){
@@ -143,9 +176,16 @@ export function outerCourse(chapter:OuterChapter,w:World){
   }
   if(chapter.id==='main-black-sail'&&p.lights['黑旗灯']&&!p.crossings.includes('黑旗灯'))
     return {nextStop:'黑旗灯',hint:'黑旗灯已亮。从海燕水道沿主航道穿峡，再到锁链港交付。'};
+  if(chapter.id==='main-breakers'){
+    const course=breakerCourse(w);
+    if(course)return course;
+  }
   for(const {kind,names,needed} of chapter.checks){
     const missing=names.filter(name=>!hasRecord(p,kind,name));
-    if(names.length-missing.length<needed)return {nextStop:missing[0],hint:chapter.course};
+    if(names.length-missing.length<needed){
+      const nextStop=kind==='crossings'&&needed===1&&names.length>1?preferredCrossing(w,missing):missing[0];
+      return {nextStop,hint:chapter.course};
+    }
   }
   return {nextStop:desk,hint:desk?'航海记录已齐，到'+desk+'交付。':'航海记录已齐，到任一正式港交付。'};
 }

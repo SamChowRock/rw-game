@@ -4,7 +4,7 @@ import { bearing, distance, harborReef, regions, routeRadius, segmentFraction, v
 import { trackedItinerary } from './itineraries.ts';
 import { compassName } from './labels.ts';
 import { litTideGate } from './lighthouse.ts';
-import { chargedBeacon, harborReefOpen, passageSpare, reefBeacon } from './passage-gear.ts';
+import { atBreakerPort, chargedBeacon, harborReefOpen, passageSpare, reefBeacon } from './passage-gear.ts';
 import { stormPassageRisk } from './storm-passage.ts';
 import { chartShowsPlace, destinationRoute } from './survey.ts';
 import type { Exit, Point, World } from './types.ts';
@@ -46,7 +46,7 @@ function across(w:World,exit:Exit){
 function suggest(w:World,target:Point|undefined,storm:boolean,wind:ReturnType<typeof windAt>){
   const {ship:s,progress:p}=w,r=regions[s.region];
   const pair=(advice:string,...items:[Gear,Gear])=>({advice,items});
-  const spareHammer=p.quests['main-shoal-marks']==='claimed'&&(s.berth==='珊瑚港'||s.berth==='鹰嘴渡');
+  const spareHammer=p.quests['main-shoal-marks']==='claimed'&&atBreakerPort(w);
   if(!harborReefOpen(p)&&(s.region===harborReef.region||p.quests['main-breakers']==='active'||spareHammer))
     return pair('浪齿埠封港礁未清，先带破礁锤。','breaker','soundReefs');
   if(!p.lights[chargedBeacon]&&!s.charge&&(p.quests['main-return-lamps']==='active'||

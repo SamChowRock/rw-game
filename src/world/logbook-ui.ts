@@ -1,6 +1,6 @@
 import { el, write } from './dom.ts';
 import { optionalLights } from './outer-chapters.ts';
-import { clockText, trialIds, trialRules } from './logbook.ts';
+import { canRecalibrate, clockText, trialIds, trialRules } from './logbook.ts';
 import { mainChapters } from './quests.ts';
 import type { World } from './types.ts';
 
@@ -38,25 +38,28 @@ export function showLogbook(w:World){
     write('trial-summary','船具挑战 · '+done.length+'/'+trialIds.length+'　每项首次抵港 +1 金币');
     el('trial-list').replaceChildren(...trialIds.map(id=>{
       const row=document.createElement('li'),name=document.createElement('b');
-      const met=log?.trials.includes(id)&&(id!=='sounding'||!v.groundings);
+      const rule=trialRules[id],unlocked=p.aids.includes(rule.skill);
+      const met=log?.trials.includes(id)&&s.phase!=='lost'&&(id!=='sounding'||!v.groundings);
       const retry=id==='sounding'&&s.phase!=='port'&&v.groundings>0;
-      const text=done.includes(id)?'已领奖':met?'待抵港':retry?'下航次再试':'可挑战';
-      name.textContent=trialRules[id].name+' · '+text;
+      const again=id==='anchor'&&canRecalibrate(w);
+      const text=done.includes(id)?'已领奖':met?'待抵港':!unlocked?'第 '+rule.chapter+' 章解锁':
+        retry||s.phase==='lost'?'下航次再试':again?'可复校':'可挑战';
+      name.textContent=rule.name+' · '+text;
       row.classList.toggle('complete',done.includes(id));
-      row.append(name,document.createTextNode(trialRules[id].hint));
+      row.append(name,document.createTextNode(again?'海峡航标全亮。空舱靠近亮灯，定点抛锚后在绿区按空格复校。':rule.hint));
       return row;
     }));
   }
   const receipt=s.phase==='port'&&s.settlement&&log;
   el('trip-report').hidden=!receipt;
   if(receipt){
-    write('trip-title',log.from+' → '+s.lastPort);
+    write('trip-title',log.partial?'续玩起算 → '+s.lastPort:log.from+' → '+s.lastPort);
     write('trip-length',Math.round(log.distance).toLocaleString('zh-CN')+' 单位');
-    write('trip-time',clockText(v.ms));
+    write('trip-time',clockText(v.ms-(log.partial?.ms??0)));
     write('trip-earnings',(log.coins>0?'+':'')+log.coins+' 金币');
     write('trip-rescued',log.rescued+' 人');
     write('trip-discovered',log.known+' 处');
-    write('trip-lights',v.lights+' 座');
+    write('trip-lights',(v.lights-(log.partial?.lights??0))+' 座');
     write('trip-trials',log.trials.length?'挑战完成 · '+log.trials.map(id=>trialRules[id].name).join('、')+'　+'+log.trials.length+' 金币（已计入净收入）':'');
   }
 }

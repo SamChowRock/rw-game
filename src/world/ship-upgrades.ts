@@ -1,5 +1,6 @@
+import { worldGearTuning } from '../game/campaign.ts';
 import { baseSpeed, regions, village } from './atlas.ts';
-import type { Progress, World } from './types.ts';
+import type { Progress, Voyage, World } from './types.ts';
 
 export const fastSail={multiplier:3,duration:4000,portStock:2} as const;
 
@@ -89,6 +90,10 @@ function upgradeLevel(w:World,track:UpgradeTrack) {
 export function cruisingSpeed(progress:Pick<Progress,'blueprints'>) {
   const level=speedBlueprints.reduce((total,id)=>total+Number(progress.blueprints.includes(id)),0);
   return upgradeTracks.speed.limits[level];
+}
+export function towingSpeed(rigSpeed:number,voyage?:Voyage){
+  const rescueFactor=voyage?.towedSurvivor?1-worldGearTuning.towPenalty/100:1;
+  return rigSpeed*rescueFactor*(voyage?.requests?.job?.kind==='tow' ? .8 : 1);
 }
 export function shipLimit(w:World,track:UpgradeTrack) {
   if(track==='speed')return cruisingSpeed(w.progress);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { realpath } from 'node:fs/promises';
 import test from 'node:test';
 import { context } from 'esbuild';
-import { chromium } from 'playwright-core';
+import { chromium, errors } from 'playwright-core';
 import { depart, newWorld } from '../../src/world/harbor.ts';
 import { readPilotIntro } from './pilot-intro.ts';
 
@@ -25,8 +25,20 @@ test('game commands, text editing and the title menu coexist with Vimium', { tim
   await page.bringToFront();
   await page.locator('#choose-game:enabled').waitFor();
   const hints = page.locator('.vimiumHintMarker').first();
-  await page.keyboard.press('f');
-  await hints.waitFor(); // Prove the real extension is active before starting.
+  // A fresh profile can open the tab before Vimium has finished registering
+  // its shortcuts. Retry only this extension readiness check on the title page.
+  const showHints = async () => {
+    await page.keyboard.press('f');
+    await hints.waitFor();
+  };
+  try {
+    await showHints();
+  } catch (error) {
+    if (!(error instanceof errors.TimeoutError)) throw error;
+    await page.reload();
+    await page.locator('#choose-game:enabled').waitFor();
+    await showHints();
+  }
   await page.keyboard.press('Escape');
   await hints.waitFor({ state: 'hidden' });
   await page.click('#choose-game');
@@ -55,8 +67,7 @@ test('game commands, text editing and the title menu coexist with Vimium', { tim
   await page.locator('#station-panel').waitFor({ state: 'hidden' });
   await page.click('#leave');
   await page.locator('#start-screen').waitFor();
-  await page.keyboard.press('f');
-  await hints.waitFor();
+  await showHints();
   await page.keyboard.press('Escape');
 
   // An island save puts a flag boat within reach after casting off.

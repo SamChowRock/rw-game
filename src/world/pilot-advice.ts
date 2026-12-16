@@ -3,6 +3,7 @@ import { distance, isShipwright, regions, village } from './atlas.ts';
 import { sailingForecast } from './forecast.ts';
 import { atShipyard } from './harbor.ts';
 import { bearingDegrees, compassName, destinationBearing, gearEffects, mailCourse, placeName } from './labels.ts';
+import { breakerCourse } from './outer-chapters.ts';
 import { passageSpare } from './passage-gear.ts';
 import { lowSupplies, mailDeliveryBonus, passageCatalog, passageCue, passageDetail } from './passage-events.ts';
 import { driftwoodPositions } from './driftwood.ts';
@@ -45,6 +46,10 @@ function fitting(w:World){
   else if(s.pirates.some(p=>p.phase==='chase')&&s.inventory.sailfish)want='sailfish';
   const slot=s.loadout.indexOf(want);
   const fitted=s.loadout.map((id,i)=>'槽'+(i+1)+'：'+(id?gear[id].name:'空')).join('，');
+  if(want==='breaker'){
+    const course=breakerCourse(w);
+    if(course)return fitted+'。'+course.hint;
+  }
   if(want==='patchHull'){
     const plan=patchPlan(w);
     if(!plan.cost)return fitted+'。'+plan.reason+waterBagAdvice(w);

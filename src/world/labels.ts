@@ -1,5 +1,6 @@
 import { aids, worldGearTuning, worldItems, type Gear, type Skill } from '../game/campaign.ts';
-import { destinationRoute, nextKnownExit, oceanLights, oceanRegions, worldCoverage } from './survey.ts';
+import { destinationRoute, nextKnownExit, oceanLights, oceanRegions, worldCoverage, type RouteLeg } from './survey.ts';
+import { supplyProjection } from './logbook.ts';
 import { distance, portLocation, village } from './atlas.ts';
 import { hazardousEntryDamage } from './hazardous-seas.ts';
 import { dangerousSeaClearance } from './outer-chapters.ts';
@@ -54,6 +55,16 @@ export function sailingTime(seconds:number){
   if(!minutes)return remainder+' 秒';
   return minutes+(remainder?' 分 '+remainder+' 秒':' 分钟');
 }
+export function routeProjection(w:World,legs:RouteLeg[]){
+  const segments=legs.map(({port,seconds},i)=>{
+    const budget=supplyProjection(w,seconds,i>0);
+    return {port,shortage:budget.shortage,text:sailingTime(seconds)+' · '+budget.text};
+  });
+  const first=segments[0],short=segments.findIndex(leg=>leg.shortage);
+  const stop=first.port?'先停'+first.port+'，补满后再启航':'';
+  const hud=(stop?stop+'\n':'')+'常速约 '+first.text+(short>0?' · 第 '+(short+1)+' 段缺粮':'');
+  return {segments,shortage:short>=0,stop,hud};
+}
 export function placeName(p:Place,r:Region,progress:Progress){
   if(p.kind==='exit'){
     const e=r.exits.find(e=>'航口/'+e.id===p.id);
@@ -90,9 +101,11 @@ export function destinationBearing(p:Progress,ship:Ship|string,origin?:Point){
   const here=typeof ship==='string'?{region:ship,point:origin!}:ship;
   const route=destinationRoute(p,here);
   if(!route)return '';
-  const {marker:m,exit}=route;
-  const to=exit?.point??(m.region===here.region?m.point:null);
-  if(!to)return m.label+' · 航路尚未测通';
+  const {marker:m,exit,status,direction:to}=route;
+  if(status==='arrived')return '⚑ '+m.label+' · 已抵达';
+  if(status==='clearing')return '⚑ '+m.label+' · 请先清开封港礁';
+  const label=m.label+(status==='approach'?' · 封港礁前暂停':'');
+  if(!to)return label+' · 航路尚未测通';
   const deg=bearingDegrees(here.point,to);
-  return '⚑ '+m.label+' · '+compassName(deg)+' '+String(deg).padStart(3,'0')+'°'+(exit?'（'+exit.id+'航口）':'');
+  return '⚑ '+label+' · '+compassName(deg)+' '+String(deg).padStart(3,'0')+'°'+(exit?'（'+exit.id+'航口）':'');
 }

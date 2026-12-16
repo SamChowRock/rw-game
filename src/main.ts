@@ -28,7 +28,7 @@ import { createSailGuide, firstHelmAdvice, sailLessonDue, type SailLesson } from
 import { button, choices, el, select, write } from './world/dom.ts';
 import { board, castOff, deliveryRewardText, depart, goAshore, newWorld, passengerCount, recover, savePointName, startGame } from './world/harbor.ts';
 import { cruisingSpeed, fastSail, shipLimit, shipSlots, slotForKey, type ShipSlot } from './world/ship-upgrades.ts';
-import { bearingDegrees, compassDegrees, compassName, counts, destinationBearing, mailCourse, sailingTime } from './world/labels.ts';
+import { bearingDegrees, compassDegrees, compassName, counts, destinationBearing, mailCourse, routeProjection, sailingTime } from './world/labels.ts';
 import { lampWaterCue, starWaterOffer } from './world/lighthouse.ts';
 import { practiceStation } from './world/practice.ts';
 import { findPage, findRadius, grappleTarget, lowSupplies, passageCatalog, passageCue, passageDetail, trappedNet, usePassageFind } from './world/passage-events.ts';
@@ -36,15 +36,15 @@ import { firstOutfitDue, harborReefOpen, passageSpare, reefBeacon } from './worl
 import { notebookControls } from './world/notebook.ts';
 import { createQuestJournal } from './world/quest-journal.ts';
 import { canChoosePostRoute, firstLetterOffer, firstPostChapter, replyPost } from './world/post.ts';
-import { addPlaytime, supplyProjection } from './world/logbook.ts';
+import { addPlaytime, canRecalibrate } from './world/logbook.ts';
 import { destinationRoute } from './world/survey.ts';
 import { showPilotIntro, showQuestDialog } from './world/quest-dialog.ts';
 import { acceptQuest, mainChapters, missingChartHint, missingChartQuest, questJournal, westBayHint } from './world/quests.ts';
 import { createStationPanel } from './world/station-panel.ts';
 import { createVoyageUI } from './world/voyage-ui.ts';
 import { handleRequest, passengerPreview } from './world/sea-requests.ts';
-import { accelerationSeconds, beaconOffset, beaconWindow, bearingReadout, cast, discoveredBeacons, flash, gearCooldownSeconds, gearMotionBlock, keeperRaft, moor, nearbyBeacon, nearbyRaft, nearbyShore, needsBeaconCharge, offRoute, reefImpactTitle, rescue, shipwrightRepair, steer, step, supplyRate, toggleTack, turnAround, visibleRaft, waterBagGain } from './world/sailing.ts';
-import { hasCheckpoint, isCurrentWorld, loadCheckpoint, loadWorld, recoveryInfo, recoverWorld, resetWorld, saveClock, saveWorld, stageWorldOnExit, withSaveLock } from './world/storage.ts';
+import { accelerationSeconds, beaconOffset, beaconWindow, bearingReadout, cast, discoveredBeacons, flash, gearCooldownSeconds, gearMotionBlock, keeperRaft, moor, nearbyBeacon, nearbyRaft, nearbyShore, needsBeaconCharge, offRoute, reefImpactTitle, reefInstructions, rescue, shipwrightRepair, steer, step, supplyRate, toggleTack, turnAround, visibleRaft, waterBagGain } from './world/sailing.ts';
+import { hasCheckpoint, isCurrentWorld, loadCheckpoint, loadWorld, recoveryInfo, recoverWorld, resetWorld, saveClock, saveWorld, stageClockOnExit, stageWorldOnExit, syncSavedClock, withSaveLock } from './world/storage.ts';
 import type { Phase, Place, Point, World } from './world/types.ts';
 import { showGear } from './world/gear-hud.ts';
 import { seaBrakeActive, tackAngle, tackProgress, windFor, windMotion } from './world/wind.ts';
@@ -162,7 +162,7 @@ function startSession(savePoint:World,checkpoint=false){
     savePoint=point;world=structuredClone(point);
     checkpoint=hasManual;pendingSave=null;
   }
-  function saveAction(action:(store:Storage)=>void){
+  function saveAction(action?:(store:Storage)=>void){
     const store=storage,expected=savePoint;
     if(!store){saveStatus(saveFailure);return;}
     void withSaveLock(()=>{
@@ -178,7 +178,8 @@ function startSession(savePoint:World,checkpoint=false){
         saveStatus(storage?'另一标签页已更新航海日志。已载入最新进度，本次操作已取消。':saveFailure);
         return;
       }
-      action(store);
+      if(syncSavedClock(store,savePoint,world)&&screen==='game')voyageUI.times(world);
+      action?.(store);
     }).catch(()=>saveStatus(saveFailure));
   }
   function persist(){
@@ -450,6 +451,7 @@ function startSession(savePoint:World,checkpoint=false){
   }
   function foreground(){
     if(document.hidden)return;
+    if(!pageActive&&screen==='game'&&storage)saveAction();
     pageActive=true;resetClock();
   }
 
@@ -518,7 +520,9 @@ function startSession(savePoint:World,checkpoint=false){
     ocean.hidden=canvas.hidden=postcard;
     el('overlay').hidden=!['paused','away','lost'].includes(p);
     write('overlay-title',p==='lost'?'邮船迷航':'航行暂停');
-    write('overlay-text',p==='lost'?s.message:'航行、补给和风浪已暂停。继续可返回原船位。');
+    const nearBarrier=p==='paused'&&destinationRoute(world.progress,s)?.status==='clearing';
+    write('overlay-text',p==='lost'?s.message:nearBarrier?'已在封港礁前暂停。按 P 继续。'+reefInstructions(world):
+      '航行、补给和风浪已暂停。继续可返回原船位。');
     if(postcard){
       const region=regions[s.region];
       const berth=region.places.find(place=>place.id===s.berth)!;
@@ -635,9 +639,8 @@ function startSession(savePoint:World,checkpoint=false){
     write('mail-course',mail);
     const track=destinationBearing(world.progress,s);
     const route=track?destinationRoute(world.progress,s):undefined;
-    const budget=route?.seconds!=null?supplyProjection(world,route.seconds):undefined;
-    const projection=budget&&route?.seconds!=null?'常速约 '+sailingTime(route.seconds)+' · '+budget.text:
-      route&&(route.exit||route.marker.region===s.region)?'航路尚未测通':'';
+    const budget=route?.legs?routeProjection(world,route.legs):undefined;
+    const projection=budget?.hud??(route?.direction?'航路尚未测通':'');
     const guide=track||firstHelmAdvice(world)||(sailing&&s.region===village&&!world.progress.tutorial&&v.keeper?.stage!=='aboard'?'引航港在东面 →':'');
     el('destination-compass').hidden=!guide||!['sailing','moored','paused'].includes(p);
     el('destination-compass').toggleAttribute('data-shortage',!!budget?.shortage);
@@ -708,12 +711,15 @@ function startSession(savePoint:World,checkpoint=false){
       if(info.family==='find')write('passage-action',info.action);
     }
     const lamp=nearbyBeacon(world),already=lamp&&world.progress.lights[lamp.id],rules=beaconWindow(s);
+    const practice=!!already&&!passengers&&canRecalibrate(world);
+    const recalibrate=practice&&seaBrakeActive(s);
     const chargeRequired=!!lamp&&needsBeaconCharge(world,lamp.id),ray=readyShortcut('ray');
     const reefLanding=lamp?.id===reefBeacon&&!already;
     const plate=readyShortcut('turtle');
     const affected=lamp&&!already?outpostsClearedBy(world.progress,lamp.id):[];
     const lesson=lamp&&!already?chapterLampCue(world,lamp.id,affected):'';
-    const waterCue=lesson||lampWaterCue(world)||(affected.length?'点亮此灯，'+affected.join('、')+'的黑帆前哨转为中立。':'');
+    const waterCue=lesson||(practice?(recalibrate?'绿区按空格复校，仅计入稳船点灯挑战。':'发动定点抛锚，可复校此灯完成稳船点灯挑战。'):'')||
+      lampWaterCue(world)||(affected.length?'点亮此灯，'+affected.join('、')+'的黑帆前哨转为中立。':'');
     el('lamp-water').ariaLive=s.region===village?'polite':'off';
     el('lamp-water').hidden=!waterCue;write('lamp-water',waterCue);
     const motion=windMotion(s,wind);
@@ -757,13 +763,13 @@ function startSession(savePoint:World,checkpoint=false){
     write('ground-speed',ground.toFixed(2));write('full-speed',motion.topSpeed.toFixed(2));
     el('helm-bow').style.transform='rotate('+s.heading+'rad)';
     const water=starWaterOffer(world);
-    write('action',water?water.label+(water.amount?'（空格）':''):already?(passengers?'交接 '+passengers+' 人（空格）':'航标已亮 · 空舱'):
+    write('action',water?water.label+(water.amount?'（空格）':''):recalibrate?'复校航标（空格）':already?(passengers?'交接 '+passengers+' 人（空格）':'航标已亮 · 空舱'):
       reefLanding?(s.shield?'贴礁校灯（空格）':'双帆灯待护板'):chargeRequired?'帆羽灯待蓄能':'点灯（空格）');
-    const primary=button('action');primary.hidden=!lamp&&!water;primary.disabled=water?!water.amount:!!already&&!passengers;
-    el('instruments').hidden=!lamp||!!already||coach.id==='bay-lamp';
+    const primary=button('action');primary.hidden=!lamp&&!water;primary.disabled=water?!water.amount:!!already&&!passengers&&!recalibrate;
+    el('instruments').hidden=!lamp||!!already&&!recalibrate||coach.id==='bay-lamp';
     if(coach.id==='bay-lamp')primary.hidden=true;
-    if(lamp&&!already){
-      write('target',lamp.name+(s.charge?' · 已蓄能':''));
+    if(lamp&&(!already||recalibrate)){
+      write('target',lamp.name+(recalibrate?' · 复校':s.charge?' · 已蓄能':''));
       write('signal-timing',reefLanding&&!s.shield?(plate?'先用'+plate:'先装配龟甲护板'):chargeRequired?(ray?'先用'+ray:'先装配电鳐蓄能灯'):'绿区按空格');
       el('zone').style.width=rules.window/20+'%';el('center').style.width=rules.perfect/20+'%';
       showNeedle();
@@ -815,7 +821,6 @@ function startSession(savePoint:World,checkpoint=false){
   }
   function receiveQuest(id:string,departAfter=false){
     const catchUp=id==='main-first'&&atFirstHandIn(world);
-    if(catchUp)departAfter=false;
     let accepted=false;
     briefingPending=true;
     try {act(w=>{accepted=acceptQuest(w,id);});}
@@ -823,15 +828,20 @@ function startSession(savePoint:World,checkpoint=false){
     if(!accepted)return;
     const expected=world;
     const quest=questJournal(world).find(q=>q.id===id)!;
+    const handIn=catchUp||departAfter&&quest.kind==='main'&&quest.canClaim;
     const inTour=id==='main-first'&&world.progress.pilotIntroPending==='station';
     if(inTour||catchUp&&coach.id?.startsWith('hand-in-'))coach.close();
     const choosePost=id===firstPostChapter.id;
     const outfitBeforeDeparture=firstOutfitDue(world)&&!world.ship.loadout.includes('turtle');
     const label=choosePost?'去选邮路':departAfter?(outfitBeforeDeparture?'先配装，再出航':'知道了，出航'):'知道了';
-    showQuestDialog(quest,catchUp?'去交付':label,()=>{
+    showQuestDialog(quest,handIn?'去交付':label,()=>{
       if(world!==expected||screen!=='game')return;
       if(inTour){syncPilotLessons();return;}
-      if(catchUp){openStation(button('station-toggle'),true);presentArrivalLesson();return;}
+      if(handIn){
+        openStation(button('station-toggle'),true);
+        if(catchUp)presentArrivalLesson();
+        return;
+      }
       if(id==='main-first'&&equipmentLessons.afterQuest(world,departAfter)){showHud();return;}
       if(choosePost)openStation(button('station-toggle'),true);
       else if(departAfter)act(startOrResume);
@@ -868,6 +878,8 @@ function startSession(savePoint:World,checkpoint=false){
     const chartsAvailable=chapter?.id==='main-inner'&&story.some(q=>q.kind==='route'&&q.canAccept);
     const remindCharts=chartsAvailable&&chapter.state==='active'&&!world.progress.chartReminderSeen;
     if(!chapter||(!remindCharts&&!remindPost&&!needsRoute&&!handIn&&(!chapter.canAccept||underway))){act(startOrResume);return;}
+    const fitBreaker=chapter.id==='main-breakers'&&!harborReefOpen(world.progress)&&
+      (world.ship.inventory.breaker>0?!world.ship.loadout.includes('breaker'):passageSpare(world)==='breaker');
     const expected=world;
     if(remindCharts){
       write('departure-title','还有绘图委托可领');
@@ -875,13 +887,19 @@ function startSession(savePoint:World,checkpoint=false){
       write('departure-detail','北岸、东海、南岛任选一份，可与「两路通邮」一起做。点亮指定航标后回港交付，就能拿到该区小地图。也可以以后在任一正式港补领。');
       write('depart-with-quest','查看绘图委托');
       write('depart-skip','稍后领取，先出航');
+    }else if(!handIn&&chapter.canClaimOnAccept){
+      write('departure-title','离港前交付主线');
+      write('departure-quest',chapter.title);
+      write('departure-detail','航海记录已经齐了。现在可以在本港补领并交付「'+chapter.title+'」。');
+      write('depart-with-quest','补领并留港交付');
+      write('depart-skip','本次不领，直接出航');
     }else{
       write('departure-title',handIn?'离港前交付首章':needsRoute?'还没选邮路':'出航前领取主线');
       write('departure-quest',chapter.title);
       write('departure-detail',handIn?'引航港已登记抵港。现在可以在任务卡交付「湾口试航」，领到潮门湾小地图再出海。':needsRoute?
         '选好邮路才能取首封信。现在出航，主线会停在第三章，探索和点灯照常记录。你可以在任一正式港补选。':
         (firstLetter||chapter.goal)+(chartsAvailable?'「分区绘图」也已开放，可返回任务卡三选一，或下次靠港再领。':''));
-      write('depart-with-quest',handIn?(chapter.canClaim?'返回交付并领奖':'补领并留港交付'):needsRoute?'返回选邮路':chapter.id===firstPostChapter.id?'领取并选择邮路':'领取主线并出航');
+      write('depart-with-quest',handIn?(chapter.canClaim?'返回交付并领奖':'补领并留港交付'):needsRoute?'返回选邮路':chapter.id===firstPostChapter.id?'领取并选择邮路':fitBreaker?'领取并留港整备':'领取主线并出航');
       write('depart-skip',handIn?'稍后交付，先出航':needsRoute?'先探索，直接出航':'本次不领，直接出航');
     }
     button('depart-back').hidden=needsRoute||remindCharts;
@@ -895,7 +913,7 @@ function startSession(savePoint:World,checkpoint=false){
       });
       else if(remindCharts)openChartCommissions();
       else if(handIn&&chapter.canClaim)openStation(button('action'),true);
-      else if(departure.returnValue==='accept'&&!needsRoute)receiveQuest(chapter.id,true);
+      else if(departure.returnValue==='accept'&&!needsRoute)receiveQuest(chapter.id,!fitBreaker);
       else openStation(button('action'),true);
     },{once:true});
     departure.showModal();
@@ -960,7 +978,7 @@ function startSession(savePoint:World,checkpoint=false){
   function restore(){
     saveAction(store=>{
       if(screen!=='game'||!savePointName(world))return;
-      const restored=loadCheckpoint(store,savePoint);
+      const restored=loadCheckpoint(store,savePoint,world);
       if(restored){
         restored.ship.message='已恢复旧友岛存档，当前存档点为「'+savePointName(restored)+'」。';
         if(!saveWorld(store,restored)){saveStatus(saveFailure);return;}
@@ -1070,6 +1088,7 @@ function startSession(savePoint:World,checkpoint=false){
   window.addEventListener('pagehide',()=>{
     suspend();
     if(storage&&pendingSave===savePoint)stageWorldOnExit(storage,savePoint);
+    else if(storage&&screen==='game')stageClockOnExit(storage,savePoint);
   });
   window.addEventListener('pageshow',event=>{
     if(event.persisted){

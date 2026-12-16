@@ -1,9 +1,9 @@
 import type { Gear } from '../game/campaign.ts';
 import { distance, harborReef, regions, routeDistance, routeRadius, sight } from './atlas.ts';
-import { approachingBattery, batteryShot, shellFuseMs } from './encounters.ts';
+import { approachingBattery, batteryShot, lookoutRules, shellFuseMs, shellRadius } from './encounters.ts';
 import { hazardousEntryDamage, hazardousPassageWarning, pirateCollisionDamage } from './hazardous-seas.ts';
 import { bearingDegrees, compassName } from './labels.ts';
-import { dangerousSeaClearance } from './outer-chapters.ts';
+import { breakerCourse, dangerousSeaClearance, needsHarborBreaker } from './outer-chapters.ts';
 import { reefBeacon, sightedHarborReef } from './passage-gear.ts';
 import { patrolDispersed, pirateFire, pirateReturnRange } from './pirates.ts';
 import { breakableReef, gearCooldownSeconds, gearMotionBlock, needsBeaconCharge } from './sailing.ts';
@@ -20,7 +20,7 @@ type Options={
   unlit?:Place;
 };
 
-// The countdown follows the nearest impact. Other hazards stay on the ship panel and in the log.
+// Only a tracking shot or a locked circle containing the ship needs a countdown.
 export function seaAlerts(w:World,{wind,ready,offCourse,unlit}:Options){
   const s=w.ship,v=s.voyage,r=regions[s.region];
   const status:string[]=[],details:string[]=[];
@@ -32,6 +32,9 @@ export function seaAlerts(w:World,{wind,ready,offCourse,unlit}:Options){
   function warn(ms:number,instruction:string){
     if(ms<remaining){remaining=ms;action=instruction;}
   }
+  function outside(source:string,damage?:number){
+    report(source+' · 已在圈外',source+' · 已在圈外，落弹前别驶回红圈'+(damage?'。命中扣 '+damage+' 点':'')+protection);
+  }
   const shot=batteryShot(w),battery=approachingBattery(w);
   const plate=ready('turtle');
   const protection=s.shield?' · 护板已展开':plate?' · 可用'+plate:'';
@@ -39,6 +42,8 @@ export function seaAlerts(w:World,{wind,ready,offCourse,unlit}:Options){
     const volley=shot.source+shot.fire.name+' '+shot.round+'/'+shot.fire.rounds;
     if(shot.phase==='impact'){
       if(shot.round<shot.fire.rounds)report(volley+' · 装填中',volley+' · 正在装填'+protection);
+    }else if(shot.phase==='locked'&&!shot.targets.some(target=>distance(s.point,target)<=lookoutRules.radius)){
+      outside(volley,shot.damage);
     }else{
       const aim=shot.phase==='covering'?'首轮跟船':shot.phase==='tracking'?'橙圈追船':'红圈锁定';
       const order=shot.phase==='covering'?'首轮跟船':shot.phase==='tracking'?'等红圈锁定':'驶离红圈';
@@ -49,13 +54,22 @@ export function seaAlerts(w:World,{wind,ready,offCourse,unlit}:Options){
     }
   }else if(battery)report('前方'+battery,'前方'+battery+' · 连续命中可沉船'+protection);
   else if(s.contact?.phase==='warning'){
-    report('岸炮瞄准','岸炮瞄准，驶离红圈'+protection);
-    warn(s.contact.since+shellFuseMs-v.ms,'驶离红圈');
+    if(distance(s.point,s.contact.target)>shellRadius)outside('岸炮瞄准');
+    else{
+      report('岸炮瞄准','岸炮瞄准，驶离红圈'+protection);
+      warn(s.contact.since+shellFuseMs-v.ms,'驶离红圈');
+    }
   }
-  const incoming=v.pirateShells?.find(({at})=>at<=v.ms&&v.ms-at<pirateFire.flightMs);
-  if(incoming){
-    report('海盗炮击','海盗炮击 · 驶离红圈，命中扣 '+pirateFire.damage+' 点'+protection);
-    warn(incoming.at+pirateFire.flightMs-v.ms,'驶离红圈');
+  let incoming=false;
+  for(const shell of v.pirateShells??[]){
+    const elapsed=v.ms-shell.at;
+    if(elapsed<0||elapsed>=pirateFire.flightMs)continue;
+    incoming=true;
+    if(distance(s.point,shell.target)>pirateFire.radius)outside('海盗炮击',pirateFire.damage);
+    else{
+      report('海盗炮击','海盗炮击 · 驶离红圈，命中扣 '+pirateFire.damage+' 点'+protection);
+      warn(pirateFire.flightMs-elapsed,'驶离红圈');
+    }
   }
   const pursuers=s.pirates.filter(p=>p.phase==='chase');
   if(pursuers.length){
@@ -107,10 +121,19 @@ export function seaAlerts(w:World,{wind,ready,offCourse,unlit}:Options){
   const breaker=ready('breaker'),reefGap=sightedHarborReef(w),reef=breaker?breakableReef(w):undefined;
   if(reefGap!==undefined){
     const hazard='封港礁 · 向'+compassName(bearingDegrees(s.point,harborReef.point))+' '+Math.round(reefGap)+' 单位';
-    const hammer=reef?.id===harborReef.id&&breaker;
-    report(hazard,hazard+'。'+(hammer?'现在可用'+hammer+'清出进港水道。':breaker?
-      '船头朝向礁区，驶近至 '+harborReef.range+' 单位内可破礁。':'需装锤鲨破礁锤，可在珊瑚港或鹰嘴渡补领。'));
-  }else if(reef&&distance(s.point,reef.point)<=sight)report('前方有暗礁','前方有暗礁 · 可用'+breaker);
+    const wait=s.loadout.includes('breaker')&&gearCooldownSeconds(s,'breaker');
+    let advice:string;
+    if(reef?.id===harborReef.id)advice='现在可用'+breaker+'清出进港水道。';
+    else if(breaker)advice='船头朝向礁区，驶近至 '+harborReef.range+' 单位内可破礁。';
+    else if(wait)advice='锤鲨破礁锤冷却中，'+wait+' 秒后可用。';
+    else advice=breakerCourse(w)?.hint??'需装锤鲨破礁锤，交付第 15 章可领取。';
+    report(hazard,hazard+'。'+advice);
+  }else if(reef&&distance(s.point,reef.point)<=sight){
+    if(s.inventory.breaker===1&&needsHarborBreaker(w.progress)){
+      const name=reef.id.includes('/')?reef.name:reef.id;
+      report('普通暗礁 · 建议留锤','前方是'+name+'。仅剩 1 把锤鲨破礁锤，建议留给浪齿埠的封港礁。');
+    }else report('前方有暗礁','前方有暗礁 · 可用'+breaker);
+  }
   if(s.fog)report('处于'+s.fog+'雾带','已进入'+s.fog+'雾带。驶离后再次入雾会受伤，点亮对应航标可驱散浓雾。');
   if(offCourse)report('偏航 · 补给 ×2','偏航时补给消耗翻倍。驶回航道，等左上耗量显示「沿线」即可恢复。');
   if(unlit){
@@ -132,6 +155,6 @@ export function seaAlerts(w:World,{wind,ready,offCourse,unlit}:Options){
     time:action?(Math.max(.1,Math.ceil(remaining/100)/10)).toFixed(1)+' 秒后落弹，':'',
     action,
     critical:!!action||monster?.phase==='chase'||dangerous,
-    busy:!!monster||!!shot||!!incoming||!!pursuers.length,
+    busy:!!monster||!!shot||incoming||!!pursuers.length,
   };
 }

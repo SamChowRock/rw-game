@@ -1,3 +1,5 @@
+import { shipLimit } from './ship-upgrades.ts';
+import { oceanLights } from './survey.ts';
 import type { Playtime, Progress, Trial, World } from './types.ts';
 
 const duration=(value:unknown):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=Number.MAX_SAFE_INTEGER;
@@ -29,22 +31,28 @@ export function clockText(ms:number){
 }
 
 export const supplyRate=(aboard:number,offCourse:boolean)=>(1+aboard*.5)*(offCourse?2:1);
-export function supplyProjection(w:World,seconds:number){
+export function supplyProjection(w:World,seconds:number,afterPort=false){
   const s=w.ship;
-  const crew=s.phase==='port'?s.voyage.requests?.ferry??0:s.aboard+Number(!!s.voyage.towedSurvivor);
+  // At a formal port the crew disembarks and the full hold starts with no fractional debt.
+  const crew=afterPort?0:s.phase==='port'?s.voyage.requests?.ferry??0:s.aboard+Number(!!s.voyage.towedSurvivor);
   // Zero supplies loses the voyage before the harbor can receive the ship.
   const spent=seconds*supplyRate(crew,false)/10;
-  const reserve=s.supplies-Math.floor(s.used+spent+1e-10);
+  const reserve=(afterPort?shipLimit(w,'supplies'):s.supplies)-Math.floor((afterPort?0:s.used)+spent+1e-10);
   const text='预计耗粮 '+Number(spent.toFixed(1))+' 点 · '+(reserve>0?'余 '+reserve+' 点':'还差 '+(1-reserve)+' 点');
   return {text,shortage:reserve<=0};
 }
 
 export const trialRules={
-  anchor:{name:'稳船点灯',hint:'定点抛锚期间点亮一座暗灯。'},
-  sounding:{name:'辨礁领航',hint:'投锤探到暗礁，全航次零触礁抵港。'},
-  storm:{name:'乘浪穿峡',hint:'在压舱过浪生效时穿过对应暴雨峡口。'},
+  anchor:{name:'稳船点灯',skill:'seaBrake',chapter:1,hint:'定点抛锚期间点亮一座暗灯。'},
+  sounding:{name:'辨礁领航',skill:'soundReefs',chapter:10,hint:'用投锤探礁发现暗礁，全航次零触礁抵港。'},
+  storm:{name:'乘浪穿峡',skill:'ballast',chapter:19,hint:'在压舱过浪生效时穿过对应暴雨峡口。'},
 } as const;
 export const trialIds=Object.keys(trialRules) as Trial[];
+export function canRecalibrate(w:World){
+  const p=w.progress;
+  return !p.trials?.includes('anchor')&&!w.ship.voyage.log?.trials.includes('anchor')&&
+    p.aids.includes('seaBrake')&&oceanLights.every(id=>p.lights[id]);
+}
 function validTrials(raw:unknown){
   return trialIds.filter(id=>Array.isArray(raw)&&raw.includes(id));
 }
@@ -85,7 +93,16 @@ export function restoreLogbook(w:World){
   if(l){
     if(typeof l.from!=='string'||!p.ports.includes(l.from)||!duration(l.distance)||!Number.isSafeInteger(l.coins)||
       !duration(l.known)||!duration(l.rescued))delete v.log;
-    else l.trials=validTrials(l.trials);
+    else{
+      l.trials=validTrials(l.trials);
+      if(l.partial&&(!duration(l.partial.ms)||l.partial.ms>v.ms||
+        !duration(l.partial.lights)||l.partial.lights>v.lights))delete l.partial;
+    }
+  }
+  if(!v.log&&['ashore','sailing','moored','paused'].includes(s.phase)){
+    // Older saves know past voyage time and lights, but not past costs or distance.
+    startVoyageLog(w);
+    v.log!.partial={ms:v.ms,lights:v.lights};
   }
   if(typeof v.detour!=='string'||v.detour.length>40)delete v.detour;
 }

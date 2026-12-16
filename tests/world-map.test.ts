@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {regions,village,baseSpeed,distance,coastDistance,landAt,fogAt,lampBranch,portLocation,routeDistance} from '../src/world/atlas.ts';
 import {observe,knownRoute,isMapped,addMarker,removeMarker,setDestination} from '../src/world/survey.ts';
 import {cruisingSpeed} from '../src/world/ship-upgrades.ts';
+import {newWorld} from '../src/world/harbor.ts';
 import type {Point,Progress} from '../src/world/types.ts';
 
 test('atlas has reciprocal navigable straits, safe light approaches, and actual waterfronts',()=>{
@@ -172,7 +173,11 @@ test('a charted approach can join the middle of a sea lane at exactly 180 units'
 
 test('all formal harbors and reciprocal gates connect to the fully surveyed route network',()=>{
   const maps=Object.values(regions);
-  const progress={visited:maps.map(r=>r.id),crossings:[...new Set(maps.flatMap(r=>r.exits.map(e=>e.id)))],charts:{},markers:[],destination:null} as unknown as Progress;
+  const {progress}=newWorld('normal');
+  progress.ports=maps.flatMap(r=>r.places.filter(p=>p.kind==='port').map(p=>p.id));
+  progress.visited=maps.map(r=>r.id);
+  progress.crossings=[...new Set(maps.flatMap(r=>r.exits.map(e=>e.id)))];
+  progress.charts={};
   for(const r of maps)for(const line of r.routes)for(let i=1;i<line.length;i++){
     const a=line[i-1],b=line[i],steps=Math.ceil(distance(a,b)/100);
     for(let j=0;j<=steps;j++)observe(progress,r.id,[a[0]+(b[0]-a[0])*j/steps,a[1]+(b[1]-a[1])*j/steps]);

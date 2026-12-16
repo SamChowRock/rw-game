@@ -1,13 +1,13 @@
 import { damageHull } from './hull-damage.ts';
-import { recordTrial, supplyRate } from './logbook.ts';
+import { canRecalibrate, recordTrial, supplyRate } from './logbook.ts';
 export { supplyRate } from './logbook.ts';
 import { aids, gear, isAid, surveyRadius, worldGearTuning, type Gear } from '../game/campaign.ts';
 import { difficulties } from '../game/game.ts';
 import { turnHull, wrapBearing } from '../game/helm.ts';
 import { actionRadius, bearing, coastDistance, distance, dockRadius, fogAt, harborReef, isShipwright, landAt, nearbyCoastDistance, reefAt, regions, routeDistance, routeRadius, sight, village, westBayLamp, westBayLookout, withinLane } from './atlas.ts';
-import { chartShowsPlace, followNearbyRoute, hasChartedWorld, isRescuedRaft, knownRoute, nextKnownExit, observe } from './survey.ts';
+import { chartShowsPlace, courseStatus, destinationRoute, followNearbyRoute, hasChartedWorld, isRescuedRaft, knownRoute, nextKnownExit, observe, waypointRadius } from './survey.ts';
 import { arrive, deliveryRewardText, finishSlotItem, handover, lose, passengerCount } from './harbor.ts';
-import { cruisingSpeed, fastSail, shipLimit, slotNames, type ShipSlot } from './ship-upgrades.ts';
+import { cruisingSpeed, fastSail, shipLimit, slotNames, towingSpeed, type ShipSlot } from './ship-upgrades.ts';
 import { combat, quietWestBayLookout } from './encounters.ts';
 import { hostileShore, outpostsClearedBy } from './pirates.ts';
 import { advancePassage, trappedNet, useGrapple } from './passage-events.ts';
@@ -21,7 +21,7 @@ import { advanceRequests, crossRequest } from './sea-requests.ts';
 import { shippingNews } from './shipping.ts';
 import { braceForPassage, passageBraced, stormPassageRisk, stormWaveDamage } from './storm-passage.ts';
 import { hazardousEntryDamage, hazardousSeas } from './hazardous-seas.ts';
-import { dangerousSeaClearance } from './outer-chapters.ts';
+import { breakerCourse, dangerousSeaClearance } from './outer-chapters.ts';
 import { answeringLights, gateTide, lampHints, litTideGate, moonWidth, observeLampWaters, recordTideGate, starWaterOffer, takeStarWater } from './lighthouse.ts';
 import { recordIslandQuest } from './island-quests.ts';
 import { missingChartQuest } from './quests.ts';
@@ -158,13 +158,14 @@ export function bearingReadout(w:World) {
     if(target.id===reefBeacon&&!progress.lights[target.id]&&!ship.shield)return arrived+'先展开龟甲，贴礁校灯';
     if(needsBeaconCharge(w,target.id))return arrived+'先发动电鳐蓄能灯，再等绿区发信';
     if(!progress.lights[target.id])return arrived+'指针进绿区时按空格点灯';
-    return arrived+(passengerCount(ship)?'灯已亮，按空格交接乘客':'灯已亮，可以继续航行');
+    if(passengerCount(ship))return arrived+'灯已亮，按空格交接乘客';
+    return arrived+(seaBrakeActive(ship)&&canRecalibrate(w)?'绿区按空格复校':'灯已亮，可以继续航行');
   }
   const degrees=bearingDegrees(ship.point,target.point);
   const next=target.via?target.via+'航口':target.name;
   const leg=(target.via?'先沿':'沿')+'青色箭头向'+compassName(degrees)+'驶往'+next+'（'+degrees+'°）';
   const remaining=(target.via?'距'+target.name:'还剩')+' '+Math.round(target.distance)+' 单位';
-  const seconds=Math.ceil(target.distance/cruisingSpeed(progress));
+  const seconds=Math.ceil(target.distance/towingSpeed(cruisingSpeed(progress),ship.voyage));
   const base=leg+' · '+remaining+' · 本船常速约 '+sailingTime(seconds);
   const gap=distance(ship.point,target.point);
   if(gap<1)return base;
@@ -268,6 +269,14 @@ export function flash(w:World,tutorialOffset?:number) {
     s.message='驶近航标后可以发信。';return false;
   }
   const already=w.progress.lights[lamp.id];
+  if(already&&!passengerCount(s)&&seaBrakeActive(s)&&canRecalibrate(w)){
+    if(Math.abs(beaconOffset(s.voyage.ms))>beaconWindow(s).window){
+      s.message='复校未进入绿区，等指针再转一圈。';return false;
+    }
+    recordTrial(w,'anchor');
+    s.message=lamp.name+'复校成功，驶入正式港领取稳船点灯奖励。';
+    return true;
+  }
   const safer=outpostsClearedBy(w.progress,lamp.id);
   if (!already) {
     if(lamp.id===reefBeacon&&!s.shield){
@@ -389,11 +398,15 @@ function activate(w:World,...[id,slot]:[Gear,ShipSlot]|['aboutFace']){
       if(s.voyage.turnabout){s.message='船头正在调转，转完后可开启巡航。';return false;}
       if (s.cruise) {s.cruise=null;s.helm=null;message='自动巡航已结束。';break;}
       const marker=w.progress.markers.find(m=>m.id===w.progress.destination);
+      const status=marker&&courseStatus(w.progress,s,marker);
+      if(status==='arrived'){s.message='已抵达「'+marker!.label+'」。请在海图更换或取消目的地。';return false;}
+      if(status==='clearing'){s.message=reefInstructions(w);return false;}
       const plotted=marker&&knownRoute(w.progress,s.region,s.point,marker);
-      const path=plotted?.length?plotted:followNearbyRoute(s);
-      if(!path){s.message='靠近可从水面接入的航线（'+routeRadius+' 单位内）即可巡航。';return false;}
+      if(status==='approach'&&!plotted){s.message='通往封港礁的航路尚未测通。';return false;}
+      const path=plotted??followNearbyRoute(s);
+      if(!path?.length){s.message='靠近可从水面接入的航线（'+routeRadius+' 单位内）即可巡航。';return false;}
       s.cruise=path;s.helm=null;delete s.voyage.trim;
-      message=plotted?.length?'自动巡航 · 驶向'+marker!.label:'自动巡航 · 沿航线前进';
+      message=status==='approach'?'自动巡航 · 将在封港礁前暂停':plotted?'自动巡航 · 驶向'+marker!.label:'自动巡航 · 沿航线前进';
       break;
     }
     case 'seaBrake':
@@ -581,8 +594,9 @@ function pilot(w:World):number|null {
     const target=s.cruise[0];
     const e=regionOf(w).exits.find(e=>e.to===s.cruise?.[1]?.region && distance(e.point,target.point)<1);
     if(e && distance(s.point,e.point)<12) return Math.atan2(e.normal[1],e.normal[0]);
-    if(distance(s.point,target.point)>5) return bearing(s.point,target.point);
+    if(distance(s.point,target.point)>waypointRadius) return bearing(s.point,target.point);
     s.cruise.shift();
+    if(!s.cruise.length&&destinationRoute(w.progress,s)?.status==='arrived')s.message='已抵达目的地，巡航结束后请留意漂移。';
   }
   s.cruise=null;return s.helm;
 }
@@ -731,6 +745,14 @@ function advanceHelm(w:World,wind:ReturnType<typeof windFor>,dt:number) {
   return drive.mean;
 }
 
+export function reefInstructions(w:World){
+  const s=w.ship,slot=s.loadout.indexOf('breaker');
+  if(slot<0||!s.inventory.breaker)return breakerCourse(w)?.hint??'进港前需要锤鲨破礁锤。交付第 15 章后可在珊瑚港或鹰嘴渡补领并装配。';
+  const wait=gearCooldownSeconds(s,'breaker');
+  if(wait)return '锤鲨破礁锤还要冷却 '+wait+' 秒，请先转舵避开封港礁。';
+  return '船头对准封港礁，按 Shift+'+(slot+1)+' 使用锤鲨破礁锤清礁，再驶入浪齿埠。';
+}
+
 function sail(w:World,dt:number) {
   const s=w.ship,r=regionOf(w),start=s.point,previous=s.voyage.ms,seconds=dt/1000;
   const wind=windFor(w);
@@ -827,6 +849,11 @@ function sail(w:World,dt:number) {
   }
   observe(w.progress,s.region,s.point);
   observeLampWaters(w);
+  if(closed&&s.cruise&&distance(s.point,harborReef.point)<=harborReef.range&&destinationRoute(w.progress,s)?.status==='clearing'){
+    s.cruise=null;s.helm=null;s.resume='sailing';s.phase='paused';
+    s.message='巡航已在封港礁前暂停。'+reefInstructions(w);
+    return;
+  }
   const quay=nearest(w,p=>isShore(p)&&p.id!==s.latch&&p.id!==closed,dockRadius);
   if(quay) {berth(w,quay.id,quay);return;}
   if(land) {

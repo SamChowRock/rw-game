@@ -307,3 +307,70 @@ test('沿线耗粮包含已用小数、已约渡客和拖艇乘客，刚好耗�
   s.phase='sailing';s.aboard=2;s.voyage.towedSurvivor='潮门湾/raft/2';
   assert.deepEqual(supplyProjection(w,10),{shortage:true,text:'预计耗粮 2.5 点 · 还差 1 点'});
 });
+
+test('海峡灯全亮后可空舱抛锚复校，绿区生效且不改灯级、点灯数和积分',()=>{
+  const w=port(),s=w.ship,p=w.progress;
+  p.aids.push('seaBrake');
+  assert.ok(fit(w,0,'seaBrake'));
+  p.lights['北风灯']='lit';
+  assert.ok(depart(w));
+  moveTo(w,'北风灯');
+  assert.ok(cast(w,0));
+  s.voyage.ms=2000;
+  assert.equal(flash(w),false,'仍有暗灯时不能用复校代替首亮');
+  for(const id of oceanLights)p.lights[id]='lit';
+  s.voyage.ms=4000;
+  assert.equal(flash(w),false,'复校也要对准绿区');
+  assert.deepEqual(s.voyage.log?.trials,[]);
+  s.voyage.ms=4900;
+  assert.ok(flash(w));
+  assert.deepEqual(s.voyage.log?.trials,['anchor']);
+  assert.equal(s.voyage.lights,0);
+  assert.equal(s.voyage.score,0);
+  assert.equal(p.lights['北风灯'],'lit');
+  assert.equal(flash(w),false);
+  dock(w,'潮门港');
+  assert.equal(s.coins,11);
+  assert.ok(depart(w));
+  moveTo(w,'北风灯');
+  assert.ok(cast(w,0));
+  s.voyage.ms=2000;
+  assert.equal(flash(w),false);
+});
+
+test('旧版友岛读档建立续航起点，能领挑战金币，途中再存档保持起点',()=>{
+  const w=port(),s=w.ship;
+  w.progress.aids.push('seaBrake');
+  assert.ok(fit(w,0,'seaBrake'));
+  assert.ok(depart(w));
+  moveTo(w,'青帆集');
+  assert.ok(moor(w));assert.ok(goAshore(w));
+  s.voyage.ms=12345;s.voyage.lights=1;
+  delete s.voyage.log;
+  const store=memory();
+  store.setItem('fog-harbor-world-v1',JSON.stringify(w));
+  const next=loadWorld(store);
+  assert.equal(next.ship.phase,'ashore');
+  assert.deepEqual(next.ship.voyage.log?.partial,{ms:12345,lights:1});
+  const restored=resume(next,store);
+  assert.ok(board(restored));assert.ok(castOff(restored));
+  moveTo(restored,'北风灯');
+  assert.ok(cast(restored,0));
+  restored.ship.voyage.ms=14000;
+  assert.ok(flash(restored));
+  dock(restored,'风口渡');
+  assert.deepEqual(restored.progress.trials,['anchor']);
+  assert.equal(restored.ship.voyage.log?.coins,1);
+  assert.equal(restored.ship.coins,11);
+  assert.deepEqual(resume(restored,store).ship.voyage.log?.partial,{ms:12345,lights:1});
+});
+
+test('中途正式港交客补满后重新算粮，不把首段拖艇和已用余量带到第二段',()=>{
+  const w=port(),s=w.ship;
+  s.supplies=4;s.used=.5;
+  assert.ok(depart(w));
+  s.aboard=1;s.voyage.towedSurvivor='潮门湾/raft/2';
+  assert.equal(supplyProjection(w,20).shortage,true);
+  assert.deepEqual(supplyProjection(w,325,true),{shortage:false,text:'预计耗粮 32.5 点 · 余 4 点'});
+  assert.deepEqual(supplyProjection(w,360,true),{shortage:true,text:'预计耗粮 36 点 · 还差 1 点'});
+});

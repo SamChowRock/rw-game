@@ -604,6 +604,15 @@ export function isShipwright(place:Place):boolean{
 // Append only after the original place, coast and survivor IDs are fixed.
 Object.values(regions).forEach(addInlets);
 
+// Bend the through lanes clear of hostile docking circles after generating the
+// coast and survivors. Rejoin the old centerline before each lamp junction.
+function bendApproach(region:string,light:string,...points:Point[]){
+  const r=regions[region],exit=r.exits.find(e=>e.id===light)!;
+  r.routes.find(line=>line.at(-1)===exit.point)!.splice(1,0,...points);
+}
+bendApproach('浮标群岛','双帆灯',[880,944],[700,875],[440,867]);
+bendApproach('风剪海峡','剪风灯',[1500,1070],[1680,1090],[1980,1182]);
+
 // Uncharted pirate islands sit beside the new headlands, beyond the fairways.
 for(const [sea,name,x,y,side,tier] of [
   ['潮门湾','东岬黑帆泊地',2040,340,'E',1],

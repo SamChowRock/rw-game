@@ -4,6 +4,9 @@ import type { Progress, World } from './types.ts';
 
 export const reefBeacon='双帆灯';
 export const chargedBeacon='帆羽灯';
+export const breakerPorts:Readonly<Record<string,string>>={浪齿灯:'珊瑚港',回声灯:'鹰嘴渡'};
+const breakerBerths=new Set(Object.values(breakerPorts));
+export const atBreakerPort=({ship:s}:World)=>s.phase==='port'&&!!s.berth&&breakerBerths.has(s.berth);
 
 export function harborReefOpen(p:Progress){
   return p.harborReefCleared===true||p.ports.includes(harborReef.port);
@@ -27,7 +30,7 @@ export function passageSpare(w:World):Skill|undefined {
   if(firstOutfitDue(w)&&!s.inventory.turtle)return 'turtle';
   if(s.phase==='port'&&(s.berth==='南帆港'||s.berth==='浮标站')&&
     p.quests['main-first']==='claimed'&&!p.lights[reefBeacon]&&!s.inventory.turtle)return 'turtle';
-  if(s.phase==='port'&&(s.berth==='珊瑚港'||s.berth==='鹰嘴渡')&&
+  if(atBreakerPort(w)&&
     p.quests['main-shoal-marks']==='claimed'&&!harborReefOpen(p)&&!s.inventory.breaker)return 'breaker';
   if((s.phase==='port'&&s.berth==='弦月渡'||s.phase==='ashore'&&s.berth==='弦沙岛')&&
     p.quests['main-thunder']==='claimed'&&!p.lights[chargedBeacon]&&!s.charge&&!s.inventory.ray)return 'ray';

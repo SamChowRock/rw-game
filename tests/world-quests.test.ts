@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Aid } from '../src/game/campaign.ts';
 import { arrive, board, depart, fit, goAshore, mail, newWorld } from '../src/world/harbor.ts';
-import { portLocation, regions, village } from '../src/world/atlas.ts';
-import { flash, moor, step } from '../src/world/sailing.ts';
+import { harborReef, portLocation, regions, village } from '../src/world/atlas.ts';
+import { cast, flash, moor, step } from '../src/world/sailing.ts';
+import { takePassageSpare } from '../src/world/passage-gear.ts';
+import { pilotAnswer } from '../src/world/pilot-advice.ts';
 import { choosePostRoute } from '../src/world/post.ts';
 import type { World } from '../src/world/types.ts';
 
@@ -22,6 +24,108 @@ function dock(w:World,port:string) {
   Object.assign(w.ship,{phase:'sailing',region,point:[...place.point],latch:null});
   assert.ok(arrive(w,port));
 }
+
+test('主线补领前区分本港可直接交付、缺少记录和需前往指定港口',async()=>{
+  const {acceptQuest,mainChapters,questJournal}=await import('../src/world/quests.ts');
+  const w=newWorld('normal'),p=w.progress;
+  const chapter=()=>questJournal(w).find(q=>q.kind==='main'&&q.state!=='claimed')!;
+  p.tutorial=true;
+  p.quests['main-first']='claimed';
+  dock(w,'引航港');
+  assert.equal(chapter().id,'main-inner');
+  assert.ok(!chapter().canClaimOnAccept);
+  p.visited.push('北汊水道','浮标群岛');
+  p.lights['北风灯']=p.lights['双帆灯']='lit';
+  assert.ok(chapter().canClaimOnAccept);
+  assert.ok(!chapter().canClaim);
+  p.quests['main-inner']='claimed';
+  assert.equal(chapter().id,'main-four');
+  assert.ok(!chapter().canClaimOnAccept);
+  for(const q of mainChapters.slice(0,15))p.quests[q.id]='claimed';
+  p.harborReefCleared=true;
+  p.crossings.push('回声灯');
+  assert.equal(chapter().id,'main-breakers');
+  assert.ok(!chapter().canClaimOnAccept);
+  dock(w,'浪齿埠');
+  assert.ok(chapter().canClaimOnAccept);
+  assert.ok(acceptQuest(w,'main-breakers'));
+  assert.ok(chapter().canClaim);
+  assert.ok(!chapter().canClaimOnAccept);
+  assert.doesNotMatch(w.ship.message,/出港前装好/);
+});
+
+test('任选一处过峡时，下一站优先给出所在海区的航口',async()=>{
+  const {acceptQuest,mainChapters,questJournal}=await import('../src/world/quests.ts');
+  for(const [id,port,mouth] of [
+    ['main-ice','雪松埠','寒鸦灯'],['main-thunder','锁链港','压浪灯'],
+    ['main-breakers','鹰嘴渡','回声灯'],['main-breakers','珊瑚港','浪齿灯'],
+  ]){
+    const w=newWorld('normal');
+    for(const chapter of mainChapters){
+      if(chapter.id===id)break;
+      w.progress.quests[chapter.id]='claimed';
+    }
+    dock(w,port);
+    if(id==='main-breakers')w.ship.inventory.breaker=1;
+    assert.ok(acceptQuest(w,id));
+    const row=questJournal(w).find(q=>q.id===id)!;
+    assert.equal(row.nextStop,mouth,port);
+    assert.match(pilotAnswer(w,0),new RegExp('下一站是'+mouth));
+    if(id==='main-breakers')assert.match(row.hint,/装配.*锤鲨破礁锤/);
+  }
+});
+
+test('浪齿接班穿峡后仍需清礁，未装、缺锤、补领和已装时给出对应指引',async()=>{
+  const {acceptQuest,claimQuest,mainChapters,questJournal}=await import('../src/world/quests.ts');
+  const w=newWorld('normal'),p=w.progress,s=w.ship,id='main-breakers';
+  for(const chapter of mainChapters.slice(0,14))p.quests[chapter.id]='claimed';
+  p.tutorial=true;
+  p.lights['回声灯']=p.lights['浪齿灯']='lit';
+  dock(w,'鹰嘴渡');
+  assert.ok(acceptQuest(w,'main-shoal-marks'));
+  assert.ok(claimQuest(w,'main-shoal-marks'));
+  assert.equal(s.inventory.breaker,1);
+  assert.ok(acceptQuest(w,id));
+  const current=()=>questJournal(w).find(q=>q.id===id)!;
+  assert.equal(current().progress,'过峡 0/1 · 清礁 0/1');
+  function cross(){
+    s.seed=1;
+    assert.ok(depart(w));
+    const exit=regions[s.region].exits.find(e=>e.to===harborReef.region)!;
+    const [x,y]=exit.point,[dx,dy]=exit.normal,heading=Math.atan2(dy,dx);
+    Object.assign(s,{point:[x-dx,y-dy],anchorUntil:10000,helm:heading,heading,speed:30});
+    step(w,100);
+    assert.equal(s.region,harborReef.region);
+  }
+  cross();
+  assert.equal(current().progress,'过峡 1/1 · 清礁 0/1');
+  assert.equal(current().state,'active');
+  assert.equal(current().nextStop,'鹰嘴渡');
+  assert.match(current().hint,/回声灯.*装配/);
+  assert.doesNotMatch(current().hint,/补领/);
+  s.inventory.breaker=0;
+  for(const i of [0,1,2]){
+    const answer=pilotAnswer(w,i);
+    assert.match(answer,/鹰嘴渡.*补领/);
+    assert.doesNotMatch(answer,/前往浪齿埠交付/);
+  }
+  dock(w,'鹰嘴渡');
+  assert.match(current().hint,/按 B.*补领/);
+  assert.ok(takePassageSpare(w));
+  assert.ok(fit(w,1,'breaker'));
+  assert.equal(current().nextStop,'回声灯');
+  cross();
+  assert.equal(current().nextStop,'封港礁');
+  for(const i of [0,1,2])assert.match(pilotAnswer(w,i),/封港礁.*90 单位.*Shift\+2/);
+  s.point=[harborReef.point[0]-70,harborReef.point[1]];s.heading=0;
+  assert.ok(cast(w,1));
+  assert.equal(current().progress,'过峡 1/1 · 清礁 1/1');
+  assert.equal(current().state,'ready');
+  assert.equal(current().nextStop,harborReef.port);
+  assert.equal(claimQuest(w,id),false);
+  dock(w,harborReef.port);
+  assert.ok(claimQuest(w,id));
+});
 
 test('the tutorial hand-in opens the ocean and unexplored outer seas admit a ship without a chart',async()=>{
   const {acceptQuest,claimQuest,missingChartQuest}=await import('../src/world/quests.ts');

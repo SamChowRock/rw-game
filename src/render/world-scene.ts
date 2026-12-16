@@ -937,7 +937,7 @@ function drawGrapple(c:Pen,s:Ship){
 
 function guidance(c:Pen,w:World,scale:number){
   const s=w.ship,navigation=destinationRoute(w.progress,s),marker=navigation?.marker;
-  const destination=navigation?.exit?.point??(marker?.region===s.region?marker.point:null);
+  const destination=navigation?.direction;
   const lamp=activeBearing(w);
   const next=lamp?.via?lamp.via+'航口':lamp?.name;
   for(const [target,color,caption] of [[destination,'#f2cf83',null],[lamp?.point,'#a4e6de',next]] as const){

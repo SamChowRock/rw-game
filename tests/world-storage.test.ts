@@ -189,7 +189,9 @@ test('island saves retain valid skill effects and drop damaged or expired effect
   store.setItem(auto,JSON.stringify(raw));
   const resumed=loadWorld(store);
   assert.equal(resumed.id,w.id);
-  assert.deepEqual(resumed.ship.voyage,v);
+  const log={from:s.lastPort,coins:s.coins,known:Object.values(w.progress.charts).reduce((n,c)=>n+c.places.length,0),
+    distance:0,rescued:0,trials:[],partial:{ms:2000,lights:0}};
+  assert.deepEqual(resumed.ship.voyage,{...v,log});
   v.ballastGuard.mouth=r.tideGate!.mark.id;
   store.setItem(auto,JSON.stringify(raw));
   assert.deepEqual(loadWorld(store).ship.voyage.ballastGuard,v.ballastGuard);
@@ -206,7 +208,7 @@ test('island saves retain valid skill effects and drop damaged or expired effect
   assert.equal(repaired.id,w.id);
   assert.equal(repaired.ship.aboard,2);
   assert.deepEqual(repaired.progress.rescued,[raft]);
-  assert.deepEqual(repaired.ship.voyage,{...s.voyage,ms:2000});
+  assert.deepEqual(repaired.ship.voyage,{...s.voyage,ms:2000,log});
 });
 
 test('only a docked port or a landed island can replace the last playable save point',()=>{

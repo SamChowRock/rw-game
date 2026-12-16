@@ -173,3 +173,92 @@ test('友岛续航后按 G 接残图，查海区图并在 J 中看气象员和�
   await page.keyboard.press('j');
   assert.equal(await page.isVisible('#sea-order'),false);
 });
+
+test('同一地标有两个名字时，地标按钮跟随实际目的地并能取消',async t=>{
+  const w=harbor('潮门港'),p=w.progress;
+  observe(p,w.ship.region,w.ship.point,3000);
+  const page=await open(t,w);
+  await page.keyboard.press('m');
+  await page.selectOption('#atlas-place','北风灯');
+  await page.click('#add-marker');
+  await page.fill('#marker-name','返程交接');
+  await page.click('#add-marker');
+  const second=page.locator('#marker-list .marker-record').last();
+  await second.locator('[aria-pressed]').click();
+  await page.selectOption('#atlas-place','潮门港');
+  await page.selectOption('#atlas-place','北风灯');
+  assert.equal(await page.getAttribute('#atlas-destination','aria-pressed'),'true');
+  await page.click('#atlas-destination');
+  await page.waitForFunction(()=>{
+    const p=JSON.parse(localStorage.getItem('fog-harbor-world-v1')!).progress;
+    return p.markers.length===2&&p.destination===null;
+  });
+  assert.equal(await page.locator('#marker-list [aria-pressed=true]').count(),0);
+});
+
+test('弦月渡至长帆渡分段显示外环埠补给，海图和罗盘不会误报全程缺粮',async t=>{
+  const w=harbor('弦月渡'),p=w.progress;
+  p.quests['main-inner']='active';
+  p.quests['route-south']='claimed';
+  p.visited.push('远星洋');
+  p.crossings.push('月轮灯');
+  p.lights['月轮灯']='lit';
+  for(const id of [w.ship.region,'远星洋'])observe(p,id,[0,0],30000);
+  const page=await open(t,w);
+  await page.keyboard.press('m');
+  await page.selectOption('#atlas-region','远星洋');
+  await page.selectOption('#atlas-place','长帆渡');
+  await page.click('#atlas-destination');
+  assert.match(await page.innerText('#atlas-selection'),/外环埠/);
+  assert.doesNotMatch(await page.innerText('#atlas-selection'),/还差/);
+  const legs=page.locator('#atlas-legs li');
+  assert.equal(await legs.count(),2);
+  assert.match(await legs.first().innerText(),/外环埠.*耗粮.*余/);
+  assert.match(await legs.last().innerText(),/长帆渡.*耗粮.*余/);
+  await page.keyboard.press('m');
+  await page.click('#action');
+  await page.locator('#scene[data-phase=sailing]').waitFor();
+  assert.match(await page.innerText('#destination-compass'),/外环埠.*补满/);
+  assert.equal(await page.getAttribute('#destination-compass','data-shortage'),null);
+});
+
+test('同一地标有两个别名时，查看与切换目的地按所选标记操作',async t=>{
+  const w=harbor('潮门港');
+  observe(w.progress,w.ship.region,w.ship.point,3000);
+  const page=await open(t,w);
+  await page.keyboard.press('m');
+  await page.selectOption('#atlas-place','北风灯');
+  for(const label of ['北风甲','北风乙']){
+    await page.fill('#marker-name',label);
+    await page.click('#add-marker');
+  }
+  const rows=page.locator('#marker-list .marker-record');
+  await rows.last().locator('[aria-pressed]').click();
+  await rows.first().getByText('查看').click();
+  assert.match(await page.innerText('#atlas-selection'),/^北风甲/);
+  assert.equal(await page.innerText('#atlas-destination'),'设为目的地');
+  await page.click('#atlas-destination');
+  assert.equal(await rows.first().locator('[aria-pressed]').getAttribute('aria-pressed'),'true');
+  assert.equal(await rows.last().locator('[aria-pressed]').getAttribute('aria-pressed'),'false');
+  await page.selectOption('#atlas-place','北风灯');
+  assert.equal(await page.innerText('#atlas-destination'),'取消目的地');
+  assert.equal(await rows.count(),2);
+});
+
+test('把本港设为目的地再解缆，罗盘与巡航均提示已抵达',async t=>{
+  const w=harbor('潮门港');
+  w.progress.quests['main-inner']='active';
+  w.progress.quests['route-east']='active';
+  w.ship.loadout[0]='cruise';
+  const page=await open(t,w);
+  await page.keyboard.press('m');
+  await page.selectOption('#atlas-place','潮门港');
+  await page.click('#atlas-destination');
+  assert.match(await page.innerText('#atlas-selection'),/潮门港.*已抵达/);
+  await page.keyboard.press('m');
+  await page.click('#action');
+  await page.locator('#scene[data-phase=sailing]').waitFor();
+  await page.keyboard.press('Shift+1');
+  assert.match(await page.innerText('#feedback'),/已抵达/);
+  assert.match(await page.innerText('#destination-compass'),/潮门港 · 已抵达$/);
+});

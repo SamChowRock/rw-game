@@ -136,13 +136,14 @@ for(const difficulty of ['easy','normal'] as const)test(difficulty+' captain sai
       if(s.supplies<=lowSupplies&&nearby?.ready&&nearby.event.kind==='supplyBarrel')assert.ok(usePassageFind(w));
       const incoming=batteryShot(w);
       const locked=s.region!==village&&incoming?.phase==='locked';
+      const pursued=s.region==='黑帆海峡'&&s.pirates.some(p=>p.phase==='chase');
       // Save the port's spare fast sail for a long adverse leg or an exposed
       // approach. Recompute the heading with the active sail before advancing.
       const slow=s.supplies<=30&&distance(s.point,to)>300&&s.speed>=30&&
         s.voyage.velocity&&Math.hypot(...s.voyage.velocity)<5;
-      if(s.loadout[1]==='sailfish'&&(locked||slow))use(1);
+      if(s.loadout[1]==='sailfish'&&(locked||slow||pursued))use(1);
       steerAlong(w,from,to);
-      if(locked){
+      if(locked||pursued){
         if(!s.shield&&(s.loadout[0]==='turtle'||s.loadout[0]==='sailfish'))use(0);
       }
       const lamp=nearbyBeacon(w);
@@ -159,18 +160,21 @@ for(const difficulty of ['easy','normal'] as const)test(difficulty+' captain sai
       if(done())return;
     }
   }
+  function clearHarborReef(){
+    assert.equal(s.region,harborReef.region);
+    assert.ok(!harborReefOpen(w.progress));
+    const approach:Point=[harborReef.point[0]-20,harborReef.point[1]-68];
+    navigate(approach,[s.latch??'',harborReef.port],()=>distance(s.point,approach)<10,harborReef.id);
+    for(let i=0;i<20&&breakableReef(w)?.id!==harborReef.id;i++){
+      steer(w,bearing(s.point,harborReef.point));tick(50);
+    }
+    assert.equal(breakableReef(w)?.id,harborReef.id);
+    assert.ok(use(0));assert.ok(harborReefOpen(w.progress));reefUses++;
+  }
   function visit(port:Place){
     if(s.phase==='port'&&s.lastPort===port.id)return;
     if(s.phase==='port')launch();
-    if(port.id===harborReef.port&&!harborReefOpen(w.progress)){
-      const approach:Point=[harborReef.point[0]-20,harborReef.point[1]-68];
-      navigate(approach,[s.latch??'',port.id],()=>distance(s.point,approach)<10,harborReef.id);
-      for(let i=0;i<20&&breakableReef(w)?.id!==harborReef.id;i++){
-        steer(w,bearing(s.point,harborReef.point));tick(50);
-      }
-      assert.equal(breakableReef(w)?.id,harborReef.id);
-      assert.ok(use(0));assert.ok(harborReefOpen(w.progress));reefUses++;
-    }
+    if(port.id===harborReef.port&&!harborReefOpen(w.progress))clearHarborReef();
     navigate(port.point,[s.latch??'',port.id],()=>s.phase==='port'&&s.lastPort===port.id,port.id);
   }
   function lightExit(e:Exit){
@@ -194,7 +198,10 @@ for(const difficulty of ['easy','normal'] as const)test(difficulty+' captain sai
     }
     const approach:Point=[e.point[0]-66*e.normal[0],e.point[1]-66*e.normal[1]];
     lightExit(e);
-    navigate(approach,[s.latch??''],()=>distance(s.point,approach)<7,e.id);
+    // A following wind can carry us through the mouth before we settle on
+    // the approach waypoint. Do not steer to its coordinates on the next map.
+    navigate(approach,[s.latch??''],()=>s.region!==r.id||distance(s.point,approach)<7,e.id);
+    if(s.region!==r.id){assert.equal(s.region,e.to);passages++;return;}
     if(stormPassageRisk(w,e)&&r.id!=='长雷洋'){
       const [nx,ny]=e.normal;
       const shore:Point=[e.point[0]-24*nx-125*ny,e.point[1]-24*ny+125*nx];
@@ -282,6 +289,15 @@ for(const difficulty of ['easy','normal'] as const)test(difficulty+' captain sai
       if(completed.includes(chapter.id))break;
       const q=questJournal(w).find(q=>q.id===chapter.id)!;
       const target=q.nextStop??(portNames.has(q.location)?q.location:closestPort(s.point).id);
+      if(target==='封港礁'){
+        assert.equal(chapter.id,'main-breakers');
+        assert.equal(q.state,'active');
+        clearHarborReef();
+        const ready=questJournal(w).find(q=>q.id===chapter.id)!;
+        assert.equal(ready.state,'ready');
+        assert.equal(ready.nextStop,harborReef.port);
+        continue;
+      }
       if(portNames.has(target)){callAt(target);continue;}
       const hasLight=(r:string)=>regions[r].exits.some(e=>e.id===target);
       sailTo(hasLight);

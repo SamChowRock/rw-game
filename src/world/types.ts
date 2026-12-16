@@ -84,7 +84,8 @@ export interface PirateContact extends Contact {
   nextFireAt?:number; lastRamAt?:number;
 }
 export interface Voyage {
-  log?:{distance:number;coins:number;known:number;rescued:number;from:string;trials:Trial[]};
+  log?:{distance:number;coins:number;known:number;rescued:number;from:string;trials:Trial[];
+    partial?:{ms:number;lights:number}};
   detour?:string;
   requests?:SeaRequests;
   ms:number; score:number; delivered:number; lights:number; groundings:number;

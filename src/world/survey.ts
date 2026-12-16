@@ -1,7 +1,7 @@
-import {bearing,distance,dockRadius,harborReef,landAt,regions,routeRadius,segmentFraction,sight,village} from './atlas.ts';
+import {actionRadius,bearing,distance,dockRadius,harborReef,landAt,regions,routeRadius,segmentFraction,sight,village} from './atlas.ts';
 import {harborReefOpen} from './passage-gear.ts';
 import {isInletCoast} from './inlets.ts';
-import {cruisingSpeed} from './ship-upgrades.ts';
+import {cruisingSpeed,towingSpeed} from './ship-upgrades.ts';
 import type {Exit,Marker,Place,Point,Progress,Region,Ship,Survey} from './types.ts';
 
 export const oceanRegions=Object.values(regions).filter(r=>r.id!==village);
@@ -26,7 +26,7 @@ export const cellSize=48;
 export const cellKey=([x,y]:Point)=>Math.floor(x/cellSize)+','+Math.floor(y/cellSize);
 function inside(r:Region,[x,y]:Point){return x>=0&&y>=0&&x<=r.width&&y<=r.height;}
 function chartKey(r:Region,[x,y]:Point){
-  return cellKey([Math.min(x,r.width-.001),Math.min(y,r.height-.001)]);
+  return cellKey([Math.max(0,Math.min(x,r.width-.001)),Math.max(0,Math.min(y,r.height-.001))]);
 }
 export function isMapped(progress:Progress,id:string,p:Point){
   const r=regions[id];
@@ -132,6 +132,7 @@ export function nextKnownExit(progress:Progress,from:string,to:string):Exit|null
 }
 
 type Location={region:string;point:Point};
+const portsByRegion=Object.fromEntries(Object.values(regions).map(r=>[r.id,r.places.filter(p=>p.kind==='port')]));
 interface Edge {to:number;cells:string[];heading:number;seam?:string}
 interface Node extends Location {edges:Edge[]}
 const nodes:Node[]=[],byLocation=new Map<string,number>();
@@ -170,12 +171,12 @@ function join(a:number,b:number,seam?:string){
   }
 }
 function buildGraph(){
+  const epsilon=1e-9;
   for(const r of Object.values(regions)){
     const segments=r.routes.flatMap(line=>line.slice(1).map((b,i)=>({a:line[i],b,cuts:[0,1]})));
     // A lane inside the harbor circle is reachable from the quay. Without the
     // short link a ship can take the pier to the hub, then sail back into port.
-    const quays=r.places.filter(p=>p.kind==='port');
-    for(const {a,b} of segments.slice())for(const {point} of quays){
+    for(const {a,b} of segments.slice())for(const {point} of portsByRegion[r.id]){
       const foot=lerp(a,b,segmentFraction(point,a,b)),gap=distance(foot,point);
       if(gap>1e-6&&gap<=dockRadius)segments.push({a:point,b:foot,cuts:[0,1]});
     }
@@ -187,11 +188,13 @@ function buildGraph(){
         const ox=other.a[0]-s.a[0],oy=other.a[1]-s.a[1];
         if(Math.abs(det)>1e-6){
           const t=(ox*ey-oy*ex)/det,u=(ox*dy-oy*dx)/det;
-          if(t>0&&t<1&&u>=0&&u<=1)s.cuts.push(t);
+          // Lamp branches and quay links meet the lane at a computed endpoint.
+          // Its projected fraction can be just above one or below zero.
+          if(t>epsilon&&t<1-epsilon&&u>=-epsilon&&u<=1+epsilon)s.cuts.push(t);
         }else if(Math.abs(ox*dy-oy*dx)<.01){
           for(const p of [other.a,other.b]){
             const t=((p[0]-s.a[0])*dx+(p[1]-s.a[1])*dy)/(len*len);
-            if(t>0&&t<1)s.cuts.push(t);
+            if(t>epsilon&&t<1-epsilon)s.cuts.push(t);
           }
         }
       }
@@ -200,7 +203,8 @@ function buildGraph(){
       for(let i=1;i<cuts.length;i++){
         const lo=cuts[i-1],hi=cuts[i],count=Math.ceil(len*(hi-lo)/40);
         for(let k=1;k<=count;k++){
-          const next=node(r.id,lerp(s.a,s.b,lo+(hi-lo)*k/count));
+          // Keep an exact mouth at the boundary, including y=0 at 松针灯.
+          const next=node(r.id,k===count&&hi===1?s.b:lerp(s.a,s.b,lo+(hi-lo)*k/count));
           join(last,next);last=next;
         }
       }
@@ -227,13 +231,13 @@ function* nearbyLegs(region:string,p:Point){
 function routeApproach(progress:Progress,region:string,p:Point){
   const r=regions[region],chart=progress.charts[region];
   const mapped=(a:Point,b:Point)=>waterCells(r,a,b)?.every(cell=>chart.cells[cell]);
-  let best:{node:number;point:Point}|null=null,gap=routeRadius,along=Infinity;
+  let best:{node:number;other:number;point:Point}|null=null,gap=routeRadius,along=Infinity;
   for(const leg of nearbyLegs(region,p)){
     if(leg.gap>gap||!mapped(p,leg.point))continue;
     for(const end of [leg.a,leg.b]){
       const remaining=distance(leg.point,nodes[end].point);
       if((leg.gap<gap||remaining<along)&&mapped(leg.point,nodes[end].point)){
-        best={node:end,point:leg.point};gap=leg.gap;along=remaining;
+        best={node:end,other:end===leg.a?leg.b:leg.a,point:leg.point};gap=leg.gap;along=remaining;
       }
     }
   }
@@ -275,8 +279,32 @@ export function followNearbyRoute(ship:Ship):Location[]|null{
   }
   return path;
 }
+type Navigator=Location & Partial<Pick<Ship,'cruise'|'voyage'|'latch'>>;
+export const waypointRadius=5;
+// The stretch of the inbound lane north of the reef is within hammer range.
+const reefApproach:Location={region:harborReef.region,point:[1465,1322]};
+export function needsReefClearance(progress:Progress,destination:Location){
+  const {region,point}=destination;
+  return region===harborReef.region&&!harborReefOpen(progress)&&
+    (distance(point,harborReef.point)<1e-6||portsByRegion[region].some(port=>port.id===harborReef.port&&distance(port.point,point)<=dockRadius));
+}
+
+export function courseStatus(progress:Progress,ship:Navigator,destination:Location){
+  const {region,point}=destination;
+  if(needsReefClearance(progress,destination)){
+    return ship.region===region&&distance(ship.point,harborReef.point)<=harborReef.range?'clearing':'approach';
+  }
+  if(ship.region===region){
+    const gap=distance(ship.point,point);
+    if(gap<=waypointRadius||ship.latch&&gap<=actionRadius&&
+      regions[region].places.some(p=>p.id===ship.latch&&distance(p.point,point)<1e-6))return 'arrived';
+  }
+  return 'underway';
+}
+
 export function knownRoute(progress:Progress,region:string,from:Point,destination:Location):Location[]|null{
   if(!isMapped(progress,region,from)||!isMapped(progress,destination.region,destination.point))return null;
+  if(needsReefClearance(progress,destination))destination=reefApproach;
   if(region===destination.region&&distance(from,destination.point)<1e-6)return [];
   const start=routeApproach(progress,region,from),goal=routeApproach(progress,destination.region,destination.point);
   if(!start||!goal)return null;
@@ -284,9 +312,15 @@ export function knownRoute(progress:Progress,region:string,from:Point,destinatio
   for(let i=0;i<queue.length;i++){
     const here=queue[i],n=nodes[here];
     if(here===goal.node){
-      const path:Location[]=[];
-      for(let k=goal.node;k>=0;k=previous.get(k)!)path.push({region:nodes[k].region,point:[...nodes[k].point]});
-      return [{region,point:start.point},...path.reverse(),
+      const path:number[]=[];
+      for(let k=goal.node;k>=0;k=previous.get(k)!)path.push(k);
+      path.reverse();
+      // Join and leave the route at the projected points. Going back to the
+      // nearest graph node first can force a U-turn on a straight lane.
+      const sameEdge=path.length===1&&start.other===goal.other;
+      const first=sameEdge||path[1]===start.other?1:0;
+      const last=path.length-(path.at(-2)===goal.other?1:0);
+      return [{region,point:start.point},...path.slice(first,last).map((k):Location=>({region:nodes[k].region,point:[...nodes[k].point]})),
         {region:destination.region,point:goal.point},{region:destination.region,point:[...destination.point]}];
     }
     for(const edge of n.edges){
@@ -298,29 +332,66 @@ export function knownRoute(progress:Progress,region:string,from:Point,destinatio
   return null;
 }
 
-// Region coordinates reset at each crossing. The first point on the far
-// shore identifies the same strait in both directions.
-function routeLength(path:Location[]){
-  let length=0;
-  for(let i=1;i<path.length;i++){
-    if(path[i].region===path[i-1].region)length+=distance(path[i-1].point,path[i].point);
+export interface RouteLeg {port?:string;seconds:number}
+interface LegDistance {port?:string;length:number}
+
+// A port circle can straddle a lane between waypoints. Split at the closest
+// point so an ordinary port-to-port estimate still measures quay to quay.
+function measureCourse(progress:Progress,from:Navigator,path:Location[],to:Location){
+  const stops=new Map<string,{at:number;gap:number}>();
+  let previous:Location=from,length=0;
+  for(const next of path){
+    const {region,point:a}=previous,b=next.point;
+    previous=next;
+    if(region!==next.region)continue; // The coordinates reset across a strait.
+    const span=distance(a,b);
+    if(!span)continue;
+    for(const port of portsByRegion[region]){
+      const t=segmentFraction(port.point,a,b),gap=distance(port.point,lerp(a,b,t));
+      if(gap>dockRadius||gap>=(stops.get(port.id)?.gap??Infinity))continue;
+      if(region===from.region&&(port.id===from.latch||distance(port.point,from.point)<=dockRadius)||
+        region===to.region&&distance(port.point,to.point)<=dockRadius||
+        port.id===harborReef.port&&!harborReefOpen(progress)||!chartShowsPlace(progress,region,port))continue;
+      stops.set(port.id,{at:length+span*t,gap});
+    }
+    length+=span;
   }
-  return length;
+  const legs:LegDistance[]=[];
+  let start=0;
+  for(const [port,{at}] of stops){
+    legs.push({port,length:at-start});
+    start=at;
+  }
+  legs.push({length:length-start});
+  return legs;
 }
-type Navigator=Location & Partial<Pick<Ship,'cruise'>>;
+function timeCourse(progress:Progress,from:Navigator,distances:LegDistance[],adjustment=0){
+  const speed=cruisingSpeed(progress);
+  // Both tows end at the first port. Keep distances in the cache so a
+  // pickup, release or rigging upgrade takes effect without another search.
+  const legs:RouteLeg[]=distances.map(({length,port},i)=>{
+    const seconds=i?length/speed:Math.max(0,length+adjustment)/towingSpeed(speed,from.voyage);
+    return port?{port,seconds}:{seconds};
+  });
+  return {seconds:legs.reduce((total,leg)=>total+leg.seconds,0),legs};
+}
 function activeCourse(ship:Navigator,target:Location){
   const end=ship.cruise?.at(-1);
   return end?.region===target.region&&distance(end.point,target.point)<1e-6?ship.cruise:null;
 }
-export function knownRouteSeconds(progress:Progress,from:Navigator,destination:Location):number|null{
-  const path=activeCourse(from,destination)??knownRoute(progress,from.region,from.point,destination);
+export function knownRoutePlan(progress:Progress,from:Navigator,destination:Location){
+  const target=needsReefClearance(progress,destination)?reefApproach:destination;
+  const path=activeCourse(from,target)??knownRoute(progress,from.region,from.point,destination);
   if(!path)return null;
-  return (routeLength(path)+(path.length?distance(from.point,path[0].point):0))/cruisingSpeed(progress);
+  return timeCourse(progress,from,measureCourse(progress,from,path,destination));
+}
+export function knownRouteSeconds(progress:Progress,from:Navigator,destination:Location):number|null{
+  return knownRoutePlan(progress,from,destination)?.seconds??null;
 }
 
 interface NavigationCache extends Location {
-  marker:Marker; crossings:number; cruise?:Location[]|null; first?:Location;
-  exit:Exit|null; length:number|null;
+  marker:Marker; crossings:number; cruise?:Location[]|null; first?:Location; latch?:string|null;
+  exit:Exit|null; distances:LegDistance[]|null; reefOpen:boolean;
 }
 const routeCache=new WeakMap<Progress,NavigationCache>();
 
@@ -330,19 +401,23 @@ const routeCache=new WeakMap<Progress,NavigationCache>();
 export function destinationRoute(progress:Progress,ship:Navigator){
   const marker=progress.markers.find(m=>m.id===progress.destination);
   if(!marker)return;
-  const {region,point}=ship,cruise=activeCourse(ship,marker);
+  const status=courseStatus(progress,ship,marker);
+  if(status==='arrived'||status==='clearing')return {marker,status,direction:null,exit:null,seconds:null,legs:null};
+  const {region,point,latch}=ship,target=status==='approach'?reefApproach:marker,cruise=activeCourse(ship,target);
   let plan=routeCache.get(progress);
-  if(!plan||plan.marker!==marker||plan.region!==region||plan.crossings!==progress.crossings.length||
-    plan.cruise!==cruise||(cruise?plan.first!==cruise[0]:distance(plan.point,point)>=cellSize/4)){
+  const reefOpen=harborReefOpen(progress);
+  if(!plan||plan.marker!==marker||plan.region!==region||plan.crossings!==progress.crossings.length||plan.reefOpen!==reefOpen||
+    plan.latch!==latch||plan.cruise!==cruise||(cruise?plan.first!==cruise[0]:distance(plan.point,point)>=cellSize/4)){
     const path=cruise??knownRoute(progress,region,point,marker);
     const next=path?.find(leg=>leg.region!==region);
     const exit=next?regions[region].exits.find(e=>e.to===next.region)??null:
       path?null:nextKnownExit(progress,region,marker.region);
-    const length=path?routeLength(path):null;
-    plan={region,point:[...point],marker,crossings:progress.crossings.length,cruise,exit,length,first:path?.[0]};
+    const distances=path?measureCourse(progress,ship,path,marker):null;
+    plan={region,point:[...point],latch,marker,crossings:progress.crossings.length,cruise,exit,distances,first:path?.[0],reefOpen};
     routeCache.set(progress,plan);
   }
-  const approach=plan.first?distance(cruise?point:plan.point,plan.first.point):0;
-  const seconds=plan.length===null?null:(plan.length+approach)/cruisingSpeed(progress);
-  return {marker,exit:plan.exit,seconds};
+  const adjustment=cruise&&plan.first?distance(point,plan.first.point)-distance(plan.point,plan.first.point):0;
+  const estimate=plan.distances?timeCourse(progress,ship,plan.distances,adjustment):null;
+  const direction=plan.exit?.point??(target.region===region?target.point:null);
+  return {marker,status,direction,exit:plan.exit,seconds:estimate?.seconds??null,legs:estimate?.legs??null};
 }

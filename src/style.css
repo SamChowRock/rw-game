@@ -655,6 +655,10 @@ button[aria-pressed=true]{background:var(--ink);color:white}
 .atlas-tools button[aria-pressed=true]:hover,#atlas-dialog button[aria-pressed=true]:hover{background:var(--teal);color:white}
 .atlas-port-preview{width:min(100%,215px);aspect-ratio:16/9;border-radius:5px;background:#346459 var(--port-art,none) center/cover no-repeat}
 .atlas-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(165px,215px);gap:17px}.atlas-layout aside{display:flex;flex-direction:column;gap:9px}.atlas-layout aside p{font-size:13px}
+#atlas-legs{margin:0;padding:0 8px;max-height:150px;overflow:auto;list-style-position:inside;background:#deeadf;border-radius:5px;font-size:12px;font-variant-numeric:tabular-nums}
+#atlas-legs li{padding:5px 0;line-height:1.5}
+#atlas-legs li+li{border-top:1px solid #afc9bd}
+#atlas-legs [data-shortage]{color:#963517;font-weight:700}
 #atlas-canvas{width:100%;height:clamp(280px,54dvh,620px);display:block;background:#e5e1cd;touch-action:none;border:1px solid #a6b09b;border-radius:5px;cursor:crosshair}
 #marker-list{display:grid;gap:8px;max-height:24dvh;overflow:auto}.marker-record{padding-bottom:6px;border-bottom:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}.marker-record button{font-size:12px;padding:4px 8px}
 #practice-dialog{width:min(530px,94vw)}#practice-dialog .track{margin:10px 0 18px}#training-message{min-height:2em}
