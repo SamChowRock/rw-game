@@ -1,3 +1,4 @@
+import { damageHull } from './hull-damage.ts';
 import { chaseDuration, enemyTick, moveEnemy } from '../game/enemies.ts';
 import { resolveFishingGear } from '../game/fishing.ts';
 import { bearing, distance, openWater } from './atlas.ts';
@@ -86,8 +87,7 @@ export function pirateCombat(s:Ship,r:Region,place:Place,now:number) {
     }
   }
   if(collisions){
-    const damage=Math.min(s.hp,collisions*pirateCollisionDamage(r.id,s.difficulty));
-    s.hp-=damage;
+    const damage=damageHull(s,collisions*pirateCollisionDamage(r.id,s.difficulty));
     s.message='海盗撞中船舷，船体损失 '+damage+' 点。';
   }else if(sunk)s.message=hostileShore(s,place)?'已击沉一艘海盗船。':'海盗船已全部击沉，泊地恢复中立。';
   s.enemyId=s.pirates.length?place.id:null;

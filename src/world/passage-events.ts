@@ -1,3 +1,4 @@
+import { damageHull } from './hull-damage.ts';
 import { basicItems, itemGrade, worldItemIds, worldItems, worldGearTuning, type WorldItem } from '../game/campaign.ts';
 import { actionRadius, coastDistance, distance, fogAt, harborReef, landAt, originalRaftPoint, reefAt, regions, segmentFraction, segmentsTouch, sight, village } from './atlas.ts';
 import { harborReefOpen } from './passage-gear.ts';
@@ -315,8 +316,8 @@ export function advancePassage(w:World,r:Region,from:Point,dt=0) {
     if(event.net){
       if(event.net.hit||!touchesNet(event,from,s.point,gap))continue;
       const rules=netRules(r.id);
-      const damage=Math.min(s.hp,rules.damage),cost=Math.min(s.supplies,rules.supplies);
-      s.hp-=damage;s.supplies-=cost;s.speed=0;s.yaw=0;v.velocity=[0,0];
+      const damage=damageHull(s,rules.damage),cost=Math.min(s.supplies,rules.supplies);
+      s.supplies-=cost;s.speed=0;s.yaw=0;v.velocity=[0,0];
       delete v.turnabout;
       delete v.returnTurn;
       event.net.hit=true;
@@ -328,7 +329,7 @@ export function advancePassage(w:World,r:Region,from:Point,dt=0) {
         s.speed=0;v.velocity=[0,0];
         s.message='船底挂网，船员刚割开浮绳。继续掌舵可重新加速。';
       }else{
-        s.hp=Math.max(0,s.hp-1);
+        damageHull(s,1);
         s.message='船头撞上漂木，船体损失 1 点。';
       }
     }

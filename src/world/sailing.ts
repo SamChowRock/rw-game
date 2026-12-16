@@ -1,3 +1,4 @@
+import { damageHull } from './hull-damage.ts';
 import { aids, gear, isAid, surveyRadius, worldGearTuning, type Gear } from '../game/campaign.ts';
 import { difficulties } from '../game/game.ts';
 import { turnHull, wrapBearing } from '../game/helm.ts';
@@ -501,7 +502,7 @@ function berth(w:World,id:string,place?:Place) {
   }
   if(place && hostileShore(s,place)) {lose(w,'驶上敌占岛');return true;}
   if (place?.kind!=='island') {
-    s.hp=Math.max(0,s.hp-2);
+    damageHull(s,2);
     if(!s.hp) {lose(w,'中立岸触岸');return true;}
   }
   leaveMonsterWaters(s);
@@ -526,7 +527,7 @@ function applyFog(w:World,at:Point) {
   const inside:Point=[Math.min(r.width-1e-7,at[0]),Math.min(r.height-1e-7,at[1])];
   const id=fogAt(r,inside),dark=id && !w.progress.lights[id] ? id:null;
   if (dark && s.fog!==dark) {
-    s.hp=Math.max(0,s.hp-4);
+    damageHull(s,4);
     s.message='驶入'+dark+'的浓雾，船体损失 4 点。';
   }
   s.fog=dark;
@@ -589,24 +590,37 @@ function encounters(w:World) {
   if(!entered||v.cleared.includes(reef.id)||s.hp<=0||(reef.id===harborReef.id&&harborReefOpen(w.progress)))return;
   if(s.shield){s.shield=false;s.message='护板挡住暗礁。';return;}
   const lit=!!w.progress.lights[reef.reef!.lamp];
-  const damage=Math.min(s.hp,12/difficulties[s.difficulty].damageLimit+(lit?0:2));
-  s.hp-=damage;v.groundings++;
+  const damage=damageHull(s,12/difficulties[s.difficulty].damageLimit+(lit?0:2));
+  v.groundings++;
   v.reefImpact={at:v.ms,damage,lit};
   s.message=reefImpactTitle(lit)+'，船体损失 '+damage+' 点。';
   if(!s.hp)lose(w,s.message+'邮船迷航。');
 }
-function latchAt(w:World,r:Region) {
-  const s=w.ship;
-  if (!s.latch) return;
-  const p=r.places.find(p=>p.id===s.latch);
-  if (p) {
+function latchAt(s:Ship,r:Region,next:Point) {
+  const id=s.latch;
+  if(!id)return;
+  const p=r.places.find(p=>p.id===id);
+  if(p&&(p.kind==='port'||p.kind==='island'||p.kind==='fort')){
     if(distance(p.point,s.point)>actionRadius && (p.kind==='port' || coastDistance(r,s.point,p.id)>actionRadius)) s.latch=null;
-  } else if(s.latch.includes('/岸/')) {
-    if(coastDistance(r,s.point,s.latch)>actionRadius) s.latch=null;
-  } else {
-    const [x,y]=s.point;
-    if(Math.min(x,y,r.width-x,r.height-y)>actionRadius) s.latch=null;
+    return;
   }
+
+  // Neutral shores only protect the departure itself. Once moving out into
+  // water, even a short return trip can ground the ship on the same bank.
+  const gap=(at:Point)=>id==='中立外岸'
+    ?Math.min(at[0],at[1],r.width-at[0],r.height-at[1]):coastDistance(r,at,id);
+  const here=gap(s.point),ahead=gap(next);
+  if((!p||distance(next,p.point)>dockRadius)&&(here>actionRadius||ahead>here+1e-8)){
+    s.latch=null;
+    return;
+  }
+  // At the original contact, wind or the old heading can still push inland
+  // while the captain turns away. Only a fresh inward course counts as a hit.
+  if(ahead>0)return;
+  const course=s.helm??(s.cruise?.length?bearing(s.point,s.cruise[0].point):null);
+  if(course===null)return;
+  const aimed:Point=[s.point[0]+Math.cos(course),s.point[1]+Math.sin(course)];
+  if(gap(aimed)<here-1e-8||landAt(r,aimed)===id)s.latch=null;
 }
 
 // Resolve the first entry into the harbor circle within a simulation slice.
@@ -712,11 +726,11 @@ function advanceHelm(w:World,wind:ReturnType<typeof windFor>,dt:number) {
 
 function sail(w:World,dt:number) {
   const s=w.ship,r=regionOf(w),start=s.point,previous=s.voyage.ms,seconds=dt/1000;
-  latchAt(w,r);
   const wind=windFor(w);
   const initialDrive=s.speed,initial=s.voyage.velocity??openWaterMotion(s,wind,initialDrive).velocity;
   const velocity:Point=trappedNet(s)||seaBrakeActive(s)?[0,0]:advanceMotion(s,wind,initial,initialDrive,advanceHelm(w,wind,dt),dt);
   const end:Point=[start[0]+velocity[0]*seconds,start[1]+velocity[1]*seconds];
+  latchAt(s,r,end);
   const closed=r.id===harborReef.region&&!harborReefOpen(w.progress)?harborReef.port:null;
   const fraction=portEntry(r,s.latch,closed,start,end);
   const next=fraction<1?interpolate(start,end,fraction):end;
@@ -778,15 +792,14 @@ function sail(w:World,dt:number) {
       s.message='外海尚未开放。请在正式港交付主线「湾口试航」后再通航。';
     } else {
       const risk=stormPassageRisk(w,exit);
-      const damage=Math.min(s.hp,stormWaveDamage(s,exit,risk));
-      s.hp-=damage;
+      const damage=damageHull(s,stormWaveDamage(s,exit,risk));
       const wave=damage?'峡口巨浪击中邮船，船体损失 '+damage+' 点。':'平安穿过暴雨中的峡口。';
       if(!s.hp){lose(w,wave+'邮船沉没。');return;}
       const permit=dangerousSeaClearance(w.progress,exit.to);
       let entryHit='';
       if(permit&&!permit.cleared){
         entryHit='尚无通行许可，入境损失 '+hazardousEntryDamage+' 点船体。';
-        s.hp=Math.max(0,s.hp-hazardousEntryDamage);
+        damageHull(s,hazardousEntryDamage);
         if(!s.hp){lose(w,(damage?wave:'')+entryHit+'邮船沉没。');return;}
       }
       const other=regions[exit.to];

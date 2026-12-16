@@ -54,6 +54,7 @@ export interface Progress {
   pilotLessons?:Partial<Record<string,true>>;
   pilotNewSkill?:Aid;
   firstSailLesson?:'helm'|'rescue';
+  chartReminderSeen?:true;
   sightings:Sighting[];
   lights:Record<string,Rating>; won:boolean; charts:Record<string,Survey>;
   harborReefCleared?:true;

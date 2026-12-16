@@ -155,7 +155,12 @@ export function createQuestJournal(
       return row;
     }));
     const choices=routes.filter(q=>q!==current&&q.state!=='claimed');
+    // A chapter can occupy the main card even when the chart desk has work.
+    const commission=choices.find(q=>q.canAccept||q.canClaim);
+    button('chart-commission').hidden=!commission;
+    if(commission)write('chart-commission',commission.canClaim?commission.title+' · 待交付':'分区绘图待领取 · 三选一');
     el('quest-routes').hidden=!choices.length;
+    el('quest-routes').toggleAttribute('data-prompt',!!commission);
     el('quest-route-note').hidden=selected.length>0;
     write('quest-routes-label',selected.length
       ? '分区绘图 · 本局已选'+selected.map(q=>q.title).join('、')
@@ -171,7 +176,7 @@ export function createQuestJournal(
         };
         b.onclick=q.canClaim?claim:()=>confirmAction('选定'+q.title,
           '确认后，本局另外两份绘图委托将锁定，对应海域可凭目视航行。险海通行许可随主线开放。交付「'+q.title+'」可获得'+q.charts.join('、')+'的小地图。',()=>receiveQuest(q.id));
-        row.lastElementChild!.append(b);
+        row.firstElementChild!.append(b);
       }
       return row;
     }));

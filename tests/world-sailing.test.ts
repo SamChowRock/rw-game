@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newWorld, depart, arrive, fit, lose, recover } from '../src/world/harbor.ts';
+import { newWorld, depart, arrive, castOff, fit, lose, recover } from '../src/world/harbor.ts';
 import { baseSpeed, distance, lampBranch, portLocation, regions, routeDistance, village, westBayLamp } from '../src/world/atlas.ts';
 import { activeBearing, bearingReadout, bearingTarget, cast, flash, nearbyBeacon, nearbyRaft, rescue, step, steer } from '../src/world/sailing.ts';
 import { lampWaterCue } from '../src/world/lighthouse.ts';
@@ -442,6 +442,68 @@ test('starvation exactly at a moving harbor entrance precedes harbor healing',()
   step(w,50);
   assert.equal(s.phase,'lost');
 });
+function nearShore(point:Point,heading:number,region='潮门湾'){
+  const w=atSea();
+  Object.assign(w.ship,{region,point,heading,helm:heading,seed:3,anchorUntil:60000});
+  return w;
+}
+
+test('同一处岛岸每次重新冲岸都搁浅，停泊和原地松舵不连扣，最后一次能导致迷航',()=>{
+  const w=nearShore([1070,470],0),s=w.ship;
+  s.hp=6;
+  step(w,2300);
+  assert.equal(s.berth,'潮门湾/岸/7');
+  assert.equal(s.hp,4);
+  step(w,5000);
+  assert.equal(s.hp,4);
+  assert.ok(castOff(w));
+  step(w,2000);
+  assert.equal(s.phase,'sailing');assert.equal(s.hp,4);
+  steer(w,0);step(w,2000);
+  assert.equal(s.phase,'moored');assert.equal(s.hp,2);
+  assert.ok(castOff(w));
+  steer(w,0);step(w,2000);
+  assert.equal(s.phase,'lost');assert.equal(s.hp,0);
+});
+
+test('中立外岸离岸时可原地掉头，未离开 45 单位靠岸范围就折返仍会再次搁浅',()=>{
+  const w=nearShore([850,8],-Math.PI/2),s=w.ship;
+  step(w,2200);
+  assert.equal(s.berth,'中立外岸');
+  assert.ok(castOff(w));
+  steer(w,Math.PI/2);step(w,2600);
+  assert.equal(s.phase,'sailing');assert.equal(s.hp,10);
+  assert.ok(s.point[1]>0&&s.point[1]<45);
+  steer(w,-Math.PI/2);step(w,8000);
+  assert.equal(s.phase,'moored');assert.equal(s.hp,8);
+});
+
+test('风持续压岸不连扣，驶离几步后被风吹回同一处才会再扣',()=>{
+  const w=nearShore([850,8],-Math.PI/2),s=w.ship;
+  step(w,2200);
+  assert.ok(castOff(w));
+  s.seed=5;s.anchorUntil=0;
+  assert.equal(windFor(w).heading,0);
+  step(w,1000);
+  assert.equal(s.phase,'sailing');assert.equal(s.hp,10);
+  s.anchorUntil=s.voyage.ms+2550;
+  steer(w,Math.PI/2);step(w,2500);
+  assert.ok(s.point[1]>0&&s.point[1]<10);
+  steer(w,null);step(w,20000);
+  assert.equal(s.phase,'moored');assert.equal(s.hp,8);
+});
+
+test('石滩泊点离岸后继续顶向同一片滩面会搁浅，原地等待不会被吸回泊点',()=>{
+  const w=nearShore([1910,75],0,village),s=w.ship;
+  step(w,1600);
+  assert.equal(s.berth,'西湾新手村石滩');
+  assert.ok(castOff(w));
+  step(w,500);
+  assert.equal(s.phase,'sailing');assert.equal(s.hp,10);
+  steer(w,0);step(w,6000);
+  assert.equal(s.phase,'moored');assert.equal(s.hp,8);
+});
+
 test('uncleared reefs hurt on reentry, shields absorb once, and a cleared reef stays cleared',()=>{
   const w=atSea(),s=w.ship;
   const r=Object.values(regions).find(r=>r.places.some(p=>p.kind==='reef'))!;

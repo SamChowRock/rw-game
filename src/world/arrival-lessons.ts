@@ -56,7 +56,7 @@ export function createArrivalLessons(coach:Coach,remember:(id:string)=>void,refr
     if(status==='claimed'){
       if(!seen['hand-in-started'])return false;
       if(coach.id!=='hand-in-receipt')coach.show({id:'hand-in-receipt',title:'引航水道开放了',speech:
-        '「湾口试航」已交付，潮门湾小地图已收进海图。在港务所领「两路通邮」，解缆后向东穿过引航水道。',targets:[],
+        '「湾口试航」已交付，潮门湾小地图已收进海图。领完「两路通邮」，别忘了点「分区绘图」，三份委托可任选一份。解缆后向东穿过引航水道。',targets:[],
         action:{label:'记住下一站',run:()=>{remember('first-hand-in');coach.close();refresh();}}});
       return true;
     }

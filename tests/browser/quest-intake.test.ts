@@ -25,6 +25,7 @@ async function openGame(t: TestContext, world?: World) {
     await page.evaluate(save => localStorage.setItem('fog-harbor-world-v1', JSON.stringify(save)), world);
     await page.reload();
     await page.click('#continue-game:enabled');
+    await page.locator('#scene').waitFor();
   }
   return page;
 }
@@ -510,6 +511,90 @@ test('岛上服务与首次打捞提示使用实际入口，打捞后显示缺�
   await page.click('#action');
   assert.ok(await page.locator('#passage-use').isVisible());
   assert.equal((await arrowState(page.locator('#passage-use'))).visible, false);
+});
+
+function secondChapterSave(){
+  const w=newWorld('normal');
+  delete w.progress.pilotIntroPending;
+  delete w.progress.firstSailLesson;
+  delete w.progress.pilotLessons;
+  w.progress.tutorial=true;
+  w.progress.quests={'main-first':'claimed','main-inner':'active'};
+  const {region,place}=portLocation('引航港');
+  Object.assign(w.ship,{phase:'port',region,point:[...place.point],lastPort:place.id,berth:place.id});
+  w.progress.ports.push(place.id);
+  return w;
+}
+
+test('已领第二章的旧档保留主线追踪，点击绘图提醒展开三选一，确认后才锁定',async t=>{
+  const page=await openGame(t,secondChapterSave());
+  const prompt=page.locator('#chart-commission');
+  assert.match(await page.innerText('#quest-track'),/两路通邮/);
+  assert.match(await prompt.innerText(),/分区绘图.*待领取.*三选一/);
+  await page.click('#station-guide');
+  await prompt.click();
+  await page.locator('#pane-overview #quest-routes[open]').waitFor();
+  assert.ok(await page.locator('#quest-routes-label:focus').isVisible());
+  const choices=page.locator('#quest-route-list button[data-quest]');
+  assert.equal(await choices.count(),3);
+  const north=page.locator('[data-quest=route-north]');
+  assert.ok(await choices.evaluateAll(buttons=>{
+    const panel=document.querySelector('#station-scroll')!.getBoundingClientRect();
+    return buttons.every(b=>b.getBoundingClientRect().top>=panel.top&&b.getBoundingClientRect().bottom<=panel.bottom);
+  }),'三份委托的选择按钮应能同时看见');
+  await north.click();
+  await page.click('#confirm-cancel');
+  assert.ok(await prompt.isVisible());
+  assert.equal(await choices.count(),3);
+  await north.click();
+  await page.click('#confirm-proceed');
+  await page.click('#quest-next');
+  await page.click('#quest-next');
+  await page.locator('#quest-dialog').waitFor({state:'hidden'});
+  assert.ok(await prompt.isHidden());
+  assert.match(await page.innerText('#quest-routes-label'),/已选北岸绘图/);
+  assert.equal(await choices.count(),0);
+  await page.click('#action');
+  await page.locator('#scene[data-phase=sailing]').waitFor();
+});
+
+test('第二章首次解缆提醒能直接回到绘图列表，查看不会自动领取',async t=>{
+  const page=await openGame(t,secondChapterSave());
+  await page.click('#station-close');
+  await page.click('#action');
+  assert.match(await page.innerText('#departure-dialog'),/分区绘图.*三选一/s);
+  await page.click('#depart-with-quest');
+  await page.locator('#quest-routes[open]').waitFor();
+  assert.equal(await page.locator('#quest-route-list button[data-quest]').count(),3);
+  await page.click('#action');
+  await page.locator('#scene[data-phase=sailing]').waitFor();
+});
+
+test('暂缓绘图后续档仍有领取入口，解缆不会重复弹窗',async t=>{
+  const page=await openGame(t,secondChapterSave());
+  await page.click('#action');
+  await page.click('#depart-skip');
+  await page.locator('#scene[data-phase=sailing]').waitFor();
+  assert.ok(await page.locator('#chart-commission').isHidden());
+  await page.reload();
+  await page.click('#continue-game:enabled');
+  await page.locator('#scene[data-phase=port]').waitFor();
+  assert.ok(await page.locator('#chart-commission').isVisible());
+  await page.click('#action');
+  await page.locator('#scene[data-phase=sailing]').waitFor();
+});
+
+test('已完成的绘图委托在第二章进行中也会提醒交付，领奖后清除',async t=>{
+  const w=secondChapterSave();
+  w.progress.quests['route-north']='active';
+  w.progress.lights['松针灯']='perfect';
+  const page=await openGame(t,w);
+  const prompt=page.locator('#chart-commission');
+  assert.match(await prompt.innerText(),/北岸绘图.*待交付/);
+  await prompt.click();
+  await page.click('[data-quest=route-north]');
+  assert.ok(await prompt.isHidden());
+  assert.match(await page.innerText('#quest-track'),/两路通邮/);
 });
 
 test('新领第三章读完两步对话后可自行选择邮路', async t => {

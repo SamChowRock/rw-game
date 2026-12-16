@@ -325,6 +325,7 @@ function parseWorld(raw:string|null):World|null {
     const intro=p.pilotIntroPending;
     // The first chart is now taught only in port. Resume at the next live lesson.
     const previousLesson:unknown=p.firstSailLesson;
+    if(p.chartReminderSeen!==true)delete p.chartReminderSeen;
     if(previousLesson==='chart')p.firstSailLesson='rescue';
     if(p.tutorial||!['helm','rescue'].includes(p.firstSailLesson??''))delete p.firstSailLesson;
     if(p.tutorial||p.pilotLessons?.outfit||(intro!==true&&intro!=='station'&&intro!=='atlas'&&intro!=='outfit')){

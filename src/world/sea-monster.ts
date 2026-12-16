@@ -1,3 +1,4 @@
+import { damageHull } from './hull-damage.ts';
 import { enemyTick } from '../game/enemies.ts';
 import { distance, openWater, routeDistance, village } from './atlas.ts';
 import type { Point, Region, Ship } from './types.ts';
@@ -95,7 +96,7 @@ export function advanceSeaMonster(s:Ship,r:Region,offCourse:boolean,previous:num
     state.point=next;
   }
   if(!wake&&gap-travel<=monsterRules.hitRange){
-    s.hp=Math.max(0,s.hp-monsterRules.damage);
+    damageHull(s,monsterRules.damage);
     leaveMonsterWaters(s);s.message='海怪撞中船舷，船体损失 '+monsterRules.damage+' 点，随即下潜。';
   }else if(state.downwindSince!==undefined&&now>=state.downwindSince+monsterRules.downwindMs){
     leaveMonsterWaters(s);s.message=downwindEscape;

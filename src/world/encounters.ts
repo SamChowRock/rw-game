@@ -1,3 +1,4 @@
+import { damageHull } from './hull-damage.ts';
 import { enemyTick, enemyUpdate, type Contact, type EnemyState, type Site } from '../game/enemies.ts';
 import { resolveFishingGear } from '../game/fishing.ts';
 import { distance, regions, westBayLamp, westBayLookout } from './atlas.ts';
@@ -106,8 +107,7 @@ function cannonHit(s:Ship,damage:number,attack:string) {
     s.message='龟甲护板挡住'+attack+'，免受 '+damage+' 点船体伤害。';
     return;
   }
-  const loss=Math.min(s.hp,damage);
-  s.hp-=loss;
+  const loss=damageHull(s,damage);
   s.message=attack+'命中，船体损失 '+loss+' 点。';
 }
 

@@ -28,6 +28,7 @@ for(const accepted of [true,false]){
     const page=await continueAt(t,world);
     const coach=page.locator('#pilot-coach');
     await page.locator(accepted?'#pilot-coach[data-step=hand-in-claim]':'#pilot-coach[data-step=hand-in-accept]').waitFor();
+    assert.ok(await page.locator('#chart-commission').isHidden());
     await page.click('#station-close');
     const entry=page.locator('#quest-track.coach-arrow');
     await entry.waitFor();
@@ -46,11 +47,32 @@ for(const accepted of [true,false]){
     await page.keyboard.press('Enter');
     await page.locator('#pilot-coach[data-step=hand-in-receipt]').waitFor();
     assert.match(await coach.innerText(),/潮门湾小地图/);
+    assert.match(await coach.innerText(),/分区绘图/);
     await page.click('#coach-action');
+    assert.ok(await page.locator('#chart-commission').isVisible());
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('fog-harbor-world-v1')!).progress.pilotLessons['first-hand-in']);
     const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('fog-harbor-world-v1')!) as World);
     assert.equal(saved.progress.quests['main-first'],'claimed');
     assert.equal(saved.ship.berth,'引航港');
+    if(accepted){
+      // The first chapter also unlocks the captain's first permanent skill.
+      await page.locator('#pilot-coach[data-step=equip-skill-open]').waitFor();
+      await page.keyboard.press('b');
+      await page.getByRole('button',{name:'已找到技能'}).click();
+      await page.keyboard.press('b');
+      await page.locator('#backpack-dialog').waitFor({state:'hidden'});
+      await page.click('#quest-action');
+      await page.click('#quest-next');
+      await page.click('#quest-next');
+      await page.locator('#quest-dialog').waitFor({state:'hidden'});
+      assert.match(await page.innerText('#quest-track'),/两路通邮/);
+      assert.match(await page.locator('#chart-commission').evaluate(b=>getComputedStyle(b,'::before').content),/⬅/);
+      await page.click('#action');
+      await page.click('#depart-with-quest');
+      await page.locator('#quest-routes[open]').waitFor();
+      await page.click('#action');
+      await page.locator('#scene[data-phase=sailing]').waitFor();
+    }
   });
 }
 
