@@ -38,6 +38,24 @@ function actionLabel(q:QuestEntry){
   return q.canClaim?'交付并领奖':'领取「'+q.title+'」';
 }
 
+function showOutposts(q:QuestEntry){
+  const lesson=q.outposts;
+  el('quest-outposts').hidden=!lesson;
+  if(!lesson)return;
+  el('outpost-states').replaceChildren(...lesson.reports.map(({sea,status})=>{
+    const row=document.createElement('div'),name=document.createElement('dt'),state=document.createElement('dd');
+    const neutral=status!=='警戒';
+    row.dataset.sea=sea;
+    row.toggleAttribute('data-neutral',neutral);
+    name.textContent=sea;
+    state.textContent=(neutral?'∙ ':'▽ ')+status;
+    row.append(name,state);
+    return row;
+  }));
+  el('outpost-advice').hidden=q.id!=='main-black-sail';
+  write('outpost-advice',lesson.advice);
+}
+
 function record(q:QuestEntry){
   const row=document.createElement('div'),title=document.createElement('dt'),body=document.createElement('dd');
   title.textContent=q.kind==='route'?q.title:kindLabel(q)+'　'+q.title;
@@ -135,6 +153,7 @@ export function createQuestJournal(
       el('quest-progress').hidden=choosingPost;
       write('quest-hint',q.nextStop?'下一站　'+q.nextStop+'。'+q.hint:'下一步　'+q.hint);
       el('quest-hint').hidden=prompt;
+      showOutposts(q);
       write('quest-reward','奖励　'+payout(q));
       write('quest-desk','领奖地点　'+q.location);
       action.hidden=!q.canAccept&&!q.canClaim;

@@ -16,7 +16,7 @@ export const hazardousSeas:Readonly<Partial<Record<string,SeaHazard>>>={
   },
   黑帆海峡:{
     kind:'pirates',label:'黑帆夹击',collision:{easy:3,normal:4,hard:5},
-    advice:'两艘黑帆船会从不同方向夹击。可装快帆加速脱身、缠网拦一艘，或用飞鱼回击。',
+    advice:'两艘黑帆船会夹击并开炮。驶出红圈，用快帆远离泊地、缠网拦一艘或用飞鱼回击。',
   },
   碎浪群礁:{
     kind:'reefs',label:'连环暗礁',

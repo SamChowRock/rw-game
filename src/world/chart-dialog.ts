@@ -1,8 +1,9 @@
-import { drawShip, paintWater, placeGlyph } from '../render/chart-ink.ts';
+import { chartPlaceName, drawShip, paintWater, placeGlyph } from '../render/chart-ink.ts';
 import { distance, landAt, regions } from './atlas.ts';
 import { button, choices, el, select, write } from './dom.ts';
 import { lampHints } from './lighthouse.ts';
 import { counts, placeName, sailingTime } from './labels.ts';
+import { hostileShore, patrolDispersed } from './pirates.ts';
 import { missingChartHint, missingChartQuest } from './quests.ts';
 import { requestCue } from './sea-requests.ts';
 import { showFleetAtlas } from './voyage-ui.ts';
@@ -63,10 +64,10 @@ function chartText(ctx: CanvasRenderingContext2D, label: string, point: Point, b
   ctx.fillText(label, ...point);
 }
 
-function visitedPlaceName(place: Place, region: Region, progress: Progress) {
-  const label = placeName(place, region, progress);
+function visitedPlaceName(place: Place, region: Region, world: World) {
+  const label = chartPlaceName(place, region, world);
   if (place.kind !== 'port') return label;
-  return label + (progress.ports.includes(place.id) ? '（已停靠）' : '（未停靠）');
+  return label + (world.progress.ports.includes(place.id) ? '（已停靠）' : '（未停靠）');
 }
 
 export function createChartDialog(getWorld: () => World, onEdit: () => void, onClose: () => void) {
@@ -196,7 +197,8 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
     if (shipChart) drawShip(context, view.project(overviewPoint(shipChart, ship.point)), ship.heading);
   }
 
-  function drawLocal(context: CanvasRenderingContext2D, progress: Progress, ship: Ship, view: ReturnType<typeof projection>) {
+  function drawLocal(context: CanvasRenderingContext2D, world: World, view: ReturnType<typeof projection>) {
+    const { progress, ship } = world;
     const chart = charts.get(chartId)!;
     paintWater(context, chart, view.origin, view.scale, progress, true,ship.voyage.cleared);
     context.textBaseline = 'middle';
@@ -208,7 +210,7 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
       context.lineWidth = 2.5;
       context.strokeStyle = paper;
       context.lineJoin = 'round';
-      const symbol = placeGlyph(place, progress);
+      const symbol = placeGlyph(place, world);
       context.strokeText(symbol, ...point);
       context.fillText(symbol, ...point);
     }
@@ -278,26 +280,33 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     ctx.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    const { progress, ship } = getWorld();
+    const world = getWorld();
     const view = projection();
-    if (overview) drawOverview(ctx, progress, ship, view);
-    else drawLocal(ctx, progress, ship, view);
+    if (overview) drawOverview(ctx, world.progress, world.ship, view);
+    else drawLocal(ctx, world, view);
     ctx.textAlign = 'right';
     ctx.textBaseline = 'top';
     chartText(ctx, '↑ 北', [width - 11, 10], true);
   }
 
   function describeSelection(message?: string) {
-    const { progress, ship } = getWorld();
+    const world = getWorld(), { progress, ship } = world;
     const chart = charts.get(chartId)!;
     placeSelect.value = selection?.place?.id ?? '';
-    const label = selection?.marker?.label ?? (selection?.place && visitedPlaceName(selection.place, chart.region, progress));
+    const label = selection?.marker?.label ?? (selection?.place && visitedPlaceName(selection.place, chart.region, world));
     let detail = message ?? (overview ? '点选海区查看局部海图。' : label || (selection ? '已测绘水面' : prompt));
     if(!message&&!selection&&!overview&&chartId===ship.region){
       const cue=requestCue(getWorld());
       if(cue?.stage==='search'||cue?.stage==='target')detail=cue.title+' · '+cue.detail;
     }
     const berth = overview ? undefined : selection?.place;
+    if (!message && berth?.kind === 'pirate') {
+      if (!hostileShore(world, berth)) {
+        detail += patrolDispersed(progress, berth) ? ' · 灯亮后转为中立，靠岸 −2' : ' · 驻船已沉，靠岸 −2';
+      } else if (berth.darkOnly) {
+        detail += ' · 点亮本区任一相连航标即可转为中立。海峡两侧共享灯光，已出海的追船仍会追击。';
+      } else detail += ' · 点灯不影响常驻敌岛。';
+    }
     if(!message&&berth?.kind==='seamark'){
       const gate=chart.region.tideGate;
       const note=gate&&berth.id===gate.mark.id?'通往'+gate.mouth.to+'。白浪分开时从两桩之间穿过，每 16 秒通潮 8 秒。':
@@ -386,7 +395,7 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
   }
 
   function refresh() {
-    const { progress, ship } = getWorld();
+    const world = getWorld(), { progress, ship } = world;
     localView.setAttribute('aria-pressed', String(!overview));
     worldView.setAttribute('aria-pressed', String(overview));
     const chart = charts.get(chartId)!;
@@ -394,15 +403,16 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
     if (overview) regionChoices.unshift(['', '选择海区']);
     choices(regionSelect, regionChoices, overview ? '' : chartId);
     choices(placeSelect, [['', '选择地标'], ...chart.places.map((place): [string, string] =>
-      [place.id, visitedPlaceName(place, chart.region, progress)])], '');
+      [place.id, visitedPlaceName(place, chart.region, world)])], '');
     el('places-field').hidden = overview;
     el('marker-field').hidden = overview;
     add.hidden = overview;
     write('atlas-count', overview ? counts(progress) : chartId + '　' + counts(progress));
     const missing=missingChartQuest(progress,chartId);
+    const islands=chart.places.some(p=>p.kind==='pirate')?'　△ 常驻敌岛　▽ 临时敌岛　∙ 中立岸':'';
     showFleetAtlas(progress,overview);
     write('map-legend', overview ? '➤ 船位　◎ 已发现航口　实线 已穿过的海峡　金线 通邮（虚线未穿过）' :
-      missing?'目视航行 · '+missingChartHint(progress,missing):legend);
+      (missing?'目视航行 · '+missingChartHint(progress,missing):legend)+islands);
     canvas.setAttribute('aria-label', overview ? '世界总览，点选海区查看局部图' : '已测绘水面与地标，轻点选点，拖动平移，滚轮缩放');
     regionSelect.setAttribute('aria-label', '已发现海区，当前船位在' + ship.region);
     describeSelection();

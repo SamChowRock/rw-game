@@ -2,8 +2,9 @@ import { createGPU } from './gpu.js';
 import { swellSpeed } from './waves.js';
 import { paintReefWaters } from './chart-ink.ts';
 import { Mesh } from './mesh.js';
-import { distance, harborReef, isShipwright, regions, sight, westBayLamp, withinLane } from '../world/atlas.ts';
+import { distance, harborReef, inPolygon, isShipwright, regions, sight, westBayLamp, withinLane } from '../world/atlas.ts';
 import { cellSize, isRescuedRaft, nextKnownExit } from '../world/survey.ts';
+import { isInletCoast } from '../world/inlets.ts';
 import { activeBearing, keeperRaft, nearbyRaft } from '../world/sailing.ts';
 import { gateTide, linkedTrunks, litTideGate, moonWidth } from '../world/lighthouse.ts';
 import { equippedSail, festivals } from '../world/shipping.ts';
@@ -13,7 +14,7 @@ import { shipLimit } from '../world/ship-upgrades.ts';
 import { missingChartQuest } from '../world/quests.ts';
 import { reefBeacon } from '../world/passage-gear.ts';
 import { enemyRange, lookoutRules, batteryShot, shellRadius } from '../world/encounters.ts';
-import { hostileShore } from '../world/pirates.ts';
+import { hostileShore, pirateFire, pirateHp, pirateMaxHp } from '../world/pirates.ts';
 import { activeSeaMonster } from '../world/sea-monster.ts';
 import { findPage, hazardRadius, netRadius, passageCatalog, passageDistance, trappedNet, type DepartingFisher, type PassageEvent, type PassageKind } from '../world/passage-events.ts';
 import { driftwoodPositions, woodRadius } from '../world/driftwood.ts';
@@ -60,9 +61,47 @@ function geometry(points:Point[]){
   const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
   return {path:outline(points),left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys)};
 }
+// Scatter once in chart coordinates. Keep the sandy rim and the gaps between groves clear.
+function headlandDetails(points:Point[],box:ReturnType<typeof geometry>){
+  const edge=[...points,points[0]],details:Point[]=[];
+  for(let y=box.top+28;y<box.bottom-20;y+=23)for(let x=box.left+28;x<box.right-20;x+=23){
+    const p:Point=[x+7*Math.sin(x+13*y),y+7*Math.cos(19*x-y)];
+    if(inPolygon(p,points)&&!withinLane(p,edge,28)&&details.every(q=>distance(p,q)>92))details.push(p);
+  }
+  return details;
+}
+function drawHeadland(c:Pen,group:string,[x,y]:Point){
+  const seed=Math.sin(x*13+y*7),side=seed<0?-1:1;
+  const rock=seed<(group==='东部外海' ? .3 : -.56);
+  const pine=group==='北岸峡湾'||(group!=='南部群岛'&&seed>.46);
+  function tuft(dx:number,dy:number,size:number){
+    c.save();c.translate(x+dx,y+dy);c.scale(size,size);
+    polygon(c,[[-7,5],[1,2],[11,7],[3,9]],'#29474050');
+    if(rock){
+      polygon(c,[[-8,3],[-5,-4],[1,-7],[7,-2],[8,5],[1,7],[-6,6]],'#536462');
+      polygon(c,[[-8,3],[-5,-4],[1,-7],[3,0],[-2,5]],'#9ca69a');
+      polygon(c,[[-5,-4],[1,-7],[7,-2],[3,0]],'#c6c6ad');
+    }else if(pine){
+      c.fillStyle='#584d38';c.fillRect(-1,2,2,6);
+      polygon(c,[[0,-14],[5,-4],[3,-5],[7,4],[0,5],[-7,4],[-3,-5],[-5,-4]],'#27514b');
+      polygon(c,[[0,-14],[-1,-4],[1,-5],[-2,3],[-7,4],[-3,-5],[-5,-4]],'#497659');
+    }else{
+      c.fillStyle='#564d38';c.fillRect(-1,1,2,6);
+      ring(c,-3,-1,5,'#355e43',1,true);ring(c,3,-2,5,'#355e43',1,true);
+      ring(c,0,-5,6,'#4c7849',1,true);ring(c,-3,-7,3.5,'#77964d',1,true);
+    }
+    c.restore();
+  }
+  if(Math.abs(seed)>.72)tuft(-side*8,-3,.72);
+  tuft(0,0,.9+.14*Math.cos(x+y));
+  tuft(side*9,4,.55+.1*seed);
+}
 function coastData(r:Region){
   return {
-    land:r.land.map(l=>({...geometry(l.polygon),id:l.id})),
+    land:r.land.map(l=>{
+      const box=geometry(l.polygon);
+      return {...box,details:isInletCoast(l.id)?headlandDetails(l.polygon,box):[]};
+    }),
     fog:r.fog.map(f=>({...geometry(f.polygon),id:f.id})),
   };
 }
@@ -93,7 +132,11 @@ function coastline(c:Pen,r:Region,v:View,w:World){
       const a=x+6*seed,b=y+4*seed;
       c.moveTo(a,b);c.lineTo(a+4,b-2);c.moveTo(a+5,b+1);c.lineTo(a+8,b-1);
     }
-    c.strokeStyle='#3c66534f';c.lineWidth=1;c.stroke();c.restore();
+    c.strokeStyle='#3c66534f';c.lineWidth=1;c.stroke();
+    for(const p of land.details){
+      if(intersects(v,p[0]-18,p[1]-18,p[0]+18,p[1]+18))drawHeadland(c,r.group,p);
+    }
+    c.restore();
   }
   for(const f of data.fog){
     if(w.progress.lights[f.id]||!intersects(v,f.left,f.top,f.right,f.bottom))continue;
@@ -146,10 +189,12 @@ function cottage(c:Pen,x:number,y:number,size:number){
   polygon(c,[[2,-8],[6,-15],[11,-6],[9,-4]],'#905443');
   c.fillStyle='#425b54';c.fillRect(-5,-2,2,5);c.restore();
 }
-function flag(c:Pen,hostile:boolean){
+function flag(c:Pen,side:'敌'|'友'|'中'){
   line(c,[[0,0],[0,-23]],'#f3dab2',1.6);
-  polygon(c,hostile?[[0,-23],[21,-17],[0,-10]]:[[0,-23],[21,-23],[17,-17],[21,-10],[0,-10]],hostile?'#b24436':'#267a69');
-  c.fillStyle='#fff4d9';c.font='bold 9px sans-serif';c.textAlign='left';c.fillText(hostile?'敌':'友',3,-14);
+  if(side==='敌')polygon(c,[[0,-23],[21,-17],[0,-10]],'#b24436');
+  else if(side==='友')polygon(c,[[0,-23],[21,-23],[17,-17],[21,-10],[0,-10]],'#267a69');
+  else polygon(c,[[0,-23],[16,-23],[16,-10],[0,-10]],'#f4e5bf');
+  c.fillStyle=side==='中'?'#384b4b':'#fff4d9';c.font='bold 9px sans-serif';c.textAlign='left';c.fillText(side,3,-14);
 }
 function lantern(c:Pen,x:number,y:number){
   c.save();c.translate(x,y);
@@ -201,9 +246,10 @@ function site(c:Pen,w:World,r:Region,p:Place,scale:number,rescueTarget:Place|und
     case 'island':case 'port':case 'pirate':case 'fort':{
       const festival=p.kind==='port'?festivals(w.progress).find(f=>f.group===r.group&&f.open):undefined;
       quay(c,r,p,festival?.color);
-      if(p.kind==='island')flag(c,false);
+      if(p.kind==='island')flag(c,'友');
       if(p.kind==='pirate'||p.kind==='fort'){
-        if(hostileShore(s,p)){
+        if(hostileShore(w,p)){
+          if(p.darkOnly)caption+=' · 点灯转中立';
           if(p.kind==='pirate'||!s.voyage.enemies[p.id]?.confronted||s.enemyId===p.id){
             c.setLineDash([4,6]);ring(c,0,0,enemyRange(p.id),'#f597708a',1.3);c.setLineDash([]);
           }
@@ -212,7 +258,10 @@ function site(c:Pen,w:World,r:Region,p:Place,scale:number,rescueTarget:Place|und
             ring(c,0,0,7,'#62675d',1,true);ring(c,0,0,7,'#293b3e',1.5);
             line(c,[[0,0],[10,0]],'#293b3e',5);line(c,[[1,-1],[10,-1]],'#b7b5a3',1.4);c.restore();
           }
-          flag(c,true);
+          flag(c,'敌');
+        }else{
+          flag(c,'中');
+          caption+=' · 中立';
         }
       }
       break;
@@ -671,32 +720,62 @@ function drawSeaMonster(c:Pen,s:Ship,scale:number,seconds:number){
   const belowWake=13+Math.max(0,-Math.sin(angle))*32;
   label(c,chasing?'追击海怪':'逼近的水迹',x,y+belowWake+10/scale,scale);
 }
-function drawBatteryShell(c:Pen,shot:NonNullable<ReturnType<typeof batteryShot>>,[x,y]:Point){
-  const [ox,oy]=shot.contact.position;
-  const radius=lookoutRules.radius;
-  c.save();
-  if(shot.phase==='impact'){
-    const spread=Math.min(1,shot.elapsedMs/lookoutRules.splashMs);
-    c.globalAlpha=1-spread;
-    ring(c,x,y,radius*(.55+spread*1.3),'#e6f7eb',2);
-    ring(c,x,y,radius*(.25+spread),'#b1dcd6',1);
-    for(const side of [-1,1])line(c,[[x+side*2,y-2],[x+side*(5+spread*5),y-8-spread*5]],'#f2f7dc',2);
-  }else{
-    if(shot.phase==='covering'||shot.phase==='tracking'){
-      c.setLineDash([3,5]);line(c,[[ox,oy],[x,y]],'#ffc581b3',1);
-      const closing=shot.phase==='covering'?18-7*shot.progress:22-5*shot.elapsedMs/shot.fire.trackingMs;
-      ring(c,x,y,closing,'#ffbe6c',2);c.setLineDash([]);
-    }else{
-      ring(c,x,y,radius,'#eb604d6e',1,true);ring(c,x,y,radius,'#ff9277',1.8);
-      line(c,[[x-5,y],[x+5,y]],'#ffe7c2',1.4);line(c,[[x,y-5],[x,y+5]],'#ffe7c2',1.4);
-    }
-    // The rising shell turns with the tracked target. Once locked, this arc ends at the fixed cross.
-    const arc=(t:number):Point=>[ox+(x-ox)*t,oy+(y-oy)*t-18*Math.sin(Math.PI*t)];
-    const tip=arc(shot.progress);
-    line(c,[arc(Math.max(0,shot.progress-.12)),arc(Math.max(0,shot.progress-.06)),tip],'#ffcd89',2.6);
-    ring(c,...tip,4,'#343d40',1,true);ring(c,...tip,4,'#ffe6ae',1.4);
-  }
+function drawSplash(c:Pen,[x,y]:Point,radius:number,spread:number){
+  c.save();c.globalAlpha*=1-spread;
+  ring(c,x,y,radius*(.55+spread*1.3),'#e6f7eb',2);
+  ring(c,x,y,radius*(.25+spread),'#b1dcd6',1);
+  for(const side of [-1,1])line(c,[[x+side*2,y-2],[x+side*(5+spread*5),y-8-spread*5]],'#f2f7dc',2);
   c.restore();
+}
+function drawShellTarget(c:Pen,[x,y]:Point,radius:number){
+  ring(c,x,y,radius,'#eb604d6e',1,true);ring(c,x,y,radius,'#ff9277',1.8);
+  line(c,[[x-5,y],[x+5,y]],'#ffe7c2',1.4);line(c,[[x,y-5],[x,y+5]],'#ffe7c2',1.4);
+}
+function drawShellFlight(c:Pen,[ox,oy]:Point,[x,y]:Point,progress:number){
+  const arc=(t:number):Point=>[ox+(x-ox)*t,oy+(y-oy)*t-72*t*(1-t)];
+  const tip=arc(progress);
+  line(c,[arc(Math.max(0,progress-.12)),arc(Math.max(0,progress-.06)),tip],'#ffcd89',2.6);
+  ring(c,...tip,4,'#343d40',1,true);ring(c,...tip,4,'#ffe6ae',1.4);
+}
+function drawBatteryShell(c:Pen,shot:NonNullable<ReturnType<typeof batteryShot>>,target:Point){
+  const origin=shot.contact.position,radius=lookoutRules.radius;
+  if(shot.phase==='impact'){
+    drawSplash(c,target,radius,Math.min(1,shot.elapsedMs/lookoutRules.splashMs));
+    return;
+  }
+  c.save();
+  if(shot.phase==='covering'||shot.phase==='tracking'){
+    c.setLineDash([3,5]);line(c,[origin,target],'#ffc581b3',1);
+    const closing=shot.phase==='covering'?18-7*shot.progress:22-5*shot.elapsedMs/shot.fire.trackingMs;
+    ring(c,...target,closing,'#ffbe6c',2);c.setLineDash([]);
+  }else drawShellTarget(c,target,radius);
+  drawShellFlight(c,origin,target,shot.progress);
+  c.restore();
+}
+function drawPirateShells(c:Pen,s:Ship){
+  const {flightMs,splashMs,radius}=pirateFire;
+  for(const {origin,target,at} of s.voyage.pirateShells??[]){
+    const elapsed=s.voyage.ms-at;
+    if(elapsed<0||elapsed>=flightMs+splashMs)continue;
+    if(elapsed>=flightMs){
+      drawSplash(c,target,radius,(elapsed-flightMs)/splashMs);
+      continue;
+    }
+    const progress=elapsed/flightMs;
+    drawShellTarget(c,target,radius);
+    // The outer arc counts down while the red disk stays at the actual hit radius.
+    c.beginPath();c.arc(...target,radius+2.5,-tau/4,tau*(.75-progress));
+    c.strokeStyle='#ffe5ac';c.lineWidth=1.6;c.stroke();
+    drawShellFlight(c,origin,target,progress);
+  }
+}
+function drawPirateHp(c:Pen,[x,y]:Point,hp:number,max:number){
+  const width=24/max;
+  c.fillStyle='#1b2c32';c.fillRect(x-13,y-25,26,5);
+  for(let i=0;i<max;i++){
+    c.fillStyle=i<hp?'#ff856f':'#69464a';
+    c.fillRect(x-12+i*width,y-24,width-1,3);
+  }
 }
 function drawTackGuides(c:Pen,s:Ship,wind:Weather){
   const trim=s.voyage.trim;
@@ -736,8 +815,10 @@ function actionEffects(c:Pen,w:World,wind:Weather){
   }
   for(const pirate of s.pirates){
     const [ex,ey]=pirate.position;
+    const home=regions[s.region].places.find(p=>p.id===pirate.homeId);
     hull(c,ex,ey,Math.atan2(pirate.target[1]-ey,pirate.target[0]-ex),true);
     if(pirate.snaredUntil>now)ring(c,ex,ey,17,'#d6c886',2);
+    if(home)drawPirateHp(c,pirate.position,pirateHp(s,home,pirate.patrolIndex),pirateMaxHp(home));
   }
   for(const shot of s.shots){
     if(now<shot.at)continue;
@@ -796,6 +877,7 @@ function actionEffects(c:Pen,w:World,wind:Weather){
   if(s.shield||s.charge||(s.phase==='sailing'&&s.anchorUntil>now))ring(c,0,0,20,s.charge?'#fbd47c':'#abe6d4',1.6);
   if(s.escort)polygon(c,[[-14,13],[-18,17],[-24,16],[-19,13],[-20,11]],'#8fcacb');
   c.restore();hull(c,x,y,s.heading,false,equippedSail(w.progress));
+  drawPirateShells(c,s);
 }
 
 function drawSounding(c:Pen,s:Ship,r:Region,scale:number){

@@ -1,6 +1,6 @@
 import { damageHull } from './hull-damage.ts';
 import { basicItems, itemGrade, worldItemIds, worldItems, worldGearTuning, type WorldItem } from '../game/campaign.ts';
-import { actionRadius, coastDistance, distance, fogAt, harborReef, landAt, originalRaftPoint, reefAt, regions, segmentFraction, segmentsTouch, sight, village } from './atlas.ts';
+import { actionRadius, nearbyCoastDistance, distance, fogAt, harborReef, landAt, originalRaftPoint, reefAt, regions, segmentFraction, segmentsTouch, sight, village } from './atlas.ts';
 import { harborReefOpen } from './passage-gear.ts';
 import { driftwoodHit, driftwoodPositions, planDriftwood, woodLifetimeMs, type Driftwood } from './driftwood.ts';
 import { enemyRange } from './encounters.ts';
@@ -196,7 +196,7 @@ function openSite(r:Region,from:Point,p:Point) {
     if(site.kind==='raft')return distance(p,originalRaftPoint(site))<92||distance(p,site.point)<=actionRadius+hazardRadius;
     return distance(p,site.point)<(site.kind==='pirate'?145:site.kind==='reef'?92:115);
   }))return false;
-  if(r.land.some(coast=>coastDistance(r,p,coast.id)<45))return false;
+  if(r.land.some(coast=>nearbyCoastDistance(coast,p,actionRadius)<actionRadius))return false;
   return ![.25,.5,.75].some(t=>landAt(r,[from[0]+(p[0]-from[0])*t,from[1]+(p[1]-from[1])*t]));
 }
 function findSite(state:PassageState,r:Region,s:Ship,dx:number,dy:number):Point|undefined {
@@ -213,7 +213,7 @@ function clearChannel(r:Region,a:Point,b:Point,margin:number){
   for(let i=0;i<=steps;i++){
     const p:Point=[a[0]+(b[0]-a[0])*i/steps,a[1]+(b[1]-a[1])*i/steps];
     if(Math.min(p[0],r.width-p[0],p[1],r.height-p[1])<margin||fogAt(r,p)||reefAt(r,p)||
-       r.land.some(coast=>coastDistance(r,p,coast.id)<margin))return false;
+       r.land.some(coast=>nearbyCoastDistance(coast,p,margin)<margin))return false;
   }
   return true;
 }
@@ -294,7 +294,7 @@ function rowFishers(boats:DepartingFisher[],r:Region,ship:Point,dt:number) {
       const x=boat.point[0]+boat.direction*rowingSpeed*dt/1000;
       const next:Point=[x,boat.point[1]];
       if(x<fisherHullRadius || x>r.width-fisherHullRadius ||
-        r.land.some(coast=>coastDistance(r,next,coast.id)<fisherHullRadius))boat.direction=0;
+        r.land.some(coast=>nearbyCoastDistance(coast,next,fisherHullRadius)<fisherHullRadius))boat.direction=0;
       else boat.point=next;
     }
     if(distance(ship,boat.point)>sight)boats.splice(i,1);

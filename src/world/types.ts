@@ -17,7 +17,7 @@ export interface Place {
   id:string; name:string; kind:Kind; point:Point;
   reef?:{lamp:string; polygon:Point[]};
   landmark?:string;
-  services?:Service[]; tier?:number; address?:'market'|'yard'|'tower'; signal?:string;
+  services?:Service[]; tier?:number; darkOnly?:boolean; address?:'market'|'yard'|'tower'; signal?:string;
 }
 export interface Exit { id:string; to:string; point:Point; normal:Point; halfWidth:number }
 export interface TideGate {
@@ -70,7 +70,8 @@ export interface Progress {
 }
 export interface Settlement { port:string; health:number; hullLimit?:number; supplies:number; score:number; delivered:number; lights:number; mailPort?:string; fresh:Skill[]; freshAids?:Gear[]; pendingItems?:Skill[] }
 export interface PirateContact extends Contact {
-  phase:'chase'|'return'; patrolIndex:number; snaredUntil:number;
+  phase:'chase'|'return'; homeId:string; patrolIndex:number; snaredUntil:number;
+  nextFireAt?:number; lastRamAt?:number;
 }
 export interface Voyage {
   requests?:SeaRequests;
@@ -96,7 +97,8 @@ export interface Voyage {
   doubleDelivery:boolean; paidRepair:boolean; approached:string[]; crossedLit:string[]; deliveredAt:string[];
   cleared:string[]; struck:string|null;
   islandWork:Record<string,{mail:boolean;signals:number}>;
-  enemies:Record<string,{confronted:boolean;hits:number[];volley?:{round:number}}>; escaped:boolean; evadedShell:boolean;
+  pirateShells?:{origin:Point;target:Point;at:number}[];
+  enemies:Record<string,{confronted:boolean;hits:number[];maxHp?:number;volley?:{round:number}}>; escaped:boolean; evadedShell:boolean;
 }
 export type Phase='setup'|'port'|'sailing'|'moored'|'ashore'|'paused'|'away'|'lost';
 export interface Ship {

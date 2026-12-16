@@ -85,17 +85,21 @@ for (const region of ['北汊水道', '浮标群岛', '长礁海']) {
     assert.ok(cast(escaping,0));
     step(escaping,4500);
     assert.equal(escaping.ship.hp,12);
-    assert.ok(escaping.ship.voyage.escaped);
+    assert.equal(escaping.ship.voyage.escaped,false,'the patrol still has the ship inside the berth limit');
+    assert.ok(escaping.ship.pirates.every(p=>p.phase==='chase'));
     step(w,4500);
-    assert.equal(s.hp,10,'each ship can board once');
+    assert.equal(s.hp,11,'the first shot lands while the second is in flight');
     assert.equal(s.voyage.escaped,false);
-    step(w,16000);
-    assert.equal(s.pirates.length,0);
-    assert.equal(s.hp,10,'a spent patrol does not launch again');
+    assert.deepEqual(s.pirates.map(p=>p.phase),['chase','chase']);
+    step(w,2000);
+    assert.equal(s.hp,10);
+    assert.deepEqual(s.voyage.enemies[berth.id].hits,[0,0],'the ships circle at range without ramming');
+    step(w,13000);
+    assert.equal(s.hp,9,'a sustained pursuit includes a second salvo');
   });
 }
 
-test('the berth leash and each pirate’s own escape distance use the larger patrol limits',()=>{
+test('only the distance from the berth ends a pursuit, even if a pirate falls behind',()=>{
   const w=newWorld('normal'),s=w.ship,r=regions['北汊水道'];
   const berth=r.places.find(p=>p.kind==='pirate')!;
   assert.ok(depart(w));
@@ -107,12 +111,18 @@ test('the berth leash and each pirate’s own escape distance use the larger pat
   assert.deepEqual(s.pirates.map(p=>p.phase),['chase','chase']);
   s.point=[x-726,y];step(w,100);
   assert.deepEqual(s.pirates.map(p=>p.phase),['return','return']);
+  assert.ok(s.voyage.escaped);
+  step(w,12000);
+  assert.equal(s.pirates.length,0,'both boats make it home');
+  s.point=[x-450,y];step(w,1000);
+  assert.equal(s.pirates.length,0,'the same patrol cannot launch twice this voyage');
 
   const [lead]=other.pirates;
   other.point=[lead.position[0]+550,lead.position[1]];step(spread,100);
-  assert.deepEqual(other.pirates.map(p=>p.phase),['chase','return']);
+  assert.deepEqual(other.pirates.map(p=>p.phase),['chase','chase']);
   other.point=[other.pirates[0].position[0]+551,lead.position[1]];step(spread,100);
-  assert.equal(other.pirates[0].phase,'return');
+  assert.deepEqual(other.pirates.map(p=>p.phase),['chase','chase']);
+  assert.equal(other.voyage.escaped,false);
 });
 
 test('the offshore gun still opens fire at 90 and hits only within 12 of its marked impact',()=>{

@@ -125,10 +125,10 @@ test('the ice battery fires at 180 units and its four hull damage can be dodged 
   assert.equal(guarded.ship.voyage.evadedShell,false);
 });
 
-test('黑帆海峡 launches a pair of ships and the lead pirate takes three hits to sink',()=>{
+test('黑帆海峡 launches a pair of ships and three fish and a collision sink the lead pirate',()=>{
   const w=newWorld('normal'),s=w.ship,r=sea('黑帆海峡');
   const berth=r.places.find(p=>p.kind==='pirate')!;
-  depart(w);Object.assign(s,{region:r.id,point:[berth.point[0]+450,berth.point[1]],anchorUntil:10000});
+  depart(w);Object.assign(s,{region:r.id,point:[berth.point[0]+450,berth.point[1]],anchorUntil:60000});
   step(w,100);assert.equal(s.pirates.length,2);
   s.heading=bearing(s.point,s.pirates[0].position);s.loadout[0]='flyingfish';s.inventory.flyingfish=1;
   assert.ok(cast(w,0));
@@ -136,8 +136,12 @@ test('黑帆海峡 launches a pair of ships and the lead pirate takes three hits
     const record=s.voyage.enemies[berth.id];
     for(let time=0;record.hits[0]<hits&&time<1000;time+=100)step(w,100);
     assert.deepEqual(record.hits,[hits,0]);
-    assert.equal(s.pirates.length,hits===3?1:2);
+    assert.equal(s.pirates.length,2);
   }
+  s.point=[...s.pirates[0].position];step(w,100);
+  assert.deepEqual(s.voyage.enemies[berth.id].hits,[4,0]);
+  assert.equal(s.pirates.length,1);
+  assert.equal(s.hp,8);
 });
 
 test('浪齿埠只能在用锤鲨清开封港礁后靠港，后来返港沿用已开通的水道',()=>{
@@ -197,12 +201,15 @@ for(const [difficulty,remaining] of [['easy',6],['normal',4],['hard',2]] as cons
     const w=newWorld(difficulty),s=w.ship,r=sea('黑帆海峡');
     const berth=r.places.find(p=>p.kind==='pirate')!;
     assert.ok(fit(w,0,'sailfish'));assert.ok(depart(w));
-    Object.assign(s,{region:r.id,point:[berth.point[0]+450,berth.point[1]],anchorUntil:10000});
+    Object.assign(s,{region:r.id,point:[berth.point[0]+450,berth.point[1]],anchorUntil:60000});
     step(w,100);assert.equal(s.pirates.length,2);
     const escaping=structuredClone(w);
     steer(escaping,-Math.PI/2);assert.ok(cast(escaping,0));
-    step(w,4500);step(escaping,4500);
+    for(const p of s.pirates){s.point=[...p.position];step(w,100);}
     assert.equal(s.hp,remaining);
+    assert.deepEqual(s.voyage.enemies[berth.id].hits,[1,1]);
+    assert.deepEqual(s.pirates.map(p=>p.phase),['chase','chase']);
+    step(escaping,13100);
     assert.equal(escaping.ship.hp,12);
     assert.ok(escaping.ship.voyage.escaped);
   });

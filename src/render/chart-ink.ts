@@ -1,7 +1,9 @@
-import type { Region, Point, Place, Progress } from '../world/types.ts';
+import type { Region, Point, Place, Progress, World } from '../world/types.ts';
 import { missingChartQuest } from '../world/quests.ts';
 import { harborReef } from '../world/atlas.ts';
+import { placeName } from '../world/labels.ts';
 import { harborReefOpen } from '../world/passage-gear.ts';
+import { hostileShore } from '../world/pirates.ts';
 
 type Chart = { region: Region; cells: Path2D; bounds: [number, number, number, number] };
 const water = '#a5c9b9';
@@ -125,7 +127,15 @@ export function drawShip(ctx: CanvasRenderingContext2D, point: Point, heading: n
   ctx.restore();
 }
 
-export function placeGlyph(place: Place, progress: Progress) {
+export function chartPlaceName(place: Place, region: Region, world: World) {
+  const label = placeName(place, region, world.progress);
+  if (place.kind !== 'pirate') return label;
+  const status = !hostileShore(world, place) ? '中立岸' : place.darkOnly ? '临时敌岛' : '常驻敌岛';
+  return label + '（' + status + '）';
+}
+
+export function placeGlyph(place: Place, world: World) {
+  const { progress } = world;
   switch (place.kind) {
     case 'beacon': return progress.lights[place.id] ? '◆' : '◇';
     case 'port': return progress.ports.includes(place.id) ? '■' : '□';
@@ -134,7 +144,7 @@ export function placeGlyph(place: Place, progress: Progress) {
     case 'seamark': return place.id==='红桩潮门'||place.id==='白桩水道'?'Ⅱ':place.id==='月弧流'?'☾':place.id==='守望水船'?'⚓':'✧';
     case 'reef': return '∷';
     case 'raft': return '○';
-    case 'pirate':
+    case 'pirate': return !hostileShore(world, place) ? '∙' : place.darkOnly ? '▽' : '△';
     case 'fort': return '△';
     default: return '∙';
   }

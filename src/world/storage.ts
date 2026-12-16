@@ -1,8 +1,9 @@
 import { aids, gear, isAid, isConsumable, slots, skillIds, worldGearTuning, worldItemIds, type Skill } from '../game/campaign.ts';
 import { isDifficulty, type Difficulty } from '../game/game.ts';
 import { packedInventory, readIslandCheckpoint, decodeLogbook } from '../game/save.ts';
-import { harborReef, portLocation, regions } from './atlas.ts';
+import { harborReef, landAt, portLocation, regions } from './atlas.ts';
 import { harborReefOpen } from './passage-gear.ts';
+import { pirateFire, pirateMaxHp } from './pirates.ts';
 import { lookoutRules } from './encounters.ts';
 import { monsterRules } from './sea-monster.ts';
 import { validDriftwood } from './driftwood.ts';
@@ -168,19 +169,41 @@ function restoreSkillEffects(w:World){
 
 function restoreOldPatrols(s:Ship) {
   // A voyage saved with one pirate keeps that boat's hits, net and clearance.
-  for(const enemy of Object.values(s.voyage.enemies)){
-    if(typeof enemy.hits==='number')enemy.hits=[enemy.hits];
+  for(const [id,enemy] of Object.entries(s.voyage.enemies)){
+    if(typeof enemy.hits==='number'){enemy.hits=[enemy.hits];delete enemy.maxHp;}
+    const place=places.find(p=>p.id===id&&p.kind==='pirate');
+    if(!place)continue;
+    // Old patrols sank at their tier. Preserve sunk ships and partial damage separately.
+    const previous=enemy.maxHp??place.tier??1,maxHp=pirateMaxHp(place);
+    if(previous!==maxHp)enemy.hits=enemy.hits.map(n=>n>=previous?maxHp:n);
+    enemy.maxHp=maxHp;
   }
   const old=s as Ship & {snaredUntil?:number};
   if(s.pirates===undefined){
     s.pirates=[];
     const c=s.contact;
     if(c && (c.phase==='chase'||c.phase==='return')){
-      s.pirates.push({...c,phase:c.phase,patrolIndex:0,snaredUntil:old.snaredUntil??0});
+      s.pirates.push({...c,homeId:s.enemyId!,phase:c.phase,patrolIndex:0,snaredUntil:old.snaredUntil??0});
       s.contact=null;
     }
   }
   delete old.snaredUntil;
+  for(const boat of s.pirates)boat.homeId??=s.enemyId!;
+}
+
+function restorePatrols(s:Ship) {
+  const r=regions[s.region],v=s.voyage;
+  for(const boat of s.pirates){
+    // A new headland can cover a position saved by the previous map.
+    if(landAt(r,boat.position))boat.position=[...r.places.find(p=>p.id===boat.homeId)!.point];
+    if(!count(boat.nextFireAt)||boat.nextFireAt>v.ms+pirateFire.reloadMs)delete boat.nextFireAt;
+    if(!count(boat.lastRamAt)||boat.lastRamAt>v.ms)delete boat.lastRamAt;
+  }
+  const shells=v.pirateShells;
+  if(!Array.isArray(shells)||shells.length>2||!r.places.some(p=>p.kind==='pirate')||
+    !shells.every((shot,i)=>shot&&pointInRegion(shot.origin,r)&&pointInRegion(shot.target,r)&&
+      count(shot.at,v.ms)&&v.ms-shot.at<pirateFire.flightMs+pirateFire.splashMs&&
+      (!i||shot.at-shells[i-1].at>=pirateFire.staggerMs)))delete v.pirateShells;
 }
 
 function restoreSlotReserves(w:World) {
@@ -237,9 +260,9 @@ function validShip(w:World) {
     !Array.isArray(s.loadout)||s.loadout.length!==slots||!s.loadout.every(id=>id===null||Object.hasOwn(gear,id)))return false;
   if(!Array.isArray(s.shots)||!s.shots.every(v=>point(v.origin)&&point(v.direction)&&finite(v.at))||
     s.contact!==null&&(!['warning','impact'].includes(s.contact.phase)||!point(s.contact.position)||!point(s.contact.target)||!finite(s.contact.since))||
-    !Array.isArray(s.pirates)||s.pirates.length>2||!s.pirates.every(p=>object(p)&&count(p.patrolIndex,1)&&
+    !Array.isArray(s.pirates)||s.pirates.length>4||!s.pirates.every(p=>object(p)&&count(p.patrolIndex,1)&&
       ['chase','return'].includes(p.phase)&&point(p.position)&&point(p.target)&&finite(p.since)&&finite(p.snaredUntil))||
-    new Set(s.pirates.map(p=>p.patrolIndex)).size!==s.pirates.length||
+    new Set(s.pirates.map(p=>p.homeId+'/'+p.patrolIndex)).size!==s.pirates.length||
     s.net!==null&&(!point(s.net.point)||!finite(s.net.at))||
     s.cruise!==null&&(!Array.isArray(s.cruise)||!s.cruise.every(v=>region(v.region)&&point(v.point)))) return false;
   const v=s.voyage;
@@ -251,9 +274,9 @@ function validShip(w:World) {
     !object(v.enemies)||!Object.values(v.enemies).every(e=>object(e)&&typeof e.confronted==='boolean'&&
       Array.isArray(e.hits)&&e.hits.length<=2&&e.hits.every(n=>count(n))&&
       (e.volley===undefined||object(e.volley)&&count(e.volley.round,lookoutRules.dense.rounds)&&e.volley.round>=1))) return false;
-  if(s.pirates.length){
-    const place=regions[s.region].places.find(p=>p.kind==='pirate'&&p.id===s.enemyId);
-    if(s.contact||!place||!s.pirates.every(p=>v.enemies[place.id]?.hits[p.patrolIndex]<(place.tier??1)))return false;
+  for(const boat of s.pirates){
+    const place=regions[s.region].places.find(p=>p.kind==='pirate'&&p.id===boat.homeId);
+    if(!place||!(v.enemies[place.id]?.hits[boat.patrolIndex]<pirateMaxHp(place)))return false;
   }
   const a=s.settlement;
   return a===null||(portIds.has(a.port)&&skills(a.fresh)&&[a.health,a.score,a.lights,a.supplies,a.delivered].every(n=>count(n))&&
@@ -292,6 +315,7 @@ function parseWorld(raw:string|null):World|null {
     restoreOldPatrols(w.ship);
     if(object(w.ship.inventory)&&w.ship.inventory.waterBag===undefined)w.ship.inventory.waterBag=0;
     if(!validShip(w))return null;
+    restorePatrols(w.ship);
     if(!count(w.ship.patchLimit,worldGearTuning.patchLimit)||!w.ship.patchLimit)delete w.ship.patchLimit;
     restoreSlotReserves(w);
     // Older snapshots only recorded pickups since their last departure.

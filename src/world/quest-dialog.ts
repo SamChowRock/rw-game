@@ -68,7 +68,11 @@ export function showPilotIntro(finish:()=>void){
 }
 
 export function showQuestDialog(q:QuestEntry,finishLabel:string,finish:()=>void){
-  const goal=q.id==='main-first'&&q.state==='ready'?'引航港的抵港记录已经齐了，在这里就能交付「湾口试航」。':q.id===firstPostChapter.id?
+  const goal=q.outposts&&q.state==='ready'?'「'+q.title+'」的航海记录已经齐了。':
+    q.id==='main-first'&&q.state==='ready'?'引航港的抵港记录已经齐了，在这里就能交付「湾口试航」。':q.id===firstPostChapter.id?
     '这趟咱们要把首封信送到外港。路上记得点亮入口的航标，到了收件港再把信交给港务所。':q.goal;
-  showDialogue(q.kind,[{title:q.title,speech:'船长，'+goal},{title:q.title,speech:directions(q)}],finishLabel,finish);
+  showDialogue(q.kind,[
+    {title:q.title,speech:'船长，'+goal+(q.outposts?.briefing??'')},
+    {title:q.title,speech:directions(q)+(q.outposts?.advice??'')},
+  ],finishLabel,finish);
 }

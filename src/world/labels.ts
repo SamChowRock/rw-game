@@ -13,7 +13,7 @@ export const seals:Record<Skill,[string,string]>={
   dolphin:['空海归航','交接至少两人，零触礁抵港。'],
   windlass:['双峡引航','穿过两条不同的已亮海峡，零触礁抵港。'],
   ray:['雾中余辉','在两座不同的已亮航标交接乘客。'],
-  flyingfish:['脱离黑帆','让至少一艘追来的海盗船在撞到邮船前返航。'],
+  flyingfish:['脱离黑帆','驶离黑帆泊地超过 725 单位，让至少一艘追船在撞到邮船前返航。'],
   net:['浪间避炮','驶出岸炮锁定的落点。'],
 };
 export const sealHints:Partial<Record<Skill,string>>={
@@ -27,12 +27,12 @@ export const gearEffects:Record<Gear,string>={
   waterBag:worldItems.waterBag.effect,
   breaker:'清除前方一片已点灯测绘或刚探出的暗礁，本航次有效。可永久清开浪齿埠入口的封港礁。',
   sailfish:'每槽最多装三面，每次消耗一面。发动后 '+fastSail.duration/1000+' 秒内，推进速度上限升为本船常速的 '+fastSail.multiplier+' 倍。持续掌舵或保持巡航会逐渐加速，从静止约需 2 秒加满。手动航行时松舵会减速。',
-  turtle:'展开护板，抵挡下一次岸炮命中或触礁的伤害。双帆灯首次校灯时要靠它护住船底。',
+  turtle:'展开护板，抵挡下一次岸炮、海盗炮击或触礁的伤害。双帆灯首次校灯时要靠它护住船底。',
   dolphin:'见到遇险者后可扩大下一次救援的范围。按 E 接起视野内最近的一人。',
   ray:'下一盏暗灯的发信绿区两侧各加 '+worldGearTuning.signalWindowBonus/1000+' 秒，点亮时额外获得 150 分。帆羽灯首次点亮需要蓄能。',
   windlass:'抵消风力 '+worldGearTuning.windlassDuration/1000+' 秒。海流和惯性仍会带动船，掌舵可转向和加速。',
   flyingfish:'沿船头发射鱼群，每轮三尾，每次命中削减海盗船一点耐久。一舱共三轮，轮间装填 8 秒。',
-  net:'在船位放下浮标，最多停留 7 秒。最先触网的一艘海盗船会暂时停住，浮标随即消失。',
+  net:'在船位放下浮标，最多停留 7 秒。最先触网的一艘海盗船会暂时停航停火，浮标随即消失。',
   cruise:'靠近航线时发动，邮船会顺着船头接入航线，自动通过弯道和岔口。已选目的地且航路已测通时会驶向标记。手动掌舵可随时接管。',
   survey:aids.survey.effect+'。先报新港口或航标的方位和距离，其次看前方的遇险者和友岛。没有新地标时报告测绘进度。',
   bearing:'沿青色箭头找已发现的航标，按当前航迹估算进圈时间，偏航或远离时提醒修正。跨区需两端小地图和已走过的航路。按 J 换目标，指引持续 5 秒。',

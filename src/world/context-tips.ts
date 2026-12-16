@@ -32,7 +32,7 @@ export function contextTip(w:World,conditions:Conditions,eligible:(id:string)=>b
       const nearest:Point=[...s.point];
       routeDistance(regions[s.region],s.point,nearest);
       const back=compassName(bearingDegrees(s.point,nearest));
-      return {id:'off-course',speech:'离主航线有点远了，补给消耗加倍。朝'+back+'方掌舵，看到耗量恢复「沿线」就回来了。'};
+      return {id:'off-course',speech:'偏航了，补给消耗加倍。看准水道，朝'+back+'方掌舵。遇到岔路可按 M 看来时的岸线。'};
     }
   }
   if(s.phase==='moored'&&island&&!w.progress.pilotLessons?.['island-services']&&eligible('island-land'))

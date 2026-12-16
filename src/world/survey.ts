@@ -1,5 +1,6 @@
 import {bearing,distance,harborReef,landAt,regions,routeRadius,segmentFraction,sight,village} from './atlas.ts';
 import {harborReefOpen} from './passage-gear.ts';
+import {isInletCoast} from './inlets.ts';
 import {cruisingSpeed} from './ship-upgrades.ts';
 import type {Exit,Marker,Place,Point,Progress,Region,Ship,Survey} from './types.ts';
 
@@ -73,11 +74,17 @@ export function observe(progress:Progress,id:string,p:Point,radius=sight){
   chart.cells[chartKey(r,p)]=1;
   surveyPlaces(progress,r,chart,point=>distance(point,p)<=radius);
 }
-function markerSiteName(progress:Progress,region:string,p:Point):string|null{
+function markerSiteName(progress:Progress,region:string,p:Point,existing=false):string|null{
   const r=regions[region],chart=progress.charts[region];
   if(!Object.hasOwn(regions,region)||!chart||!progress.visited.includes(region)||!inside(r,p))return null;
   const site=r.places.find(s=>distance(s.point,p)<1&&chartShowsPlace(progress,region,s));
-  if(!site&&(!isMapped(progress,region,p)||landAt(r,p)))return null;
+  if(!site){
+    if(!isMapped(progress,region,p))return null;
+    // Retain a captain's old chart notes where new land replaced surveyed water.
+    // These positions remain outside cruise range. New pins still require water.
+    const bank=landAt(r,p);
+    if(bank&&!(existing&&(isInletCoast(bank)||r.places.some(site=>site.id===bank&&site.kind==='pirate'))))return null;
+  }
   return site&&!isRescuedRaft(progress,site)?site.name:'海图标记';
 }
 export function addMarker(progress:Progress,region:string,p:Point,label?:string):Marker|null{
@@ -98,7 +105,7 @@ export function cleanMarkers(progress:Progress){
   progress.markers=(Array.isArray(progress.markers)?progress.markers:[]).filter(m=>{
     if(!m||typeof m.id!=='string'||!m.id||ids.has(m.id)||typeof m.label!=='string'||typeof m.region!=='string'||
       !Array.isArray(m.point)||m.point.length!==2||!m.point.every(Number.isFinite)||
-      markerSiteName(progress,m.region,m.point)===null)return false;
+      markerSiteName(progress,m.region,m.point,true)===null)return false;
     ids.add(m.id);return true;
   });
   if(!ids.has(progress.destination??''))progress.destination=null;

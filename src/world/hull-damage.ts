@@ -17,3 +17,13 @@ export function consumeHullDamage(ship:Ship){
   if(amount)impacts.delete(ship);
   return amount;
 }
+
+export function cannonHit(s:Ship,damage:number,attack:string) {
+  if(s.shield){
+    s.shield=false;
+    s.message='龟甲护板挡住'+attack+'，免受 '+damage+' 点船体伤害。';
+    return;
+  }
+  const loss=damageHull(s,damage);
+  s.message=attack+'命中，船体损失 '+loss+' 点。';
+}

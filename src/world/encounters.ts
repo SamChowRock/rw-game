@@ -1,6 +1,5 @@
-import { damageHull } from './hull-damage.ts';
+import { cannonHit } from './hull-damage.ts';
 import { enemyTick, enemyUpdate, type Contact, type EnemyState, type Site } from '../game/enemies.ts';
-import { resolveFishingGear } from '../game/fishing.ts';
 import { distance, regions, westBayLamp, westBayLookout } from './atlas.ts';
 import { pirateCombat, pirateRange } from './pirates.ts';
 import type { Region, Ship, Point, World } from './types.ts';
@@ -101,16 +100,6 @@ export function quietWestBayLookout(s:Ship) {
   s.contact={phase:'warning',position:c.position,target:[...s.point],since:s.voyage.ms};
 }
 
-function cannonHit(s:Ship,damage:number,attack:string) {
-  if(s.shield){
-    s.shield=false;
-    s.message='龟甲护板挡住'+attack+'，免受 '+damage+' 点船体伤害。';
-    return;
-  }
-  const loss=damageHull(s,damage);
-  s.message=attack+'命中，船体损失 '+loss+' 点。';
-}
-
 function advanceVolley(w:World,id:string,site:Site,now:number,velocity:Point):Contact|null {
   const s=w.ship;
   const record=s.voyage.enemies[id]??={confronted:true,hits:[]};
@@ -165,12 +154,8 @@ export function combat(w:World, region:Region, previous:number, velocity:Point) 
   const s=w.ship;
   const now=Math.floor((s.voyage.ms+1e-8)/enemyTick)*enemyTick;
   if (now<=previous+1e-8) return;
-  const place=region.places.find(p=>p.kind==='pirate'||p.kind==='fort');
-  if(place?.kind==='pirate'){
-    pirateCombat(s,region,place,now);
-    return;
-  }
-  if(s.net || s.shots.length)Object.assign(s,resolveFishingGear(s,[],0,now,now-enemyTick));
+  pirateCombat(w,region,now);
+  const place=region.places.find(p=>p.kind==='fort');
   if(!place)return;
   const site:Site={kind:'fort',at:0,lane:0,home:place.point,radius:enemyRange(place.id)};
   const record=s.voyage.enemies[place.id];
@@ -187,6 +172,6 @@ export function combat(w:World, region:Region, previous:number, velocity:Point) 
     if(!record?.confronted)s.voyage.enemies[place.id]={confronted:true,hits:[]};
   }
   s.contact=next;
-  s.enemyId=next?place.id:null;
+  s.enemyId=next?place.id:s.pirates[0]?.homeId??null;
   if(damage)cannonHit(s,damage,place.name+'炮击');
 }

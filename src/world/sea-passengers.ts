@@ -1,4 +1,5 @@
 import { distance, fogAt, harborReef, isShipwright, openWater, reefAt, regions, routeDistance, village } from './atlas.ts';
+import { hostileShore } from './pirates.ts';
 import { enemyRange } from './encounters.ts';
 import { bearingDegrees, compassName } from './labels.ts';
 import { harborReefOpen } from './passage-gear.ts';
@@ -62,7 +63,7 @@ export function clearWater(w:World,from:Point,to:Point){
     const fog=fogAt(r,p);
     if(reefAt(r,p)||fog&&!w.progress.lights[fog]||
       r.places.some(site=>site.kind==='port'?distance(site.point,p)<=32:
-        (site.kind==='fort'||site.kind==='pirate')&&distance(site.point,p)<enemyRange(site.id))||
+        hostileShore(w,site)&&distance(site.point,p)<enemyRange(site.id))||
       s.voyage.passage?.active.some(event=>passageCatalog[event.kind].family==='hazard'&&passageDistance(event,p,s.voyage.ms)<24))return false;
   }
   return true;

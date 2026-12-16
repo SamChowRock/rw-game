@@ -52,7 +52,7 @@ export const outerChapters:OuterChapter[]=[
   },{
     id:'main-black-sail',title:'黑帆护邮',goal:'点亮黑旗灯并穿峡，把两岸通航记录交给黑帆海峡的锁链港。',
     hazardousSea:'黑帆海峡',checks:[lights('黑旗灯'),crossings('黑旗灯')],desk:'锁链港',reward:{coins:2,item:'net'},
-    course:'黑帆海峡现已开放。从海燕水道找到黑旗灯，沿该航口进海峡。出港前可装快帆、缠网浮标或飞鱼舱应对夹击。',
+    course:'从海燕水道进灯湾，先点灯再穿峡。可带快帆、缠网或飞鱼舱。',
   },{
     id:'main-south-post',title:'南港开汛',goal:'在红树渡取采珠季的开汛信，经珠母灯海峡送到珍珠浅湾的采珠港。',
     dispatch:{from:'红树渡',name:'开汛信'},checks:[crossings('珠母灯')],desk:'采珠港',reward:{coins:1},
@@ -129,6 +129,8 @@ export function outerCourse(chapter:OuterChapter,w:World){
     if(selected)return selected;
     return {nextStop:dispatch.from,hint:'靠'+dispatch.from+'取'+dispatch.name+'，收件港是'+desk+'。'+(routeTip(w)||chapter.course)};
   }
+  if(chapter.id==='main-black-sail'&&p.lights['黑旗灯']&&!p.crossings.includes('黑旗灯'))
+    return {nextStop:'黑旗灯',hint:'黑旗灯已亮。从海燕水道沿主航道穿峡，再到锁链港交付。'};
   for(const {kind,names,needed} of chapter.checks){
     const missing=names.filter(name=>!hasRecord(p,kind,name));
     if(names.length-missing.length<needed)return {nextStop:missing[0],hint:chapter.course};

@@ -77,6 +77,7 @@ test('island saves resume both pirate ships and preserve single-ship voyages fro
   const {phase,position,target,since}=caught;
   legacy.ship.contact={phase,position,target,since};
   legacy.ship.snaredUntil=caught.snaredUntil;
+  delete legacy.ship.voyage.enemies[berth.id].maxHp;
   legacy.ship.voyage.enemies[berth.id].hits=1;
   store.setItem(auto,JSON.stringify(legacy));
   const old=loadWorld(store);
@@ -91,6 +92,37 @@ test('island saves resume both pirate ships and preserve single-ship voyages fro
   assert.ok(board(cleared));assert.ok(castOff(cleared));
   cleared.ship.point=[...berth.point];step(cleared,100);
   assert.equal(cleared.ship.phase,'moored','a berth already cleared in the old save stays neutral');
+});
+
+test('友岛续航保留受伤敌船、装填计时与未落的海盗弹，旧档中已沉的船不复活',()=>{
+  const store=memory(),w=loadWorld(store),s=w.ship;
+  assert.ok(startGame(w,'normal'));assert.ok(depart(w));
+  const r=regions['浮标群岛'],base=r.places.find(p=>p.kind==='pirate'&&!p.darkOnly)!;
+  Object.assign(s,{region:r.id,point:[810,1350],anchorUntil:60000});
+  step(w,1100);
+  assert.equal(s.voyage.pirateShells?.length,1);
+  const record=s.voyage.enemies[base.id];
+  record.hits[1]=2;
+  assert.ok(moor(w));assert.ok(goAshore(w));assert.ok(saveWorld(store,w));
+  const loaded=loadWorld(store),ship=loaded.ship;
+  assert.deepEqual(ship.voyage.pirateShells,s.voyage.pirateShells);
+  assert.deepEqual(ship.pirates,s.pirates);
+  assert.deepEqual(ship.voyage.enemies[base.id].hits,[0,2]);
+  step(loaded,6000);assert.equal(ship.voyage.ms,1100);
+  assert.ok(board(loaded));assert.ok(castOff(loaded));
+  step(loaded,2400);assert.equal(ship.hp,11);
+  step(loaded,100);assert.equal(ship.hp,11);
+  const legacy=JSON.parse(store.getItem(auto)!);
+  delete legacy.ship.voyage.enemies[base.id].maxHp;
+  legacy.ship.voyage.enemies[base.id].hits=[1,2];
+  legacy.ship.pirates.pop();
+  delete legacy.ship.pirates[0].homeId;
+  legacy.ship.voyage.pirateShells[0].at=99999999;
+  store.setItem(auto,JSON.stringify(legacy));
+  const old=loadWorld(store).ship;
+  assert.equal(old.pirates[0].homeId,base.id);
+  assert.deepEqual(old.voyage.enemies[base.id].hits,[1,3]);
+  assert.equal(old.voyage.pirateShells,undefined);
 });
 
 test('a saved keeper travels with his passenger seat, including across an island stop',()=>{

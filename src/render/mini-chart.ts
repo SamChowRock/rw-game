@@ -1,8 +1,7 @@
 import { regions } from '../world/atlas.ts';
-import { placeName } from '../world/labels.ts';
 import { cellSize, chartShowsPlace, nextKnownExit } from '../world/survey.ts';
 import type { Point, World } from '../world/types.ts';
-import { drawShip, paintWater, placeGlyph } from './chart-ink.ts';
+import { chartPlaceName, drawShip, paintWater, placeGlyph } from './chart-ink.ts';
 
 // North-up local inset. Only visit the survey cells overlapping this crop, even
 // when the full ocean contains several thousand explored cells.
@@ -47,8 +46,8 @@ export function createMiniChart(canvas: HTMLCanvasElement, button: HTMLButtonEle
       if (!chartShowsPlace(progress,region.id,place) || ship.voyage.cleared.includes(place.id)) continue;
       const [px, py] = project(place.point);
       if (px < 2 || py < 2 || px > width - 2 || py > height - 2) continue;
-      names.push(placeName(place, region, progress));
-      const glyph = placeGlyph(place, progress);
+      names.push(chartPlaceName(place, region, world));
+      const glyph = placeGlyph(place, world);
       // Offset symbols at a berth so the center ship does not cover the port.
       const gy = Math.hypot(px - width / 2, py - height / 2) < 7 ? py - 9 : py;
       ctx.strokeText(glyph, px, gy);

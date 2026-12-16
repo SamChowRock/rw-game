@@ -14,14 +14,14 @@ export function shotPoint(shot:Shot,time:number):Point {
   return [shot.origin[0]+distance*shot.direction[0],shot.origin[1]+distance*shot.direction[1]];
 }
 export interface FishingTarget {
-  before:Point; after:Point; atSea:boolean; hits:number; snaredUntil:number;
+  before:Point; after:Point; atSea:boolean; hits:number; snaredUntil:number; maxHp?:number; tier?:number;
 }
 
 // First intersection along the relative motion of a projectile and a moving hull.
-function firstTarget(targets:FishingTarget[],tier:number,from:Point,to:Point,radius:number,start=0,end=1) {
+function firstTarget(targets:FishingTarget[],maxHits:number,from:Point,to:Point,radius:number,start=0,end=1) {
   let first:FishingTarget|undefined, earliest=Infinity;
   for(const target of targets){
-    if(target.hits>=tier)continue;
+    if(target.hits>=(target.maxHp??maxHits))continue;
     const vx=target.after[0]-target.before[0],vy=target.after[1]-target.before[1];
     const x=from[0]-target.before[0]-vx*start,y=from[1]-target.before[1]-vy*start;
     const dx=to[0]-from[0]-vx*(end-start),dy=to[1]-from[1]-vy*(end-start);
@@ -43,7 +43,7 @@ export function resolveFishingGear(state:Pick<FishingState,'shots'|'net'>,target
   if(net && now-net.at>netLife)net=null;
   if(net){
     const caught=firstTarget(targets.filter(t=>t.atSea),tier,net.point,net.point,25);
-    if(caught){caught.snaredUntil=now+snareTime(tier);net=null;}
+    if(caught){caught.snaredUntil=now+snareTime(caught.tier??tier);net=null;}
   }
   const shots=state.shots.filter(shot=>{
     if(shot.at>now)return true;

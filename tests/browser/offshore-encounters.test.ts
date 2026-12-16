@@ -221,3 +221,33 @@ test('稳船停在两簇中间也会被漂木撞上，整组随即散去',async 
   assert.ok(await cue.isHidden());
   assert.equal(await page.locator('#hp').innerText(),'8/12');
 });
+
+test('潮门湾暗灯时临时敌岛出击，停船中弹、掌舵驶离第二个红圈',async t=>{
+  const page=await sail(t,[1110,2585],[],3,60000,w=>{
+    w.progress.quests['main-first']='claimed';
+    w.ship.heading=Math.PI/2;
+  });
+  const alert=page.locator('#alert'),hp=page.locator('#hp');
+  await page.clock.fastForward(1200);
+  assert.match(await alert.innerText(),/海盗炮击.*驶出红圈.*海盗夹击.*敌船 −1.*点灯可转中立.*145\/725/);
+  assert.equal(await hp.innerText(),'9/12');
+  await page.clock.fastForward(2300);
+  assert.equal(await hp.innerText(),'8/12');
+  assert.match(await page.locator('#feedback').innerText(),/海盗炮击命中/);
+  await page.clock.fastForward(1000);
+  assert.match(await alert.innerText(),/海盗炮击/);
+  await page.keyboard.down('ArrowUp');
+  await page.clock.fastForward(2500);
+  await page.keyboard.up('ArrowUp');
+  assert.equal(await hp.innerText(),'8/12');
+});
+
+test('北风灯已亮的存档经过相同前哨时不再遇袭',async t=>{
+  const page=await sail(t,[1110,2585],[],3,60000,w=>{
+    w.progress.quests['main-first']='claimed';
+    w.progress.lights['北风灯']='lit';
+  });
+  await page.clock.fastForward(7300);
+  assert.doesNotMatch(await page.locator('#alert').innerText(),/海盗/);
+  assert.equal(await page.locator('#hp').innerText(),'9/12');
+});

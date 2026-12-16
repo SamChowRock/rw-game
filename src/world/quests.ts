@@ -1,3 +1,4 @@
+import { outpostLesson } from './quest-outposts.ts';
 import { gear } from '../game/campaign.ts';
 import { finaleLead } from './itineraries.ts';
 import { islandQuestHint, islandQuests } from './island-quests.ts';
@@ -133,6 +134,7 @@ export interface QuestEntry {
   id:string;title:string;kind:'main'|'route'|'side'|'archive';location:string;goal:string;hint:string;nextStop?:string;progress:string;reward:string;charts:string[];
   state:QuestStatus|'available'|'locked';canAccept:boolean;canClaim:boolean;
   alreadyAwarded?:boolean;chapterLabel?:string;
+  outposts?:ReturnType<typeof outpostLesson>;
 }
 type Details=Pick<QuestEntry,'location'|'state'|'progress'|'hint'|'nextStop'>;
 
@@ -161,6 +163,7 @@ function entry(w:World,q:QuestDefinition,kind:QuestEntry['kind'],details:Details
   });
   const reward=alreadyAwarded?'原海图终章奖励已领取':[goodsText(q.reward),...pages].filter(Boolean).join('、');
   return {id:q.id,title:q.title,kind,goal:q.goal,charts,reward,alreadyAwarded,chapterLabel:chapterLabels.get(q.id),
+    outposts:kind==='main'&&(state==='active'||state==='ready')?outpostLesson(w,q.id):undefined,
     ...details,hint,canAccept:state==='available'&&atDesk(w,acceptAt),canClaim:local&&state==='ready'};
 }
 

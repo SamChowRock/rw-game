@@ -2,12 +2,12 @@ import { damageHull } from './hull-damage.ts';
 import { aids, gear, isAid, surveyRadius, worldGearTuning, type Gear } from '../game/campaign.ts';
 import { difficulties } from '../game/game.ts';
 import { turnHull, wrapBearing } from '../game/helm.ts';
-import { actionRadius, bearing, coastDistance, distance, fogAt, harborReef, isShipwright, landAt, reefAt, regions, routeDistance, routeRadius, sight, village, westBayLamp, westBayLookout, withinLane } from './atlas.ts';
+import { actionRadius, bearing, coastDistance, distance, fogAt, harborReef, isShipwright, landAt, nearbyCoastDistance, reefAt, regions, routeDistance, routeRadius, sight, village, westBayLamp, westBayLookout, withinLane } from './atlas.ts';
 import { chartShowsPlace, followNearbyRoute, hasChartedWorld, isRescuedRaft, knownRoute, nextKnownExit, observe } from './survey.ts';
 import { arrive, deliveryRewardText, finishSlotItem, handover, lose, passengerCount } from './harbor.ts';
 import { cruisingSpeed, fastSail, shipLimit, slotNames, type ShipSlot } from './ship-upgrades.ts';
 import { combat, quietWestBayLookout } from './encounters.ts';
-import { hostileShore } from './pirates.ts';
+import { hostileShore, outpostsClearedBy } from './pirates.ts';
 import { advancePassage, trappedNet, useGrapple } from './passage-events.ts';
 import { chargedBeacon, reefBeacon, harborReefOpen, sightedHarborReef } from './passage-gear.ts';
 import { activeSounding, advanceSounding, soundReefs } from './sounding.ts';
@@ -102,7 +102,7 @@ export function nearbyShore(w:World):Place|undefined {
   if(quay) return quay;
   const s=w.ship,r=regionOf(w);
   for(const shore of r.land) {
-    if(shore.id!==s.latch && shore.id.includes('/岸/') && coastDistance(r,s.point,shore.id)<=actionRadius)
+    if(shore.id!==s.latch && shore.id.includes('/岸/') && nearbyCoastDistance(shore,s.point,actionRadius)<=actionRadius)
       return {id:shore.id,name:'中立岛岸',point:s.point,kind:'shore'};
   }
   const [x,y]=s.point;
@@ -264,6 +264,7 @@ export function flash(w:World,tutorialOffset?:number) {
     s.message='驶近航标后可以发信。';return false;
   }
   const already=w.progress.lights[lamp.id];
+  const safer=outpostsClearedBy(w.progress,lamp.id);
   if (!already) {
     if(lamp.id===reefBeacon&&!s.shield){
       s.message='双帆灯的浮台搁在礁上。先展开龟甲护板，再趁绿区贴礁校灯。南帆港或浮标站可补领。';return false;
@@ -299,6 +300,7 @@ export function flash(w:World,tutorialOffset?:number) {
       quietWestBayLookout(s);
       s.message+='　湾口灯已压制西湾哨岛，炮火转为零星单发。';
     }
+    if(safer.length)s.message+='　'+safer.join('、')+(safer.length>1?'各':'')+'有一座黑帆前哨转为中立。常驻敌岛仍在。';
     const answers=answeringLights(w,lamp.id);
     if(answers.length)s.message+='　'+answers.join('、')+'回闪应灯，两灯之间的主航道已联动。';
     if(s.region!==village)s.message+='　'+shippingNews(w.progress,s.region,lamp.id);
@@ -463,7 +465,7 @@ function activate(w:World,...[id,slot]:[Gear,ShipSlot]|['aboutFace']){
     }
     case 'turtle':
       if(s.shield){s.message='龟甲护板已展开。';return false;}
-      s.shield=true;message='龟甲护板已展开，可挡下一次岸炮命中或触礁。';break;
+      s.shield=true;message='龟甲护板已展开，可挡下一次炮击或触礁。';break;
     case 'ray':
       if(s.charge){s.message='电鳐已蓄能，下一次点亮暗灯时生效。';return false;}
       s.charge=true;message='电鳐已蓄能，下一盏暗灯的发信绿区加宽。';break;
@@ -500,7 +502,7 @@ function berth(w:World,id:string,place?:Place) {
     s.message='哨岛岸边封锁。朝开阔水面转舵即可驶离。';
     return false;
   }
-  if(place && hostileShore(s,place)) {lose(w,'驶上敌占岛');return true;}
+  if(place && hostileShore(w,place)) {lose(w,'驶上敌占岛');return true;}
   if (place?.kind!=='island') {
     damageHull(s,2);
     if(!s.hp) {lose(w,'中立岸触岸');return true;}
@@ -559,6 +561,7 @@ function cross(w:World,e:Exit,opposite:Exit) {
     delete s.voyage.passage.departingFishers;
   }
   // The bow follows the channel turn. A held compass command keeps its geographic bearing.
+  delete s.voyage.pirateShells;
   s.contact=null;s.pirates=[];s.enemyId=null;s.shots=[];s.net=null;s.latch=null;s.voyage.struck=null;s.berthMs=0;
   unique(w.progress.visited,e.to);unique(w.progress.crossings,e.id);
   if(w.progress.lights[e.id]) unique(s.voyage.crossedLit,e.id);

@@ -16,7 +16,8 @@ import { backpackControls } from './world/backpack.ts';
 import { createEquipmentLessons, recordSkillAward } from './world/equipment-lessons.ts';
 import { presentHarborTour } from './world/harbor-tour.ts';
 import { approachingBattery, batteryShot } from './world/encounters.ts';
-import { hostileShore } from './world/pirates.ts';
+import { chapterLampCue } from './world/quest-outposts.ts';
+import { hostileShore, outpostsClearedBy, patrolDispersed, pirateFire, pirateReturnRange } from './world/pirates.ts';
 import { activeSeaMonster, monsterRules } from './world/sea-monster.ts';
 import { createChartDialog } from './world/chart-dialog.ts';
 import { createContextTips } from './world/context-tips.ts';
@@ -384,6 +385,7 @@ function startSession(savePoint:World,checkpoint=false){
   function openStation(from:HTMLElement,quest=false){
     if(!advanceToInput())return;
     voyageUI.log(world);
+    journal(world);
     releaseHelm();station.open(from,quest);syncPilotLessons();showHud();
   }
   function closeStation(fromShortcut=false){
@@ -658,7 +660,9 @@ function startSession(savePoint:World,checkpoint=false){
     const chargeRequired=!!lamp&&needsBeaconCharge(world,lamp.id),ray=readyShortcut('ray');
     const reefLanding=lamp?.id===reefBeacon&&!already;
     const plate=readyShortcut('turtle');
-    const waterCue=lampWaterCue(world);
+    const affected=lamp&&!already?outpostsClearedBy(world.progress,lamp.id):[];
+    const lesson=lamp&&!already?chapterLampCue(world,lamp.id,affected):'';
+    const waterCue=lesson||lampWaterCue(world)||(affected.length?'点亮此灯，'+affected.join('、')+'的黑帆前哨转为中立。':'');
     el('lamp-water').ariaLive=s.region===village?'polite':'off';
     el('lamp-water').hidden=!waterCue;write('lamp-water',waterCue);
     const motion=windMotion(s,wind);
@@ -716,7 +720,7 @@ function startSession(savePoint:World,checkpoint=false){
     const shore=nearbyShore(world);
     button('moor').hidden=!shore;
     if(shore){
-      const hostile=hostileShore(s,shore);
+      const hostile=hostileShore(world,shore);
       const blocked=shore.id===harborReef.port&&!harborReefOpen(world.progress);
       button('moor').disabled=blocked;
       write('moor',blocked?'浪齿埠 · 需清礁':shore.kind==='island'?'友岛 · 靠泊'+shore.name:shore.kind==='port'?'驶入'+shore.name:hostile?'敌岛 · 登岸将迷航':'中立岸 · 靠岸 −2');
@@ -755,12 +759,22 @@ function startSession(savePoint:World,checkpoint=false){
       if(shot.phase==='impact'&&shot.round<shot.fire.rounds)warnings.unshift(volley+' · 正在装填'+protection);
     }else if(battery)warnings.unshift('前方'+battery+' · 连续命中可沉船'+protection);
     else if(s.contact?.phase==='warning')warnings.push('岸炮瞄准，驶离红圈'+protection);
+    const incoming=v.pirateShells?.find(({at})=>at<=v.ms&&v.ms-at<pirateFire.flightMs);
+    if(incoming){
+      const seconds=Math.ceil((incoming.at+pirateFire.flightMs-v.ms)/100)/10;
+      warnings.unshift('海盗炮击 · '+seconds.toFixed(1)+' 秒后落弹，驶出红圈'+protection);
+    }
     const pursuers=s.pirates.filter(p=>p.phase==='chase');
     if(pursuers.length){
       const directions=pursuers.map(p=>compassName(bearingDegrees(s.point,p.position))+(p.snaredUntil>v.ms?'（已触网）':''));
       const equipment=[readyShortcut('sailfish'),readyShortcut('net'),readyShortcut('flyingfish')].filter(Boolean);
-      warnings.push((pursuers.length===2?'两艘海盗船夹击':'海盗船追击')+' · '+directions.join('、')+
-        ' · 每次撞击扣 '+pirateCollisionDamage(s.region,s.difficulty)+' 点'+(equipment.length?' · 可用'+equipment.join(' / '):''));
+      const home=r.places.find(place=>place.id===pursuers[0].homeId);
+      const gap=home?Math.floor(distance(s.point,home.point))+'/':'';
+      const patrol=home?.darkOnly?(patrolDispersed(world.progress,home)?'泊地已中立，追船仍在':'临时前哨 · 点灯可转中立'):'';
+      warnings.push((pursuers.length===2?'海盗夹击':'海盗追击')+' · '+directions.join('、')+
+        ' · 相撞我方 −'+pirateCollisionDamage(s.region,s.difficulty)+'、敌船 −1'+(patrol?' · '+patrol:'')+
+        ' · 距泊地 '+gap+pirateReturnRange+'，超出后敌船返航'+
+        (equipment.length?' · 可用'+equipment.join(' / '):''));
     }
     const patch=readyShortcut('patchHull');
     if(patch&&!v.patchedHull&&s.supplies>=2&&shipLimit(world,'hull')-s.hp>=3)warnings.push('船体受损 · 可用'+patch);
@@ -790,7 +804,7 @@ function startSession(savePoint:World,checkpoint=false){
     if(entryWarning)warnings.unshift(entryWarning);
     el('alert').classList.toggle('passage-warning',!!stormWarning||!!entryWarning);
     el('alert').dataset.monster=monster?.phase??'';
-    el('alert').dataset.shell=shot?.phase??'';
+    el('alert').dataset.shell=incoming?'locked':shot?.phase??'';
     el('alert').hidden=!warnings.length;write('alert',warnings.join('　'));
     showGear(world,wind.calmSpeed);
     const bearingSlot=s.loadout.indexOf('bearing');
@@ -804,7 +818,7 @@ function startSession(savePoint:World,checkpoint=false){
       write('bearing-help',local+'按 J 返回海面，再按 Shift+'+(bearingSlot+1)+' 测距，沿船旁的青色箭头掌舵。');
     }
     write('bearing-output',bearingReadout(world));
-    updateContextTips(world,tipsBlocked||!!monster||!!shot||!!pursuers.length||showImpact,{
+    updateContextTips(world,tipsBlocked||!!monster||!!shot||!!incoming||!!pursuers.length||showImpact,{
       stationOpen:station.isOpen(),offCourse,findReady:cue?.ready&&cue.event.kind!=='fisher',island:shore?.kind==='island'?shore:undefined,
     });
   }

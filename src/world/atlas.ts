@@ -1,3 +1,4 @@
+import { addInlets } from './inlets.ts';
 import {outerSeas,outerStraits,type ShoreSide as Side,type StraitEnd as End} from './outer-seas.ts';
 import type {Exit,Kind,Place,Point,Region,Service,TideGate} from './types.ts';
 
@@ -57,12 +58,12 @@ function addReef(r:Region,id:string,point:Point,axis:Point,side:number){
   const polygon=shape.map(([u,v]):Point=>[point[0]+u*axis[0]-v*side*axis[1],point[1]+u*axis[1]+v*side*axis[0]]);
   place(r.id,'reef',id,point,{name:'暗礁水域',reef:{lamp:lamp.id,polygon}});
 }
-// The quay lies six units seaward of the beach; the back shore has an irregular, tapered silhouette.
-function dock(region:string,kind:Kind,id:string,point:Point,facing:Point,extra:Partial<Place>={}){
+// At full scale the quay lies six units seaward of the beach.
+function dock(region:string,kind:Kind,id:string,point:Point,facing:Point,extra:Partial<Place>={},scale=1){
   place(region,kind,id,point,extra);
   const shape:Point[]=[[6,-16],[6,14],[17,36],[43,51],[77,40],[111,10],[100,-24],[74,-42],[38,-37]];
   const [x,y]=point,[dx,dy]=facing;
-  regions[region].land.push({id,polygon:shape.map(([u,v]):Point=>[x+u*dx-v*dy,y+u*dy+v*dx])});
+  regions[region].land.push({id,polygon:shape.map(([u,v]):Point=>[x+scale*(u*dx-v*dy),y+scale*(u*dy+v*dx)])});
 }
 function boundary(r:Region,side:Side,lane:number):Point{
   if(side==='E'||side==='W') return [side==='E'?r.width:0,lane];
@@ -289,6 +290,11 @@ function polygonDistance(poly:Point[],p:Point){
 export function coastDistance(r:Region,p:Point,id:string){
   const coast=r.land.find(l=>l.id===id);
   return coast?polygonDistance(coast.polygon,p):Infinity;
+}
+// Range queries already have the bank. Skip remote islands before measuring
+// individual edges, especially along the long ocean crossings.
+export function nearbyCoastDistance(coast:Region['land'][number],p:Point,range:number){
+  return boxContains(p,bounds(coast.polygon),range)?polygonDistance(coast.polygon,p):Infinity;
 }
 export function landAt(r:Region,p:Point){
   return r.land.find(l=>boxContains(p,bounds(l.polygon))&&inPolygon(p,l.polygon))?.id??null;
@@ -593,3 +599,56 @@ export function originalRaftPoint(place:Place):Point{
 export function isShipwright(place:Place):boolean{
   return originalRaftPoints.has(place.id);
 }
+
+// Append only after the original place, coast and survivor IDs are fixed.
+Object.values(regions).forEach(addInlets);
+
+// Uncharted pirate islands sit beside the new headlands, beyond the fairways.
+for(const [sea,name,x,y,side,tier] of [
+  ['潮门湾','东岬黑帆泊地',2040,340,'E',1],
+  ['暮色浅滩','霞角黑帆泊地',2200,280,'E',1],
+  ['冰镜湾','冰牙黑帆泊地',280,960,'N',2],
+  ['鸣钟群岛','铜声黑帆泊地',440,1880,'E',2],
+  ['白夜海','夜光黑帆泊地',70,1890,'N',2],
+  ['雪松海湾','杉岬黑帆泊地',370,690,'W',2],
+  ['霜桥水道','霜崖黑帆泊地',1860,1920,'E',2],
+  ['红树水巷','红根黑帆泊地',260,960,'N',2],
+  ['珍珠浅湾','珠母黑帆泊地',210,300,'W',2],
+  ['碎浪群礁','浪齿黑帆泊地',420,1640,'S',2],
+  ['鲸脊海沟','鲸骨黑帆泊地',6320,420,'N',3],
+  ['断桅群礁','残桅黑帆泊地',4380,1780,'S',3],
+  ['远星洋','暗星黑帆泊地',3240,3160,'E',3],
+  ['蓝瓷海','青釉黑帆泊地',1340,270,'W',3],
+  ['海燕水道','燕尾黑帆泊地',450,1710,'W',3],
+  ['月牙环礁','弯月黑帆泊地',2080,2360,'E',3],
+] as const)dock(sea,'pirate',name,[x,y],normals[side],{tier});
+
+// Smaller outposts keep their physical shores when the local lights drive off the patrol.
+for(const [sea,name,x,y,side,tier] of [
+  ['潮门湾','南岬',1255,2585,'E',1],
+  ['北汊水道','分水',2235,1785,'S',1],
+  ['浮标群岛','白羽',2293,41,'E',1],
+  ['暮色浅滩','暮沙',175,1800,'W',1],
+  ['松门峡','松影',2230,1950,'E',2],
+  ['冰镜湾','裂镜',2075,1725,'E',2],
+  ['鸣钟群岛','哑钟',2125,1875,'N',2],
+  ['白夜海','暗雪',1525,1725,'E',2],
+  ['雪松海湾','寒枝',2365,235,'N',2],
+  ['霜桥水道','霜湾',225,1935,'W',2],
+  ['裂冰峡','冰舌',125,1655,'W',2],
+  ['长礁海','尖礁',805,135,'W',3],
+  ['鲸脊海沟','鲸尾',8820,420,'N',3],
+  ['断桅群礁','断索',6325,1925,'S',3],
+  ['远星洋','落星',605,3205,'S',3],
+  ['蓝瓷海','碎瓷',2355,1945,'S',3],
+  ['海燕水道','折翼',2875,185,'W',3],
+  ['长雷洋','雷雨',2775,1975,'E',3],
+  ['黑帆海峡','铁钩',265,1775,'S',3],
+  ['红树水巷','盘根',1990,1690,'E',2],
+  ['珍珠浅湾','蚌壳',755,1815,'W',2],
+  ['风剪海峡','背风',695,1830,'W',2],
+  ['月牙环礁','月影',1925,8485,'E',2],
+  ['珊瑚泻湖','赤珊',2405,245,'N',2],
+  ['碎浪群礁','碎石',2675,1895,'W',2],
+  ['回风海','风眼',2730,310,'E',2],
+] as const)dock(sea,'pirate',name+'黑帆前哨',[x,y],normals[side],{tier,darkOnly:true},.5);
