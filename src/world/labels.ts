@@ -4,7 +4,7 @@ import { supplyProjection } from './logbook.ts';
 import { distance, portLocation, village } from './atlas.ts';
 import { hazardousEntryDamage } from './hazardous-seas.ts';
 import { dangerousSeaClearance } from './outer-chapters.ts';
-import { fastSail, requiredHold } from './ship-upgrades.ts';
+import { fastSail, recommendedHold } from './ship-upgrades.ts';
 import type { Place, Point, Progress, Region, Ship, World } from './types.ts';
 
 export const seals:Record<Skill,[string,string]>={
@@ -48,7 +48,7 @@ export const gearEffects:Record<Gear,string>={
 };
 export function counts(p:Progress){
   const {seas,lights}=worldCoverage(p);
-  return '海区 '+seas+'/'+oceanRegions.length+'　航标 '+lights+'/'+oceanLights.length;
+  return '通航海区 '+seas+'/'+oceanRegions.length+'　航标 '+lights+'/'+oceanLights.length;
 }
 export function sailingTime(seconds:number){
   const rounded=Math.round(seconds),minutes=Math.floor(rounded/60),remainder=rounded%60;
@@ -56,8 +56,8 @@ export function sailingTime(seconds:number){
   return minutes+(remainder?' 分 '+remainder+' 秒':' 分钟');
 }
 export function routeProjection(w:World,legs:RouteLeg[]){
-  const segments=legs.map(({port,seconds},i)=>{
-    const budget=supplyProjection(w,seconds,i>0);
+  const segments=legs.map(({port,seconds,waveCost},i)=>{
+    const budget=supplyProjection(w,seconds,i>0,waveCost);
     return {port,shortage:budget.shortage,text:sailingTime(seconds)+' · '+budget.text};
   });
   const first=segments[0],short=segments.findIndex(leg=>leg.shortage);
@@ -72,7 +72,7 @@ export function placeName(p:Place,r:Region,progress:Progress){
     if(!e)return '通往未测海域';
     const permit=dangerousSeaClearance(progress,e.to);
     const destination=progress.visited.includes(e.to)?e.to:permit?'未测险海':'未测海域';
-    const notice=permit?' · 补给舱需 '+requiredHold(e.to)+' 点'+(permit.cleared?' · 许可通行':' · 无证入境船体 −'+hazardousEntryDamage):'';
+    const notice=permit?' · 建议补给舱 '+recommendedHold(e.to)+' 点'+(permit.cleared?' · 已获通行许可':' · 无证入境船体 −'+hazardousEntryDamage):'';
     return '通往'+destination+notice;
   }
   return p.name+(p.services?.includes('repair')?' 🔧 修船':'');

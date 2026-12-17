@@ -78,24 +78,41 @@ test('只预报已知航口，气象员按穿越记录报告邻区，查询不�
   assert.deepEqual(w,before);
 });
 
-test('出港按已测航口提示补给舱门槛，容量达标时不因余粮低误报，返程只看对岸',()=>{
+test('航行进入逆浪段，暴雨中也不再推荐水囊',()=>{
+  const w=dock('避雷港'),s=w.ship;
+  const mouth=regions[s.region].exits.find(e=>e.id==='雷鸣灯')!;
+  depart(w);
+  s.point=mouth.point;
+  observe(w.progress,s.region,s.point);
+  s.voyage.headSea=mouth.id;
+  assert.ok(!sailingForecast(w).items.includes('waterBag'));
+  assert.doesNotMatch(pilotAnswer(w,2),/集雨水囊|接雨补给/);
+});
+
+test('已测航口按目的海区建议舱容，舱容合适但余粮不足时另行提示',()=>{
   const w=dock('霜桥港'),s=w.ship,p=w.progress;
   const ice=regions[s.region].exits.find(e=>e.id==='裂冰灯')!;
   assert.deepEqual(sailingForecast(w).holds,[]);
   observe(p,s.region,ice.point);
-  assert.deepEqual(sailingForecast(w).holds,[{name:'裂冰灯',required:60,capacity:36}]);
+  assert.deepEqual(sailingForecast(w).holds,[{name:'裂冰灯',recommended:60,capacity:36,warning:''}]);
   p.blueprints.push('deepHold');
   s.supplies=2;
-  assert.deepEqual(sailingForecast(w).holds,[{name:'裂冰灯',required:60,capacity:60}]);
+  const [hold]=sailingForecast(w).holds;
+  assert.equal(hold.recommended,60);
+  assert.equal(hold.capacity,60);
+  assert.match(hold.warning,/余粮不足.*36 点/);
+  s.supplies=60;
+  assert.equal(sailingForecast(w).holds[0].warning,'');
   const back=dock('冰缝港');
   observe(back.progress,back.ship.region,back.ship.point,20000);
   assert.equal(sailingForecast(back).passages.length,2);
   assert.deepEqual(sailingForecast(back).holds,[]);
 });
 
-test('风况只报两处，同区另一个已知险海航口也要列出补给舱要求',()=>{
+test('风况只报两处，同区另一个已知险海航口也要列出建议舱容',()=>{
   const w=dock('燕尾渡'),p=w.progress,s=w.ship;
   s.tier=1;
+  s.supplies=60;
   observe(p,s.region,s.point,20000);
   const blue=regions[s.region].exits.find(e=>e.id==='燕尾灯')!;
   setDestination(p,addMarker(p,s.region,blue.point)!.id);
@@ -103,8 +120,8 @@ test('风况只报两处，同区另一个已知险海航口也要列出补给�
   assert.equal(forecast.passages.length,2);
   assert.match(forecast.passages[0],/^燕尾灯/);
   assert.deepEqual(new Set(forecast.holds),new Set([
-    {name:'黑旗灯',required:60,capacity:60},
-    {name:'雷鸣灯',required:90,capacity:60},
+    {name:'黑旗灯',recommended:60,capacity:60,warning:''},
+    {name:'雷鸣灯',recommended:90,capacity:60,warning:''},
   ]));
 });
 
@@ -134,8 +151,6 @@ test('第十六章出港前优先推荐破礁锤，缺货提示补领，已装�
   for(const port of ['珊瑚港','鹰嘴渡']){
     const w=dock(port);
     w.progress.quests['main-shoal-marks']='claimed';
-    assert.match(pilotAnswer(w,2),/补给舱需 60 点/);
-    w.ship.tier=1;
     assert.equal(sailingForecast(w).items[0],'breaker');
     assert.match(pilotAnswer(w,2),/补领锤鲨破礁锤/);
     w.ship.inventory.breaker=1;

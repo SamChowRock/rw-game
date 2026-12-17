@@ -4,7 +4,7 @@ import { distance, dockRadius, harborReef, portLocation, regions } from '../src/
 import { depart, fit, newWorld } from '../src/world/harbor.ts';
 import { destinationBearing, routeProjection } from '../src/world/labels.ts';
 import { supplyProjection } from '../src/world/logbook.ts';
-import { cast, steer, step } from '../src/world/sailing.ts';
+import { cast, confirmPassage, pendingPassage, steer, step } from '../src/world/sailing.ts';
 import { toggleFerry } from '../src/world/sea-passengers.ts';
 import { abandonRequest, advanceRequests, handleRequest, requestCue } from '../src/world/sea-requests.ts';
 import { addMarker, destinationRoute, isMapped, knownRoute, knownRoutePlan, knownRouteSeconds, observe, setDestination } from '../src/world/survey.ts';
@@ -204,20 +204,24 @@ test('抵达目标港再解缆时保留标记，原地或稍有漂移都不会�
   }
 });
 
-test('旧航路已测通但本船舱容不足时，跨区巡航会先提示升舱',()=>{
+test('舱容不足也可沿已测路线巡航，直到航口才暂停，确认后沿原路线进入',()=>{
   const {w,p,s}=passage('鹰嘴渡','浪齿埠',2);
   p.quests['main-shoal-marks']='claimed';
-  assert.ok(depart(w));
-  const ready=s.readyAt.cruise;
-  assert.equal(cast(w,0),false);
-  assert.equal(s.cruise,null);
-  assert.equal(s.readyAt.cruise,ready);
-  assert.match(s.message,/补给舱.*60.*36.*港口整备/);
+  assert.ok(depart(w));assert.ok(cast(w,0));
+  step(w,160000);
+  assert.equal(s.phase,'paused');
+  assert.ok(s.cruise);
+  assert.match(pendingPassage(w)!.detail,/补给舱.*60.*36/);
+  assert.ok(confirmPassage(w));
+  assert.equal(s.region,'碎浪群礁');
+  assert.ok(s.cruise);
+  step(w,80000);
+  assert.equal(s.phase,'lost');assert.match(s.message,/逆浪.*补给耗尽/);
 });
 
 for(const reef of [false,true])test('巡航至'+(reef?'封港礁':'未开通的浪齿埠')+'在破礁锤有效范围内暂停，清礁后可继续',()=>{
   const {w,p,s,marker}=passage('鹰嘴渡','浪齿埠',2);
-  s.tier=1;
+  s.tier=1;s.supplies=60;
   if(reef)marker.point=[...harborReef.point];
   p.quests['main-shoal-marks']='claimed';
   p.quests['main-breakers']='active';
@@ -247,7 +251,7 @@ for(const reef of [false,true])test('巡航至'+(reef?'封港礁':'未开通的�
 
 test('未测通封港路线时不改走旁线，未带锤到礁前会提示补领',()=>{
   const {w,p,s}=passage('鹰嘴渡','浪齿埠',2);
-  s.tier=1;
+  s.tier=1;s.supplies=60;
   p.quests['main-shoal-marks']='claimed';
   p.quests['main-breakers']='active';
   p.lights['浪齿灯']='lit';
@@ -262,4 +266,19 @@ test('未测通封港路线时不改走旁线，未带锤到礁前会提示补�
   assert.equal(s.phase,'paused');
   assert.match(s.message,/封港礁.*补领/);
   assert.ok(!p.harborReefCleared);
+});
+
+test('目的地预算含驶入逆浪的沿途消耗，已进入后只估算前方浪段，返航不重复收取',()=>{
+  const {w,p,s,marker}=passage('霜桥港','冰缝港');
+  const before=knownRoutePlan(p,s,marker)!;
+  const budget=routeProjection(w,before.legs);
+  assert.ok(budget.shortage);
+  assert.match(budget.hud,/逆浪/);
+  const r=regions[marker.region],mouth=r.exits.find(e=>e.to===s.region)!;
+  Object.assign(s,{region:r.id,point:[mouth.point[0],mouth.point[1]-368],supplies:30});
+  s.voyage.headSea=mouth.id;
+  const rest=knownRoutePlan(p,s,marker)!;
+  assert.ok(rest.legs[0].waveCost!>=18&&rest.legs[0].waveCost!<25);
+  const retreat=knownRoutePlan(p,s,{region:r.id,point:mouth.point})!;
+  assert.ok((retreat.legs[0].waveCost??0)<4);
 });

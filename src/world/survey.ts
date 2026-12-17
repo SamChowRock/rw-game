@@ -1,3 +1,4 @@
+import { entryInset, hasSailed, headSeaCost, headSeaDepth, headSeaProgress, unitsPerSupply } from './head-seas.ts';
 import {actionRadius,bearing,distance,dockRadius,harborReef,landAt,regions,routeRadius,segmentFraction,sight,village} from './atlas.ts';
 import {harborReefOpen} from './passage-gear.ts';
 import {isInletCoast} from './inlets.ts';
@@ -7,7 +8,7 @@ import type {Exit,Marker,Place,Point,Progress,Region,Ship,Survey} from './types.
 export const oceanRegions=Object.values(regions).filter(r=>r.id!==village);
 export const oceanLights=[...new Set(oceanRegions.flatMap(r=>r.exits.filter(e=>e.to!==village).map(e=>e.id)))];
 export function worldCoverage(p:Progress){
-  return {seas:oceanRegions.filter(r=>p.visited.includes(r.id)).length,lights:oceanLights.filter(id=>p.lights[id]).length};
+  return {seas:oceanRegions.filter(r=>hasSailed(p,r.id)).length,lights:oceanLights.filter(id=>p.lights[id]).length};
 }
 export function hasChartedWorld(p:Progress){
   const {seas,lights}=worldCoverage(p);
@@ -332,46 +333,62 @@ export function knownRoute(progress:Progress,region:string,from:Point,destinatio
   return null;
 }
 
-export interface RouteLeg {port?:string;seconds:number}
-interface LegDistance {port?:string;length:number}
+export interface RouteLeg {port?:string;seconds:number;waveCost?:number}
+interface LegDistance {port?:string;length:number;waveCost?:number}
 
 // A port circle can straddle a lane between waypoints. Split at the closest
 // point so an ordinary port-to-port estimate still measures quay to quay.
 function measureCourse(progress:Progress,from:Navigator,path:Location[],to:Location){
-  const stops=new Map<string,{at:number;gap:number}>();
+  const stops=new Map<string,{at:number;gap:number;waves:number}>();
+  let waves=0,entry=regions[from.region].exits.find(e=>e.id===from.voyage?.headSea);
   let previous:Location=from,length=0;
   for(const next of path){
     const {region,point:a}=previous,b=next.point;
     previous=next;
-    if(region!==next.region)continue; // The coordinates reset across a strait.
+    if(region!==next.region){
+      entry=unitsPerSupply(next.region)?regions[next.region].exits.find(e=>e.to===region):undefined;
+      // The route graph includes the shore point, while crossing places us just inside.
+      if(entry){
+        const [nx,ny]=entry.normal;
+        previous={region:next.region,point:[b[0]-nx*entryInset,b[1]-ny*entryInset]};
+      }
+      continue;
+    }
     const span=distance(a,b);
     if(!span)continue;
+    if(entry){
+      waves+=headSeaCost(entry,unitsPerSupply(region),a,b);
+      if(headSeaProgress(entry,b)>=headSeaDepth)entry=undefined;
+    }
     for(const port of portsByRegion[region]){
       const t=segmentFraction(port.point,a,b),gap=distance(port.point,lerp(a,b,t));
       if(gap>dockRadius||gap>=(stops.get(port.id)?.gap??Infinity))continue;
       if(region===from.region&&(port.id===from.latch||distance(port.point,from.point)<=dockRadius)||
         region===to.region&&distance(port.point,to.point)<=dockRadius||
         port.id===harborReef.port&&!harborReefOpen(progress)||!chartShowsPlace(progress,region,port))continue;
-      stops.set(port.id,{at:length+span*t,gap});
+      stops.set(port.id,{at:length+span*t,gap,waves});
     }
     length+=span;
   }
   const legs:LegDistance[]=[];
-  let start=0;
-  for(const [port,{at}] of stops){
-    legs.push({port,length:at-start});
-    start=at;
+  let start=0,previousCost=0;
+  for(const [port,stop] of stops){
+    legs.push({port,length:stop.at-start,waveCost:stop.waves-previousCost});
+    start=stop.at;
+    previousCost=stop.waves;
   }
-  legs.push({length:length-start});
+  legs.push({length:length-start,waveCost:waves-previousCost});
   return legs;
 }
 function timeCourse(progress:Progress,from:Navigator,distances:LegDistance[],adjustment=0){
   const speed=cruisingSpeed(progress);
   // Both tows end at the first port. Keep distances in the cache so a
   // pickup, release or rigging upgrade takes effect without another search.
-  const legs:RouteLeg[]=distances.map(({length,port},i)=>{
+  const legs:RouteLeg[]=distances.map(({length,port,waveCost},i)=>{
     const seconds=i?length/speed:Math.max(0,length+adjustment)/towingSpeed(speed,from.voyage);
-    return port?{port,seconds}:{seconds};
+    const leg:RouteLeg=port?{port,seconds}:{seconds};
+    if(waveCost)leg.waveCost=waveCost;
+    return leg;
   });
   return {seconds:legs.reduce((total,leg)=>total+leg.seconds,0),legs};
 }
@@ -390,13 +407,13 @@ export function knownRouteSeconds(progress:Progress,from:Navigator,destination:L
 }
 
 interface NavigationCache extends Location {
-  marker:Marker; crossings:number; cruise?:Location[]|null; first?:Location; latch?:string|null;
+  marker:Marker; crossings:number; cruise?:Location[]|null; first?:Location; headSea?:string; latch?:string|null;
   exit:Exit|null; distances:LegDistance[]|null; reefOpen:boolean;
 }
 const routeCache=new WeakMap<Progress,NavigationCache>();
 
 // The HUD, both maps, the pilot and the weather card share the cruise planner.
-// At sea reuse the active course until the next waypoint. Under manual helm
+// Outside the waves, reuse the active cruise plan. In waves or under manual helm
 // allow at most a quarter chart cell of movement between route searches.
 export function destinationRoute(progress:Progress,ship:Navigator){
   const marker=progress.markers.find(m=>m.id===progress.destination);
@@ -405,15 +422,16 @@ export function destinationRoute(progress:Progress,ship:Navigator){
   if(status==='arrived'||status==='clearing')return {marker,status,direction:null,exit:null,seconds:null,legs:null};
   const {region,point,latch}=ship,target=status==='approach'?reefApproach:marker,cruise=activeCourse(ship,target);
   let plan=routeCache.get(progress);
-  const reefOpen=harborReefOpen(progress);
+  const reefOpen=harborReefOpen(progress),headSea=ship.voyage?.headSea;
   if(!plan||plan.marker!==marker||plan.region!==region||plan.crossings!==progress.crossings.length||plan.reefOpen!==reefOpen||
-    plan.latch!==latch||plan.cruise!==cruise||(cruise?plan.first!==cruise[0]:distance(plan.point,point)>=cellSize/4)){
+    plan.latch!==latch||plan.cruise!==cruise||plan.headSea!==headSea||cruise&&plan.first!==cruise[0]||
+    (!cruise||headSea)&&distance(plan.point,point)>=cellSize/4){
     const path=cruise??knownRoute(progress,region,point,marker);
     const next=path?.find(leg=>leg.region!==region);
     const exit=next?regions[region].exits.find(e=>e.to===next.region)??null:
       path?null:nextKnownExit(progress,region,marker.region);
     const distances=path?measureCourse(progress,ship,path,marker):null;
-    plan={region,point:[...point],latch,marker,crossings:progress.crossings.length,cruise,exit,distances,first:path?.[0],reefOpen};
+    plan={region,point:[...point],latch,marker,headSea,crossings:progress.crossings.length,cruise,exit,distances,first:path?.[0],reefOpen};
     routeCache.set(progress,plan);
   }
   const adjustment=cruise&&plan.first?distance(point,plan.first.point)-distance(plan.point,plan.first.point):0;

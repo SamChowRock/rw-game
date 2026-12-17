@@ -1,4 +1,5 @@
 import type { Difficulty } from '../game/game.ts';
+import { headSeaDepth, unitsPerSupply } from './head-seas.ts';
 import { dangerousSeaClearance } from './outer-chapters.ts';
 import { holdShortfall } from './ship-upgrades.ts';
 import type { World } from './types.ts';
@@ -40,14 +41,24 @@ export function pirateCollisionDamage(sea:string,difficulty:Difficulty) {
   return hazard?.kind==='pirates'?hazard.collision[difficulty]:1;
 }
 
+export function waveSupplyWarning({ship:s}:World,destination:string){
+  const units=unitsPerSupply(destination);
+  if(!units)return '';
+  const minimum=headSeaDepth/units;
+  return s.supplies-s.used<=minimum?'余粮不足，直穿逆浪至少多耗 '+minimum+' 点':'';
+}
+
 export function hazardousPassageWarning(w:World,destination:string){
   const permit=dangerousSeaClearance(w.progress,destination),hazard=hazardousSeas[destination];
   if(!permit||!hazard)return '';
   const name=w.progress.visited.includes(destination)?destination:'未测险海';
-  const lead=name+' · '+hazard.label+'。';
   const shortage=holdShortfall(w,destination);
-  if(shortage)return lead+shortage;
-  if(permit.cleared)return lead+'已获通行许可，入境免扣船体。';
+  const lead=name+' · '+hazard.label+'。';
   const consequence=w.ship.hp<=hazardousEntryDamage?'，当前船体会沉没':'';
-  return lead+'入境损失 '+hazardousEntryDamage+' 点船体'+consequence+'。主线第 '+permit.chapter+' 章开放后可免除。';
+  const entry=permit.cleared?'已获通行许可，入境免扣船体。':
+    '入境损失 '+hazardousEntryDamage+' 点船体'+consequence+'。主线第 '+permit.chapter+' 章开放后可免除。';
+  const warning=waveSupplyWarning(w,destination);
+  const caution=shortage?'逆浪中有断粮危险。'+shortage+'入境前会暂停，点「下一步」可继续。':
+    warning?warning+'，建议先靠港补给。':'入口逆浪会额外消耗补给。';
+  return lead+entry+caution;
 }

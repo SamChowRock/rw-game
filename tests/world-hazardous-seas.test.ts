@@ -3,13 +3,16 @@ import test from 'node:test';
 import type { Difficulty } from '../src/game/game.ts';
 import { weatherAt } from '../src/game/weather.ts';
 import { windSpeed } from '../src/game/wind.ts';
-import { bearing, harborReef, portLocation, regions } from '../src/world/atlas.ts';
+import { bearing, dockRadius, harborReef, portLocation, regions } from '../src/world/atlas.ts';
+import { entryInset, headSea, headSeaCost, headSeaDepth, headSeaProgress, unitsPerSupply } from '../src/world/head-seas.ts';
 import { hazardousPassageWarning } from '../src/world/hazardous-seas.ts';
 import { arrive, depart, fit, goAshore, newWorld } from '../src/world/harbor.ts';
 import { placeName } from '../src/world/labels.ts';
 import { takePassageSpare } from '../src/world/passage-gear.ts';
-import { cast, flash, moor, steer, step } from '../src/world/sailing.ts';
+import { cancelPassage, confirmPassage, pendingPassage, cast, flash, moor, steer, step } from '../src/world/sailing.ts';
 import { braceForPassage, nearbyPassage, stormPassageRisk, stormPassageWarning } from '../src/world/storm-passage.ts';
+import { oceanLights, oceanRegions, worldCoverage } from '../src/world/survey.ts';
+import { shippingReport } from '../src/world/shipping.ts';
 import type { Point, World } from '../src/world/types.ts';
 import { openWaterMotion, windAt, windFor } from '../src/world/wind.ts';
 
@@ -248,6 +251,28 @@ const approaches=[
   ['月牙环礁','回风海','main-return-lamps',120],
 ] as const;
 
+test('险海每个入口必须穿过逆浪才能抵港或转往别的海峡，顺浪回头不重复收取顶浪消耗',()=>{
+  let entrances=0;
+  for(const [,to,,capacity] of approaches){
+    const r=sea(to),units=unitsPerSupply(to);
+    for(const e of r.exits){
+      entrances++;
+      for(const p of r.places.filter(place=>place.kind==='port'||place.kind==='island')){
+        assert.ok(headSeaProgress(e,p.point)-dockRadius>headSeaDepth,e.id+' → '+p.id);
+      }
+      for(const f of r.exits.filter(other=>other!==e)){
+        assert.ok(headSeaProgress(e,f.point)-f.halfWidth>headSeaDepth,e.id+' → '+f.id);
+      }
+      const [nx,ny]=e.normal;
+      const at=(depth:number,side=0):Point=>[e.point[0]-nx*(entryInset+depth)+ny*side,e.point[1]-ny*(entryInset+depth)-nx*side];
+      assert.equal(headSeaCost(e,units,at(0),at(900)),capacity===60?36:capacity===90?60:90);
+      assert.equal(headSeaCost(e,units,at(300),at(0)),0);
+      assert.equal(headSeaCost(e,units,at(300),at(300,100)),1);
+    }
+  }
+  assert.equal(entrances,11);
+});
+
 function approach(w:World,from:string,to:string) {
   const r=sea(from),e=r.exits.find(exit=>exit.to===to);
   assert.ok(e,from+' has a mouth to '+to);
@@ -266,49 +291,99 @@ function prepared(difficulty:Difficulty,hp:number,capacity=120) {
   w.ship.tier=capacity>=90?2:capacity>=60?1:0;
   if(capacity===120)w.progress.blueprints.push('deepHold');
   if(hp===16)w.progress.blueprints.push('bracing');
+  w.ship.supplies=capacity;
   depart(w);w.ship.hp=hp;w.ship.shield=true;
   return w;
 }
 
 for(const [,to,previousChapter,capacity] of approaches){
-  test(to+' requires '+capacity+' installed capacity at every entrance, even with permission',()=>{
+  test(to+' 各航口都先暂停，确认后小舱也能真正入海，未确认不结算风浪',()=>{
     const lower=capacity===120?90:capacity===90?60:36;
     for(const {id:from} of Object.values(regions).filter(r=>r.exits.some(e=>e.to===to))){
       for(const difficulty of ['easy','normal','hard'] as const){
         const w=prepared(difficulty,16,lower),s=w.ship;
         w.progress.quests[previousChapter]='claimed';
         const e=approach(w,from,to);
-        s.seed=17;
         const before=s.voyage.stormPassages;
         s.cruise=[{region:from,point:e.point},{region:to,point:sea(to).exits.find(a=>a.id===e.id)!.point}];
-        assert.match(hazardousPassageWarning(w,to),new RegExp('补给舱.*'+capacity+'.*'+lower));
-        assert.doesNotMatch(hazardousPassageWarning(w,to),/免扣|沉没/);
-        step(w,50);
+        step(w,500);
         assert.equal(s.region,from);
-        assert.equal(s.phase,'sailing');
-        assert.equal(s.cruise,null);
+        assert.equal(s.phase,'paused');
         assert.equal(s.hp,16);
         assert.equal(s.voyage.stormPassages,before);
         assert.ok(!w.progress.crossings.includes(e.id));
         assert.ok(!w.progress.visited.includes(to));
         assert.equal(w.progress.charts[to],undefined);
-        assert.match(s.message,new RegExp('补给舱.*'+capacity+'.*'+lower+'.*港口整备'));
-        if(capacity===120)assert.match(s.message,/远航储粮架/);
+        const warning=pendingPassage(w)!;
+        assert.match(warning.detail,new RegExp('补给舱.*'+capacity+'.*'+lower));
+        assert.match(warning.detail,/逆浪/);
+        const frozen=structuredClone(w);
+        step(w,10000);
+        assert.deepEqual(w,frozen);
+        assert.ok(confirmPassage(w));
+        assert.equal(s.phase,'sailing');assert.equal(s.region,to);
+        assert.equal(s.supplies,lower);
+        assert.ok(w.progress.visited.includes(to));
+        assert.ok(w.progress.crossings.includes(e.id));
+        assert.ok(w.progress.charts[to]);
+        assert.equal(pendingPassage(w),undefined);
+        assert.equal(confirmPassage(w),false);
+        assert.equal(cancelPassage(w),false);
       }
     }
   });
 }
 
-test('an unlicensed crossing is stopped before damage, and an older ship can still leave for regular waters',()=>{
-  const w=prepared('normal',12,36),s=w.ship;
-  const mouth=approach(w,'月牙环礁','回风海');step(w,50);
-  assert.equal(s.region,'月牙环礁');assert.equal(s.hp,12);
-  assert.match(s.message,/补给舱.*120/);
-  steer(w,s.heading+Math.PI);step(w,5000);
-  const [nx,ny]=mouth.normal;
-  assert.ok((mouth.point[0]-s.point[0])*nx+(mouth.point[1]-s.point[1])*ny>5,'can steer away after a refusal');
+test('暂不进入会退出巡航，船留在本侧，可以主动重试，确认后只结算一次无证损伤',()=>{
+  const w=prepared('normal',16,36),s=w.ship;
+  const e=approach(w,'月牙环礁','回风海');
+  step(w,50);
+  assert.equal(s.hp,16);
+  assert.match(pendingPassage(w)!.detail,/12/);
+  assert.ok(cancelPassage(w));
+  assert.equal(s.region,'月牙环礁');assert.equal(s.hp,16);
+  assert.equal(s.cruise,null);
+  assert.ok(!w.progress.crossings.includes(e.id));
+  step(w,500);
+  assert.equal(s.phase,'sailing');
+  assert.equal(confirmPassage(w),false);
+  approach(w,'月牙环礁','回风海');step(w,50);
+  assert.ok(pendingPassage(w));assert.ok(confirmPassage(w));
+  assert.equal(s.region,'回风海');assert.equal(s.hp,4);
+  assert.equal(confirmPassage(w),false);assert.equal(s.hp,4);
+});
+
+test('两片险海之间折返又取消，仍从原逆浪入口起算',()=>{
+  const w=prepared('easy',16,36),s=w.ship;
+  w.progress.quests['main-return-lamps']='claimed';
+  approach(w,'碎浪群礁','回风海');step(w,50);
+  assert.ok(confirmPassage(w));
+  assert.equal(headSea(s)?.remaining,headSeaDepth);
+  approach(w,'回风海','碎浪群礁');step(w,50);
+  assert.ok(cancelPassage(w));
+  assert.equal(s.region,'回风海');
+  assert.equal(headSea(s)?.remaining,headSeaDepth);
+});
+
+test('即使只差最后一片险海，在航口掉头也不算通航',()=>{
+  const w=prepared('normal',16,90),{ship:s,progress:p}=w;
+  p.visited=oceanRegions.filter(r=>r.id!=='回风海').map(r=>r.id);
+  p.quests['main-return-lamps']='claimed';
+  for(const lamp of oceanLights)p.lights[lamp]='lit';
+  approach(w,'月牙环礁','回风海');step(w,50);assert.ok(confirmPassage(w));
+  assert.equal(s.region,'回风海');
+  assert.equal(worldCoverage(p).seas,25);
+  assert.equal(p.won,false);assert.equal(shippingReport(p).restored,false);
   approach(w,'回风海','月牙环礁');step(w,50);
-  assert.equal(s.region,'月牙环礁');assert.equal(s.hp,12);
+  assert.equal(s.region,'月牙环礁');assert.equal(p.won,false);
+  assert.equal(worldCoverage(p).seas,25);
+  p.blueprints.push('deepHold');s.supplies=120;
+  approach(w,'月牙环礁','回风海');step(w,50);
+  assert.equal(s.region,'回风海');assert.equal(p.won,false);
+  steer(w,s.heading);step(w,25000);
+  assert.equal(s.phase,'sailing');
+  assert.equal(worldCoverage(p).seas,26);assert.ok(p.won);
+  assert.ok(shippingReport(p).restored);
 });
 
 test('blueprint fittings count even after the voyage has consumed most of the supplies',()=>{
@@ -338,12 +413,20 @@ test('the approaching captain sees a lethal entry warning before crossing and a 
   assert.equal(nearbyPassage(w),undefined);
 });
 
-test('压舱过浪不能用于舱容不足的航口',()=>{
+test('小舱也能在入境前压舱，警告暂停期间不消耗时长，确认后才结算浪击',()=>{
   const w=prepared('normal',12,36);
   approach(w,'长雷洋','黑帆海峡');
-  assert.equal(braceForPassage(w),false);
+  w.ship.seed=17;
+  w.progress.quests['main-swallow']='claimed';
+  assert.ok(braceForPassage(w));
+  step(w,8000);
+  assert.equal(w.ship.phase,'paused');
+  assert.match(pendingPassage(w)!.detail,/巨浪|遇浪/);
+  assert.ok(confirmPassage(w));
+  assert.equal(w.ship.region,'黑帆海峡');
+  assert.equal(w.ship.hp,6);
+  assert.equal(w.ship.voyage.stormPassages,1);
   assert.equal(w.ship.voyage.ballastGuard,undefined);
-  assert.match(w.ship.message,/补给舱.*60.*36/);
 });
 
 test('a departure from 长雷洋 still takes storm-wave damage after permission is granted on easy',()=>{
@@ -430,3 +513,31 @@ for(const port of ['南帆港','浮标站']){
     assert.equal(takePassageSpare(w),false);
   });
 }
+
+test('逆浪按实际航迹耗粮，同样的余粮和航迹，无论舱容都在同一点耗尽',()=>{
+  for(const [from,to,previous,capacity] of approaches){
+    const supply=capacity===120?90:capacity===90?60:36;
+    const attempts=[supply,capacity].map(hold=>{
+      const w=prepared('easy',16,hold),{ship:s,progress:p}=w;
+      p.quests[previous]='claimed';
+      s.supplies=supply;
+      s.loadout[0]='waterBag';s.inventory.waterBag=3;
+      approach(w,from,to);step(w,50);
+      if(hold<capacity)assert.ok(confirmPassage(w));else assert.equal(pendingPassage(w),undefined);
+      assert.equal(s.region,to);
+      // Follow the channel west of the ice battery and between the shoals.
+      const turn=to==='裂冰峡'?-.29:to==='碎浪群礁'?.13:0;
+      steer(w,s.heading+turn);step(w,4000);
+      assert.ok(s.supplies>0&&s.supplies<supply-3,to);
+      assert.equal(cast(w,0),false);
+      assert.equal(s.inventory.waterBag,3);assert.match(s.message,/逆浪/);
+      step(w,48000);
+      assert.equal(s.phase,'lost',to+' '+s.message);
+      assert.equal(s.supplies,0);
+      assert.match(s.message,/逆浪.*补给耗尽/);
+      assert.equal(worldCoverage(p).seas,1);
+      return {point:s.point,time:s.voyage.ms};
+    });
+    assert.deepEqual(attempts[0],attempts[1],to);
+  }
+});

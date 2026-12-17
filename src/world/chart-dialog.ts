@@ -452,7 +452,8 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
     localView.setAttribute('aria-pressed', String(!overview));
     worldView.setAttribute('aria-pressed', String(overview));
     const chart = charts.get(chartId)!;
-    const regionChoices: [string, string][] = [...charts.keys()].map(id => [id, id]);
+    const regionChoices: [string, string][] = [...charts.keys()].map(id =>
+      [id, progress.unfinishedSeas?.includes(id) ? id + '（未穿过逆浪）' : id]);
     if (overview) regionChoices.unshift(['', '选择海区']);
     choices(regionSelect, regionChoices, overview ? '' : chartId);
     choices(placeSelect, [['', '选择地标'], ...chart.places.map((place): [string, string] =>

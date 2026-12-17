@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Aid } from '../src/game/campaign.ts';
 import { arrive, board, depart, fit, goAshore, mail, newWorld } from '../src/world/harbor.ts';
-import { harborReef, portLocation, regions, village } from '../src/world/atlas.ts';
-import { cast, flash, moor, step } from '../src/world/sailing.ts';
+import { bearing, harborReef, portLocation, regions, village } from '../src/world/atlas.ts';
+import { counts } from '../src/world/labels.ts';
+import { cast, flash, moor, steer, step } from '../src/world/sailing.ts';
 import { takePassageSpare } from '../src/world/passage-gear.ts';
 import { pilotAnswer } from '../src/world/pilot-advice.ts';
 import { choosePostRoute } from '../src/world/post.ts';
@@ -54,7 +55,7 @@ test('主线补领前区分本港可直接交付、缺少记录和需前往指�
   assert.doesNotMatch(w.ship.message,/出港前装好|暂不能入境|请到正式港/);
 });
 
-test('发证前预告舱容，持证后先指引整备，达标后恢复原航线且不看余粮',async()=>{
+test('舱容建议与任务航线同时显示，升级后撤下危险提醒，余粮不影响指路',async()=>{
   const {acceptQuest,claimQuest,mainChapters,questJournal}=await import('../src/world/quests.ts');
   for(const [chapter,sea,port,records,capacity,stop] of [
     [8,'裂冰峡','霜桥港',['霜桥灯','极光灯'],60,'裂冰灯'],
@@ -68,7 +69,7 @@ test('发证前预告舱容，持证后先指引整备，达标后恢复原航�
     for(const prior of mainChapters.slice(0,chapter-2))p.quests[prior.id]='claimed';
     s.tier=capacity===60?0:capacity===90?1:2;
     dock(w,port);
-    const threshold=new RegExp('补给舱.*'+capacity);
+    const threshold=new RegExp('建议补给舱 '+capacity);
     assert.match(current().goal,threshold,sea);
     assert.ok(acceptQuest(w,current().id));
     for(const id of records)p.lights[id]='lit';
@@ -78,24 +79,24 @@ test('发证前预告舱容，持证后先指引整备，达标后恢复原航�
     assert.ok(claimQuest(w,current().id));
     assert.match(s.message,new RegExp(sea+'.*通行许可.*补给舱.*'+capacity));
     assert.match(current().goal,threshold);
-    assert.ok(current().needsHoldUpgrade);
+    assert.doesNotMatch(s.message,/暂不能入境|无法通行/);
     assert.ok(acceptQuest(w,current().id));
     assert.match(s.message,threshold);
     const advice=capacity===120?/远航储粮架.*图页/:/港口整备/;
     assert.match(current().hint,advice);
     assert.match(pilotAnswer(w,0),advice);
-    assert.equal(current().nextStop,undefined);
-    assert.doesNotMatch(current().hint,/现已开放|穿峡/);
+    assert.equal(current().nextStop,stop,sea);
+    assert.match(pilotAnswer(w,0),new RegExp('下一站是'+stop));
+    assert.doesNotMatch(current().hint+s.message,/暂不能入境|无法通行/);
     if(capacity===120)p.blueprints.push('deepHold');
     else s.tier=capacity===60?1:2;
     s.supplies=1;
     assert.equal(current().nextStop,stop,sea);
-    assert.ok(!current().needsHoldUpgrade);
     assert.doesNotMatch(current().hint,advice);
   }
 });
 
-test('旧航程的过峡记录允许交付，船在境外时先提示升舱再去指定港',async()=>{
+test('旧航程的过峡记录允许交付，舱容偏小时也指向指定港',async()=>{
   const {acceptQuest,claimQuest,mainChapters,questJournal}=await import('../src/world/quests.ts');
   const w=newWorld('normal'),p=w.progress;
   for(const prior of mainChapters.slice(0,7))p.quests[prior.id]='claimed';
@@ -104,11 +105,10 @@ test('旧航程的过峡记录允许交付，船在境外时先提示升舱再�
   assert.ok(acceptQuest(w,'main-ice'));
   const current=()=>questJournal(w).find(q=>q.id==='main-ice')!;
   assert.equal(current().state,'ready');
-  assert.equal(current().nextStop,undefined);
-  assert.match(current().hint,/补给舱.*60/);
+  assert.equal(current().nextStop,'冰缝港');
+  assert.match(current().hint,/冰缝港.*建议补给舱 60/);
   dock(w,'冰缝港');
   assert.ok(current().canClaim);
-  assert.ok(!current().needsHoldUpgrade);
   assert.doesNotMatch(current().hint,/升级/);
   assert.ok(claimQuest(w,'main-ice'));
 });
@@ -154,9 +154,16 @@ test('浪齿接班穿峡后仍需清礁，未装、缺锤、补领和已装时�
     assert.ok(depart(w));
     const exit=regions[s.region].exits.find(e=>e.to===harborReef.region)!;
     const [x,y]=exit.point,[dx,dy]=exit.normal,heading=Math.atan2(dy,dx);
-    Object.assign(s,{point:[x-dx,y-dy],anchorUntil:10000,helm:heading,heading,speed:30});
+    Object.assign(s,{point:[x-dx,y-dy],anchorUntil:30000,helm:heading,heading,speed:30});
     step(w,100);
     assert.equal(s.region,harborReef.region);
+    assert.match(pilotAnswer(w,0),/逆浪.*回声灯/);
+    const sea=regions[s.region],mouth=sea.exits.find(e=>e.id===exit.id)!;
+    const lane=sea.routes.find(points=>points.at(-1)===mouth.point)!;
+    steer(w,bearing(s.point,lane.at(-2)!));
+    step(w,25000);
+    assert.equal(s.phase,'sailing');
+    assert.equal(s.voyage.headSea,undefined);
   }
   cross();
   assert.equal(current().progress,'过峡 1/1 · 清礁 0/1');
@@ -385,6 +392,21 @@ test('a captain may leave without the reply, pick it up later, and deliver it on
   dock(w,'浮标站');assert.ok(claimQuest(w,'side-post-reply'));
   assert.equal(w.ship.coins,coins+1);
   assert.equal(claimQuest(w,'side-post-reply'),false);
+});
+
+test('终章和海图都按已通航海区计数，刚探到的险海须驶出逆浪段',async()=>{
+  const {questJournal,mainChapters}=await import('../src/world/quests.ts');
+  const w=newWorld('normal'),p=w.progress;
+  for(const prior of mainChapters.slice(0,-1))p.quests[prior.id]='claimed';
+  p.visited=Object.keys(regions);
+  p.unfinishedSeas=['回风海'];
+  const finale=()=>questJournal(w).find(q=>q.id==='main-world')!;
+  assert.match(finale().goal,/逆浪.*通航/);
+  assert.match(finale().progress,/通航海区 25\/26/);
+  assert.match(counts(p),/通航海区 25\/26/);
+  p.unfinishedSeas=[];
+  assert.match(finale().progress,/通航海区 26\/26/);
+  assert.match(counts(p),/通航海区 26\/26/);
 });
 
 test('the main story uses permanent discoveries, and guides an established captain to the last real strait light',async()=>{

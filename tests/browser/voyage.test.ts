@@ -109,7 +109,7 @@ test('取件追踪、改选和取消不改任务，预报与实际出港风况�
   assert.ok((await page.innerText('#wind-heading')).startsWith(direction));
 });
 
-test('港口整备两次升舱后预报逐个更新达标航口，并提示剩余图页',async t=>{
+test('港口整备两次升舱后预报逐个解除舱容警告，并提示剩余图页',async t=>{
   const w=harbor('燕尾渡'),p=w.progress;
   for(const port of ['潮门港','北汊口','浮标站','镜湾港','礁南站','红树渡']){
     p.ports.push(port);p.visited.push(portLocation(port).region);
@@ -117,20 +117,37 @@ test('港口整备两次升舱后预报逐个更新达标航口，并提示剩�
   for(const exit of regions[w.ship.region].exits)observe(p,w.ship.region,exit.point);
   const page=await open(t,w);
   const forecast=page.locator('#departure-weather');
-  assert.match(await forecast.innerText(),/黑旗灯.*补给舱需 60 点.*36 点.*需升级/);
+  assert.match(await forecast.innerText(),/黑旗灯.*建议补给舱 60 点.*36 点.*危险/);
   assert.doesNotMatch(await forecast.innerText(),/黑帆海峡|长雷洋/);
   await page.click('#station-services');
   const guide=page.locator('#refit-hold li');
+  assert.match(await page.innerText('#refit-hold + p'),/下一步/);
   const coins=Number(await page.innerText('#coins'));
-  assert.match(await guide.filter({hasText:'回风海'}).innerText(),/120 点\s*回风海\s*待升级/);
+  assert.match(await guide.filter({hasText:'回风海'}).innerText(),/120 点\s*回风海\s*断粮危险/);
   await page.click('#upgrade');
-  assert.match(await forecast.innerText(),/黑旗灯.*补给舱需 60 点.*60 点.*已达标/);
-  assert.match(await forecast.innerText(),/雷鸣灯.*补给舱需 90 点.*60 点.*需升级/);
+  assert.match(await forecast.innerText(),/黑旗灯.*建议补给舱 60 点.*60 点.*达到建议值/);
+  assert.match(await forecast.innerText(),/雷鸣灯.*建议补给舱 90 点.*60 点.*危险/);
   await page.click('#upgrade');
-  assert.match(await forecast.innerText(),/雷鸣灯.*补给舱需 90 点.*90 点.*已达标/);
-  assert.match(await guide.filter({hasText:'长雷洋'}).innerText(),/90 点\s*长雷洋\s*已达标/);
+  assert.match(await forecast.innerText(),/雷鸣灯.*建议补给舱 90 点.*90 点.*达到建议值/);
+  assert.match(await guide.filter({hasText:'长雷洋'}).innerText(),/90 点\s*长雷洋\s*达到建议值/);
   assert.match(await page.innerText('#upgrade-terms'),/远航储粮架.*图页/);
   assert.equal(Number(await page.innerText('#coins')),coins-15);
+});
+
+test('友岛满级补给舱仍会收到余粮不足提醒，补给后再看预报',async t=>{
+  const w=harbor('弦月渡'),p=w.progress,s=w.ship,r=regions[s.region];
+  p.blueprints.push('deepHold');
+  s.tier=2;
+  const island=r.places.find(site=>site.id==='弦沙岛')!;
+  Object.assign(s,{phase:'ashore',berth:island.id,latch:island.id,point:[...island.point],supplies:90});
+  observe(p,s.region,s.point,20000);
+  const page=await open(t,w);
+  const forecast=page.locator('#forecast-hold');
+  assert.match(await forecast.innerText(),/帆羽灯.*余粮不足.*90 点/);
+  assert.doesNotMatch(await forecast.innerText(),/达到建议值|升级/);
+  await page.click('#station-services');
+  await page.click('#buy-supplies');
+  assert.match(await forecast.innerText(),/帆羽灯.*达到建议值/);
 });
 
 test('全球通航后能领帆、购买本地特供、查看世界总览与预约渡客',async t=>{

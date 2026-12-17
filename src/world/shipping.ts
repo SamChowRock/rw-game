@@ -1,3 +1,4 @@
+import { hasSailed } from './head-seas.ts';
 import { worldItems, type WorldItem } from '../game/campaign.ts';
 import { regions, village } from './atlas.ts';
 import { validItinerary } from './itineraries.ts';
@@ -56,7 +57,7 @@ export function shippingReport(p:Progress){
   const tally=routes.map(r=>service(p,r.ids));
   const count=service(p,allLights);
   return {routes:count.lit,links:tally.filter(r=>r.lit>=2).length,seas:tally.filter(r=>r.open).length,
-    groups:festivals(p).filter(f=>f.open).length,restored:count.open&&seas.every(r=>p.visited.includes(r.id))};
+    groups:festivals(p).filter(f=>f.open).length,restored:count.open&&seas.every(r=>hasSailed(p,r.id))};
 }
 export function restoreShipping(p:Progress,raw:unknown){
   delete p.trade;

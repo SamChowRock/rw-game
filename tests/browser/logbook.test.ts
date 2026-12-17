@@ -256,7 +256,7 @@ test('全亮的旧友岛档可在已亮航标抛锚复校，成功后等待抵�
   assert.match(await page.textContent('#trial-list')??'',/稳船点灯.*待抵港/);
 });
 
-test('霜桥港解缆前说明所需舱容，基础舱领取冰缝试航后留港整备',async t=>{
+test('霜桥港解缆前说明建议舱容，基础舱领取冰缝试航后仍可出航',async t=>{
   const w=harbor('霜桥港'),p=w.progress;
   p.quests['route-east']='claimed';
   p.firstPost={route:'north',collected:true};
@@ -264,14 +264,68 @@ test('霜桥港解缆前说明所需舱容，基础舱领取冰缝试航后留�
   const page=await open(t,w);
   await page.click('#action');
   assert.match(await page.innerText('#departure-quest'),/冰缝试航/);
-  assert.match(await page.innerText('#departure-detail'),/补给舱.*60.*当前 36/);
-  assert.match(await page.innerText('#depart-with-quest'),/留港整备/);
+  assert.match(await page.innerText('#departure-detail'),/60/);
+  assert.match(await page.innerText('#depart-with-quest'),/领取主线并出航/);
   await page.click('#depart-with-quest');
   await page.click('#quest-next');
   await page.click('#quest-next');
   await page.locator('#quest-dialog').waitFor({state:'hidden'});
-  assert.equal(await page.getAttribute('#scene','data-phase'),'port');
-  assert.match(await page.innerText('#quest-hint'),/补给舱.*60.*港口整备/);
+  assert.equal(await page.getAttribute('#scene','data-phase'),'sailing');
+  assert.match(await page.innerText('#supplies'),/\/36$/);
+});
+
+test('低舱容手动穿峡时停在本侧，失焦、按键和候时都不能代替下一步',async t=>{
+  const w=harbor('弦月渡'),{ship:s,progress:p}=w;
+  s.tier=2;
+  for(const id of ['main-inner','main-four','main-far',...outerChapters.slice(0,18).map(c=>c.id)])p.quests[id]='claimed';
+  p.lights['帆羽灯']='lit';
+  creditQuestRewards(w);
+  assert.ok(depart(w));
+  const [x,y]=regions[s.region].exits.find(e=>e.to==='回风海')!.point;
+  Object.assign(s,{phase:'ashore',berth:'弦沙岛',latch:'弦沙岛',point:[x-12,y],
+    seed:20,heading:0,supplies:6,anchorUntil:60000,loadout:['waterBag',null]});
+  s.inventory.waterBag=1;
+  const page=await open(t,w,true);
+  await page.click('#action');
+  await page.click('#action');
+  await page.keyboard.down('ArrowRight');
+  await page.clock.fastForward(3500);
+  const warning=page.locator('#passage-dialog');
+  assert.ok(await warning.isVisible());
+  assert.equal(await page.getAttribute('#scene','data-phase'),'paused');
+  assert.equal(await page.innerText('#map-title'),'月牙环礁');
+  assert.ok(await page.isHidden('#overlay'));
+  assert.match(await warning.innerText(),/90/);
+  assert.match(await warning.innerText(),/120/);
+  const supplies=await page.innerText('#supplies');
+  for(const key of ['Escape','p','Space','Enter','m','j','b','Shift+1'])await page.keyboard.press(key);
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+  await page.clock.fastForward(60000);
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await page.clock.fastForward(30000);
+  await page.keyboard.up('ArrowRight');
+  assert.ok(await warning.isVisible());
+  assert.equal(await page.innerText('#supplies'),supplies);
+  assert.equal(await page.innerText('#map-title'),'月牙环礁');
+  await warning.getByRole('button',{name:'下一步',exact:true}).click();
+  assert.ok(await warning.isHidden());
+  assert.equal(await page.getAttribute('#scene','data-phase'),'sailing');
+  assert.match(await page.innerText('#map-title'),/^回风海/);
+  assert.match(await page.innerText('#head-sea'),/逆浪.*单位.*点/);
+  assert.ok(await page.isDisabled('#use-0'));
+  await page.keyboard.down('ArrowDown');
+  await page.clock.fastForward(600);
+  await page.keyboard.up('ArrowDown');
+  assert.match(await page.innerText('#supply-help'),/逆浪/);
+  assert.doesNotMatch(await page.innerText('#supply-help'),/按 F|可补|Shift/);
+  const estimate=await page.innerText('#supply-time');
+  assert.ok(Number(estimate.match(/\d+/)![0])<15,estimate);
+  await page.keyboard.press('m');
+  assert.match(await page.textContent('#atlas-region option[value="回风海"]')??'',/回风海.*未穿过逆浪/);
+  await page.keyboard.press('m');
+  await page.keyboard.press('p');
+  assert.ok(await page.isVisible('#overlay'));
+  assert.ok(await warning.isHidden());
 });
 
 test('浪齿接班从解缆提醒领取时，背包有锤未装就留港整备',async t=>{
@@ -323,9 +377,8 @@ test('在浪齿埠从解缆提醒补领已完成的浪齿接班，留港交付�
   assert.equal(await page.getAttribute('#scene','data-phase'),'port');
 });
 
-test('巡航在浪齿埠封港礁前暂停，继续后能破礁并重新巡航进港',async t=>{
+function reefCruise(){
   const w=harbor('鹰嘴渡'),{ship:s,progress:p}=w;
-  s.tier=1;
   const {region,place}=portLocation('浪齿埠');
   p.quests['route-east']='claimed';
   p.firstPost={route:'south',collected:true};
@@ -341,6 +394,27 @@ test('巡航在浪齿埠封港礁前暂停，继续后能破礁并重新巡航�
   for(const id of [s.region,region])observe(p,id,[0,0],30000);
   const marker=addMarker(p,region,place.point,'浪齿埠')!;
   setDestination(p,marker.id);
+  return w;
+}
+
+test('基础舱可按已测航路巡航至险海入口，在入境提醒选择暂不进入',async t=>{
+  const page=await open(t,reefCruise(),true);
+  await page.click('#action');
+  await page.keyboard.press('Shift+1');
+  assert.match(await page.innerText('#steering-mode'),/自动巡航/);
+  await page.clock.fastForward(120000);
+  assert.ok(await page.isVisible('#passage-dialog'));
+  assert.equal(await page.innerText('#map-title'),'风剪海峡');
+  await page.click('#passage-back');
+  assert.ok(await page.isHidden('#passage-dialog'));
+  assert.equal(await page.getAttribute('#scene','data-phase'),'sailing');
+  assert.doesNotMatch(await page.innerText('#steering-mode'),/自动巡航/);
+  assert.equal(await page.innerText('#map-title'),'风剪海峡');
+});
+
+test('巡航在浪齿埠封港礁前暂停，继续后能破礁并重新巡航进港',async t=>{
+  const w=reefCruise(),{region,place}=portLocation('浪齿埠');
+  w.ship.tier=1;w.ship.supplies=60;
   const page=await open(t,w,true);
   await page.keyboard.press('m');
   await page.selectOption('#atlas-region',region);

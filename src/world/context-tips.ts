@@ -27,7 +27,7 @@ export function contextTip(w:World,conditions:Conditions,eligible:(id:string)=>b
     if(island&&!w.progress.pilotLessons?.['island-land']&&!w.progress.pilotLessons?.['island-services']&&eligible('island-moor'))
       return {id:'island-moor',target:'moor',speech:island.name+'的青绿双尾旗是友岛的标记。点「靠泊」系缆，登岛就能存档。'};
     if(s.supplies<=lowSupplies&&eligible('low-supplies'))
-      return {id:'low-supplies',speech:'余粮只剩 '+s.supplies+' 点。找缠白带的补给桶，靠近按 F 打捞，或驶回正式港免费补满。'};
+      return {id:'low-supplies',speech:s.voyage.headSea?'逆浪中无法补给，尽量少横移。可掉头沿原路返航。':'余粮只剩 '+s.supplies+' 点。找缠白带的补给桶，靠近按 F 打捞，或驶回正式港免费补满。'};
     if(conditions.offCourse&&eligible('off-course')){
       const nearest:Point=[...s.point];
       routeDistance(regions[s.region],s.point,nearest);

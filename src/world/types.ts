@@ -67,6 +67,8 @@ export interface Progress {
   postReminderSeen?:true;
   sightings:Sighting[];
   lights:Record<string,Rating>; won:boolean; charts:Record<string,Survey>;
+  // Crossing a mouth reveals the sea before the ship clears its first wave band.
+  unfinishedSeas?:string[];
   harborReefCleared?:true;
   originalWorldVictory?:'earned'|'claimed';
   markers:Marker[]; destination:string|null;
@@ -102,6 +104,8 @@ export interface Voyage {
   reefImpact?:{at:number; damage:number; lit:boolean};
   grappleMarker?:{region:string; origin:Point; target:Point; until:number};
   sounding?:{region:string; origin:Point; heading:number; reefIds:string[]; until:number};
+  pendingMouth?:string;
+  headSea?:string;
   stormPassages?:number;
   keeper?:{stage:'aboard'|'atLamp'; since:number};
   mailPort?:string;

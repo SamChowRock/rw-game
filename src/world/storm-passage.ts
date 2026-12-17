@@ -3,7 +3,6 @@ import { mixWindSeed } from '../game/wind.ts';
 import { distance, regions, village, westBayLamp } from './atlas.ts';
 import { hazardousSeas } from './hazardous-seas.ts';
 import { litTideGate } from './lighthouse.ts';
-import { holdShortfall } from './ship-upgrades.ts';
 import type { Exit, Ship, World } from './types.ts';
 import { windAt } from './wind.ts';
 
@@ -47,8 +46,6 @@ function mouthId(s:Ship,mouth:Exit){
 
 export function braceForPassage(w:World){
   const s=w.ship,approach=nearbyPassage(w);
-  const shortage=approach&&holdShortfall(w,approach.mouth.to);
-  if(shortage){s.message=shortage;return false;}
   if(!approach||!stormPassageRisk(w,approach.mouth)){
     s.message='驶近出现暴雨警报的峡口后可压舱。';
     return false;

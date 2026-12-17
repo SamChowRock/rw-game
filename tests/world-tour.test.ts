@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {worldGearTuning} from '../src/game/campaign.ts';
 import {bearing,distance,harborReef,landAt,lampBranch,portLocation,reefAt,regions,routeDistance,village} from '../src/world/atlas.ts';
 import {board,castOff,depart,fit,goAshore,mail,newWorld,upgrade} from '../src/world/harbor.ts';
 import {breakableReef,cast,flash as signalLamp,moor,nearbyBeacon,steer,step as advance} from '../src/world/sailing.ts';
@@ -133,10 +134,16 @@ for(const difficulty of ['easy','normal','hard'] as const)test(difficulty+' capt
       assert.ok(buyAtShop(w,'page:deepHold'),s.message);
     }
     if(w.progress.quests['main-first']==='claimed'&&!w.progress.lights['双帆灯'])assert.ok(fit(w,0,'turtle'));
-    if(w.progress.quests['main-inner']==='claimed')assert.ok(fit(w,0,s.inventory.turtle?'turtle':'sailfish'));
-    if(w.progress.quests['main-shoal-marks']==='claimed'&&!harborReefOpen(w.progress))assert.ok(fit(w,0,'breaker'));
-    if(w.progress.quests['main-thunder']==='claimed'&&!w.progress.lights[chargedBeacon])assert.ok(fit(w,1,'ray'));
-    else if(w.progress.quests['main-inner']==='claimed')assert.ok(fit(w,1,'sailfish'));
+    if(w.progress.quests['main-inner']==='claimed'){
+      // Release any spare sails before assigning the next pair of slots.
+      if(s.slotReserves[1])assert.ok(fit(w,1,null));
+      const ice=s.lastPort==='霜桥港'&&w.progress.quests['main-ice']==='active';
+      const reef=w.progress.quests['main-shoal-marks']==='claimed'&&!harborReefOpen(w.progress);
+      if(ice)assert.ok(buyAtShop(w,'gear:waterBag'),s.message);
+      assert.ok(fit(w,0,ice?'waterBag':reef?'breaker':s.inventory.turtle?'turtle':'sailfish'));
+      if(w.progress.quests['main-thunder']==='claimed'&&!w.progress.lights[chargedBeacon])assert.ok(fit(w,1,'ray'));
+      else assert.ok(fit(w,1,'sailfish',ice||reef?2:1));
+    }
     assert.ok(depart(w));departures++;
     s.seed=difficulty==='hard'?(hardForecasts[departures]??seed):seed;
   }
@@ -146,6 +153,9 @@ for(const difficulty of ['easy','normal','hard'] as const)test(difficulty+' capt
       if(done())return;
       if(s.phase==='moored')assert.ok(castOff(w));
       assert.equal(s.phase,'sailing',context+' '+s.region+' '+s.point+' '+s.message);
+      // Top up on the approach to the ice passage, before the waves stop collection.
+      if(s.loadout[0]==='waterBag'&&!s.voyage.headSea&&shipLimit(w,'supplies')-s.supplies>=worldGearTuning.waterBag.storm)
+        assert.ok(use(0));
       const nearby=passageCue(w);
       if(s.supplies<=lowSupplies&&nearby?.ready&&nearby.event.kind==='supplyBarrel')assert.ok(usePassageFind(w));
       const incoming=batteryShot(w);
@@ -331,6 +341,7 @@ for(const difficulty of ['easy','normal','hard'] as const)test(difficulty+' capt
   }
   assert.equal(s.phase,'sailing');
   assert.ok(w.progress.won);assert.ok(victory);
+  assert.deepEqual(w.progress.unfinishedSeas??[],[]);
   assert.equal(w.progress.visited.filter(id=>id!==village).length,oceanRegions.length);
   assert.equal(Object.keys(w.progress.lights).filter(id=>id!=='湾口灯').length,oceanLights.length);
   const finalPort=regions[s.region].places.filter(p=>p.kind==='port').reduce((a,b)=>distance(s.point,a.point)<distance(s.point,b.point)?a:b);

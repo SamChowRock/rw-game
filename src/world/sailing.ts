@@ -1,3 +1,4 @@
+import { entryInset, headSea, headSeaCost, headSeaDepth, unitsPerSupply } from './head-seas.ts';
 import { damageHull } from './hull-damage.ts';
 import { canRecalibrate, recordTrial, supplyRate } from './logbook.ts';
 export { supplyRate } from './logbook.ts';
@@ -29,7 +30,7 @@ import { bearingDegrees, compassName, sailingTime } from './labels.ts';
 import { advanceMotion, advanceTack, cruiseHeading, openWaterMotion, recordCoastalMotion, resetTack, seaBrakeActive, windAt, windFor, windMotion } from './wind.ts';
 export { offRoute } from './lighthouse.ts';
 export { seaBrakeActive, windFor } from './wind.ts';
-import type { Exit, Place, Point, Region, Ship, World } from './types.ts';
+import type { Exit, Place, Point, Region, Ship, TideGate, World } from './types.ts';
 
 const westBayRafts=regions[village].places.filter(place=>place.kind==='raft');
 const unique=(ids:string[],id:string)=>{if(!ids.includes(id)) ids.push(id);};
@@ -362,6 +363,7 @@ export function cast(w:World,slot:ShipSlot) {
 }
 
 export function gearMotionBlock(s:Ship,id:Gear){
+  if(s.voyage.headSea&&id==='waterBag')return '逆浪中无法集雨';
   if(seaBrakeActive(s)&&(id==='sailfish'||id==='aboutFace'||id==='cruise'||id==='windlass'))return '请先收锚';
   if((id==='sailfish'||id==='aboutFace'||id==='seaBrake')&&trappedNet(s))return '脱网后可用';
   return '';
@@ -404,9 +406,6 @@ function activate(w:World,...[id,slot]:[Gear,ShipSlot]|['aboutFace']){
       if(status==='clearing'){s.message=reefInstructions(w);return false;}
       const plotted=marker&&knownRoute(w.progress,s.region,s.point,marker);
       if(status==='approach'&&!plotted){s.message='通往封港礁的航路尚未测通。';return false;}
-      const nextSea=plotted?.find(leg=>leg.region!==s.region);
-      const shortage=nextSea&&holdShortfall(w,nextSea.region);
-      if(shortage){s.message='巡航无法通过下一处航口。'+shortage;return false;}
       const path=plotted??followNearbyRoute(s);
       if(!path?.length){s.message='靠近可从水面接入的航线（'+routeRadius+' 单位内）即可巡航。';return false;}
       s.cruise=path;s.helm=null;delete s.voyage.trim;
@@ -561,7 +560,7 @@ function cross(w:World,e:Exit,opposite:Exit) {
   const [nx,ny]=opposite.normal;
   const rotate=Math.atan2(-ny,-nx)-Math.atan2(e.normal[1],e.normal[0]);
   const lateral=along(s.point,e.point,[-e.normal[1],e.normal[0]]);
-  s.point=[opposite.point[0]-nx*8+ny*lateral,opposite.point[1]-ny*8-nx*lateral];
+  s.point=[opposite.point[0]-nx*entryInset+ny*lateral,opposite.point[1]-ny*entryInset-nx*lateral];
   if(s.cruise) {
     while(s.cruise.length && s.cruise[0].region===s.region) s.cruise.shift();
     if(s.cruise[0]?.region===e.to && distance(s.cruise[0].point,opposite.point)<1) s.cruise.shift();
@@ -585,6 +584,10 @@ function cross(w:World,e:Exit,opposite:Exit) {
   // The bow follows the channel turn. A held compass command keeps its geographic bearing.
   delete s.voyage.pirateShells;
   s.contact=null;s.pirates=[];s.enemyId=null;s.shots=[];s.net=null;s.latch=null;s.voyage.struck=null;s.berthMs=0;
+  if(unitsPerSupply(e.to)){
+    s.voyage.headSea=opposite.id;
+    if(!w.progress.visited.includes(e.to))(w.progress.unfinishedSeas??=[]).push(e.to);
+  }else delete s.voyage.headSea;
   unique(w.progress.visited,e.to);unique(w.progress.crossings,e.id);
   if(w.progress.lights[e.id]) unique(s.voyage.crossedLit,e.id);
   recordIslandQuest(w,'cross',e.id);
@@ -796,7 +799,9 @@ function sail(w:World,dt:number) {
     s.message='定点锚已自动收起，可重新掌舵。';
   }
   const offCourse=offRoute(r,s.point,w.progress.lights);
-  const used=s.used+suppliesUsed(w,start,s.point,dt,offCourse);
+  const waves=headSea(s);
+  const extra=waves?headSeaCost(waves.mouth,waves.units,start,s.point):0;
+  const used=s.used+suppliesUsed(w,start,s.point,dt,offCourse)+extra;
   const spent=Math.floor(used+1e-10);
   s.used=used-spent<1e-10?0:used-spent;s.supplies=Math.max(0,s.supplies-spent);
   applyFog(w,s.point);
@@ -807,11 +812,21 @@ function sail(w:World,dt:number) {
   if(s.supplies && s.hp)advancePassage(w,r,start,dt);
   if(s.voyage.trim&&trappedNet(s))resetTack(s);
   if(!s.supplies || !s.hp) {
-    const reason=!s.supplies?(trappedNet(s)?s.message:'')+'补给耗尽，船只迷航。':s.message+'邮船迷航。';
+    const exhausted=waves?'逆浪中补给耗尽，船只迷航。'+(holdShortfall(w,s.region)||'下次请备足补给，尽量直穿浪区。'):'补给耗尽，船只迷航。';
+    const reason=!s.supplies?(trappedNet(s)?s.message:'')+exhausted:s.message+'邮船迷航。';
     lose(w,reason);return;
   }
   advanceSeaMonster(s,r,offCourse,previous,wind.bearing,groundVelocity);
   if(!s.hp){lose(w,'海怪撞破船体，邮船迷航。');return;}
+  if(waves&&waves.remaining<=0){
+    delete s.voyage.headSea;
+    const unfinished=w.progress.unfinishedSeas;
+    if(unfinished?.includes(s.region)){
+      w.progress.unfinishedSeas=unfinished.filter(id=>id!==s.region);
+      s.message='已驶出逆浪区，'+s.region+'通航！';
+      checkVictory(w);
+    }else s.message='已驶出逆浪区，可以正常补给。';
+  }
   advanceRequests(w,dt,!exit&&distance(start,s.point)>0);
   if(exit) {
     const shortage=holdShortfall(w,exit.to);
@@ -819,34 +834,12 @@ function sail(w:World,dt:number) {
       s.cruise=null;
       s.message='外海尚未开放。请在正式港交付主线「湾口试航」后再通航。';
     } else if(shortage){
-      // Keep the helm and turn rate so a ship pressed against the mouth can turn back.
-      s.cruise=null;
-      s.voyage.velocity=groundVelocity;
-      s.message='暂不能通过航口。'+shortage;
+      s.voyage.pendingMouth=exit.id;
+      s.resume='sailing';s.phase='paused';
+      s.message='入境前暂停。'+shortage;
+      return;
     } else {
-      const risk=stormPassageRisk(w,exit);
-      if(risk&&passageBraced(s,exit))recordTrial(w,'storm');
-      const damage=damageHull(s,stormWaveDamage(s,exit,risk));
-      const wave=damage?'峡口巨浪击中邮船，船体损失 '+damage+' 点。':'平安穿过暴雨中的峡口。';
-      if(!s.hp){lose(w,wave+'邮船沉没。');return;}
-      const permit=dangerousSeaClearance(w.progress,exit.to);
-      let entryHit='';
-      if(permit&&!permit.cleared){
-        entryHit='尚无通行许可，入境损失 '+hazardousEntryDamage+' 点船体。';
-        damageHull(s,hazardousEntryDamage);
-        if(!s.hp){lose(w,(damage?wave:'')+entryHit+'邮船沉没。');return;}
-      }
-      const other=regions[exit.to];
-      const opposite=atGate?other.tideGate!.mouth:other.exits.find(e=>e.to===r.id&&e.id===exit.id)!;
-      if(atGate)observe(w.progress,r.id,s.point);
-      cross(w,exit,opposite);applyFog(w,s.point);
-      observe(w.progress,s.region,s.point);
-      if(atGate)recordTideGate(w,r.id,gate);
-      if(risk)s.message+=' '+wave;
-      if(entryHit)s.message+=' '+entryHit;
-      const hazard=hazardousSeas[exit.to];
-      if(hazard)s.message+=' '+hazard.advice;
-      if(!s.hp) lose(w,'驶入未散的海峡浓雾。');
+      passMouth(w,exit,atGate?gate:undefined);
       return;
     }
   }
@@ -864,6 +857,76 @@ function sail(w:World,dt:number) {
     if(p?.kind!=='port') berth(w,land,p);
   } else if(boundary && !exit&&!atGate) berth(w,'中立外岸');
 }
+// Both ordinary crossings and confirmed crossings settle the same risks, exactly once.
+function passMouth(w:World,exit:Exit,gate?:TideGate){
+  const s=w.ship,r=regionOf(w);
+  const risk=stormPassageRisk(w,exit);
+  if(risk&&passageBraced(s,exit))recordTrial(w,'storm');
+  const damage=damageHull(s,stormWaveDamage(s,exit,risk));
+  const wave=damage?'峡口巨浪击中邮船，船体损失 '+damage+' 点。':'平安穿过暴雨中的峡口。';
+  if(!s.hp){lose(w,wave+'邮船沉没。');return;}
+  const permit=dangerousSeaClearance(w.progress,exit.to);
+  let entryHit='';
+  if(permit&&!permit.cleared){
+    entryHit='尚无通行许可，入境损失 '+hazardousEntryDamage+' 点船体。';
+    damageHull(s,hazardousEntryDamage);
+    if(!s.hp){lose(w,(damage?wave:'')+entryHit+'邮船沉没。');return;}
+  }
+  const other=regions[exit.to];
+  const opposite=gate?other.tideGate!.mouth:other.exits.find(e=>e.to===r.id&&e.id===exit.id)!;
+  if(gate)observe(w.progress,r.id,s.point);
+  cross(w,exit,opposite);applyFog(w,s.point);
+  observe(w.progress,s.region,s.point);
+  if(gate)recordTideGate(w,r.id,gate);
+  if(risk)s.message+=' '+wave;
+  if(entryHit)s.message+=' '+entryHit;
+  const hazard=hazardousSeas[exit.to];
+  if(hazard)s.message+=' '+hazard.advice;
+  if(!s.hp) lose(w,'驶入未散的海峡浓雾。');
+}
+
+function waitingAt(w:World){
+  const s=w.ship;
+  if(s.phase!=='paused'||!s.voyage.pendingMouth)return;
+  return regionOf(w).exits.find(exit=>exit.id===s.voyage.pendingMouth);
+}
+export function pendingPassage(w:World){
+  const exit=waitingAt(w);
+  if(!exit)return;
+  const {ship:s,progress:p}=w,units=unitsPerSupply(exit.to);
+  const permit=dangerousSeaClearance(p,exit.to),risk=stormPassageRisk(w,exit);
+  const weather=risk?'峡口遇浪风险 '+risk+'%。':'';
+  const entry=permit&&!permit.cleared?'尚无许可，入境扣 '+hazardousEntryDamage+' 点船体'+
+    (s.hp<=hazardousEntryDamage?'，当前船体会沉没。':'。'):'';
+  const title=exit.id+'航口 · '+(p.visited.includes(exit.to)?exit.to:'前方险海');
+  const detail=holdShortfall(w,exit.to)+'入海后有 '+headSeaDepth+' 单位逆浪，直穿至少额外消耗 '+headSeaDepth/units+
+    ' 点补给。船上只剩 '+s.supplies+' 点，浪中无法补给。'+weather+entry;
+  return {title,detail};
+}
+export function confirmPassage(w:World){
+  const exit=waitingAt(w);
+  if(!exit)return false;
+  delete w.ship.voyage.pendingMouth;
+  w.ship.phase='sailing';
+  passMouth(w,exit);
+  return true;
+}
+export function cancelPassage(w:World){
+  const exit=waitingAt(w);
+  if(!exit)return false;
+  const s=w.ship,[nx,ny]=exit.normal;
+  delete s.voyage.pendingMouth;
+  delete s.voyage.turnabout;
+  s.cruise=null;s.helm=null;s.yaw=0;s.speed=0;s.voyage.velocity=[0,0];
+  // Cancelling a return between two rough seas must not skip part of the wave band.
+  const inset=s.voyage.headSea===exit.id?entryInset:24;
+  s.point=[s.point[0]-nx*inset,s.point[1]-ny*inset];
+  s.heading=Math.atan2(-ny,-nx);
+  s.phase='sailing';
+  s.message='已调转船头，仍在'+s.region+'。可返港整备。';
+  return true;
+}
+
 export function step(w:World,ms:number) {
   if(!Number.isFinite(ms) || ms<=0) return;
   while(ms>0) {

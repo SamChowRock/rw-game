@@ -137,20 +137,54 @@ test('封港礁详情按缺锤、未装和冷却分别给出指引',()=>{
   assert.doesNotMatch(alerts(w).report,/补领/);
 });
 
-test('致命航口在左上直接标明风险，许可条件保留在详情中',()=>{
+test('舱容危险提示不会遮住无证入境致命警报，许可条件保留在详情中',()=>{
   const w=newWorld('normal');
   depart(w);
   const r=Object.values(regions).find(region=>region.exits.some(exit=>exit.to==='裂冰峡'))!;
   const mouth=r.exits.find(exit=>exit.to==='裂冰峡')!;
   Object.assign(w.ship,{region:r.id,point:mouth.point,hp:12,seed:1});
-  const blocked=alerts(w);
-  assert.ok(blocked.critical);
-  assert.match(blocked.summary,/补给舱.*60/);
-  assert.match(blocked.report,/当前 36.*港口整备/);
-  assert.doesNotMatch(blocked.summary,/将沉没|遇浪风险/);
+  const risk=alerts(w);
+  assert.ok(risk.critical);
+  assert.match(risk.summary,/建议补给舱 60/);
+  assert.match(risk.report,/当前 36.*港口整备/);
+  assert.match(risk.report,/下一步/);
+  assert.match(risk.summary,/入境船体 −12，将沉没/);
+  assert.match(risk.report,/第 8 章/);
   w.ship.tier=1;
   const result=alerts(w);
   assert.ok(result.critical);
   assert.match(result.summary,/入境船体 −12，将沉没/);
   assert.match(result.report,/第 8 章/);
+  assert.doesNotMatch(result.report,/下一步/);
+});
+
+test('舱容偏小时仍提示峡口暴雨和入境许可',()=>{
+  const w=newWorld('normal');
+  depart(w);
+  w.progress.quests['main-swallow']='claimed';
+  const mouth=regions['长雷洋'].exits.find(e=>e.to==='黑帆海峡')!;
+  Object.assign(w.ship,{region:'长雷洋',point:mouth.point});
+  const result=alerts(w);
+  assert.ok(result.critical);
+  assert.match(result.summary,/遇浪风险/);
+  assert.match(result.report,/已获通行许可/);
+  assert.match(result.report,/建议补给舱 60 点/);
+  assert.doesNotMatch(result.summary+result.report,/暂不能通行/);
+});
+
+test('海上满级舱余粮只够抵消逆浪时提醒补粮，避免误报升舱或暂停',()=>{
+  const w=newWorld('normal');
+  w.ship.tier=2;
+  w.progress.blueprints.push('deepHold');
+  w.progress.quests['main-return-lamps']='claimed';
+  depart(w);
+  const mouth=regions['月牙环礁'].exits.find(e=>e.to==='回风海')!;
+  Object.assign(w.ship,{region:'月牙环礁',point:mouth.point,supplies:90});
+  const result=alerts(w);
+  assert.ok(result.critical);
+  assert.match(result.summary,/余粮不足/);
+  assert.match(result.report,/余粮不足.*90 点/);
+  assert.doesNotMatch(result.report,/升级|下一步/);
+  w.ship.supplies=120;
+  assert.doesNotMatch(alerts(w).summary,/余粮不足/);
 });

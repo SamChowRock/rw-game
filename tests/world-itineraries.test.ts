@@ -136,3 +136,15 @@ test('finale prioritizes nearby dark lights from either shore, groups local lead
   delete p.lights['落霞灯'];
   assert.match(finaleLead(w).hint,/落霞灯.*新海区/);
 });
+
+test('只探过入口的险海仍有终章指引，出港能找到航口，入境后引导直穿',()=>{
+  const w=journey('main-world'),p=w.progress;
+  p.visited=oceanRegions.map(r=>r.id);
+  for(const id of oceanLights)p.lights[id]='lit';
+  p.unfinishedSeas=['回风海'];
+  port(w,'月牙环礁');
+  assert.equal(finaleLead(w).nextStop,'帆羽灯');
+  assert.match(finaleLead(w).hint,/逆浪/);
+  w.ship.region='回风海';w.ship.voyage.headSea='帆羽灯';
+  assert.match(finaleLead(w).hint,/逆浪/);
+});

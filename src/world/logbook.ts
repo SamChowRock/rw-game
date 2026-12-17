@@ -31,14 +31,14 @@ export function clockText(ms:number){
 }
 
 export const supplyRate=(aboard:number,offCourse:boolean)=>(1+aboard*.5)*(offCourse?2:1);
-export function supplyProjection(w:World,seconds:number,afterPort=false){
+export function supplyProjection(w:World,seconds:number,afterPort=false,waveCost=0){
   const s=w.ship;
   // At a formal port the crew disembarks and the full hold starts with no fractional debt.
   const crew=afterPort?0:s.phase==='port'?s.voyage.requests?.ferry??0:s.aboard+Number(!!s.voyage.towedSurvivor);
   // Zero supplies loses the voyage before the harbor can receive the ship.
-  const spent=seconds*supplyRate(crew,false)/10;
+  const spent=seconds*supplyRate(crew,false)/10+waveCost;
   const reserve=(afterPort?shipLimit(w,'supplies'):s.supplies)-Math.floor((afterPort?0:s.used)+spent+1e-10);
-  const text='预计耗粮 '+Number(spent.toFixed(1))+' 点 · '+(reserve>0?'余 '+reserve+' 点':'还差 '+(1-reserve)+' 点');
+  const text='预计耗粮 '+Number(spent.toFixed(1))+' 点'+(waveCost?'（含逆浪 '+Number(waveCost.toFixed(1))+' 点）':'')+' · '+(reserve>0?'余 '+reserve+' 点':'还差 '+(1-reserve)+' 点');
   return {text,shortage:reserve<=0};
 }
 

@@ -1,3 +1,4 @@
+import { unitsPerSupply } from './head-seas.ts';
 import { aids, gear, isAid, isConsumable, slots, skillIds, worldGearTuning, worldItemIds, type Skill } from '../game/campaign.ts';
 import { isDifficulty, type Difficulty } from '../game/game.ts';
 import { packedInventory, readIslandCheckpoint, decodeLogbook } from '../game/save.ts';
@@ -73,6 +74,8 @@ function restorePassage(w:World) {
   // Only ports and moored islands can be restored. Neither retains motion.
   delete voyage.velocity;
   delete voyage.trim;
+  delete voyage.headSea;
+  delete voyage.pendingMouth;
   delete voyage.seaBrakeUntil;
   if(passage===undefined)return;
   const r=regions[region];
@@ -315,6 +318,9 @@ function parseWorld(raw:string|null):World|null {
     p.blueprints=Array.isArray(p.blueprints)?[...new Set(p.blueprints.filter(isBlueprint))]:[];
     p.aids=[...new Set(p.aids)];
     if(p.harborReefCleared!==true)delete p.harborReefCleared;
+    if(Array.isArray(p.unfinishedSeas)){
+      p.unfinishedSeas=p.visited.filter(id=>unitsPerSupply(id)&&p.unfinishedSeas!.includes(id));
+    }else delete p.unfinishedSeas;
     restoreOldPatrols(w.ship);
     if(object(w.ship.inventory)&&w.ship.inventory.waterBag===undefined)w.ship.inventory.waterBag=0;
     if(!validShip(w))return null;

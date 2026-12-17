@@ -62,7 +62,7 @@ function nextOffer(w:World,roll:number):Offer|undefined{
       center[1]=hidden[1]+(p[1]-hidden[1])/3;
     }
     if(free)jobs.push({kind:'letter',point:hidden,center});
-    jobs.push({kind:'chart',point:hidden,center});
+    if(!s.voyage.headSea)jobs.push({kind:'chart',point:hidden,center});
   }
   return {point:p,until:s.voyage.ms+offerTime,job:jobs[mixWindSeed(roll^0x28f8)%jobs.length]};
 }

@@ -8,7 +8,7 @@ import { islandQuests } from './island-quests.ts';
 import { firstPostChapter, selectedPostRoute } from './post.ts';
 import { placeName, sealHints, seals } from './labels.ts';
 import { isChartCommissionLocked, questTitle } from './quests.ts';
-import { blueprintEffect, blueprintIds, blueprints, claimedQuestReward, fastSail, hasCalledAtSea, hasFitting, hasPage, requiredHold, shipLimit, supplyOffer, upgradeTracks, type Blueprint, type UpgradeTrack } from './ship-upgrades.ts';
+import { blueprintEffect, blueprintIds, blueprints, claimedQuestReward, fastSail, hasCalledAtSea, hasFitting, hasPage, recommendedHold, shipLimit, supplyOffer, upgradeTracks, type Blueprint, type UpgradeTrack } from './ship-upgrades.ts';
 import { pageShops } from './shop-stock.ts';
 import { createShopView } from './shop-view.ts';
 import type { World } from './types.ts';
@@ -59,13 +59,13 @@ export function dockControls(act:(command:Command)=>void){
     row.append(name,capacity,plans);el('refit-stats').append(row);
     return {track,capacity,plans,ids:blueprintIds.filter(id=>blueprints[id].track===track)};
   });
-  const gates=upgradeTracks.supplies.limits.slice(1).map(required=>{
-    const seas=Object.keys(regions).filter(id=>requiredHold(id)===required);
+  const holdAdvice=upgradeTracks.supplies.limits.slice(1).map(recommended=>{
+    const seas=Object.keys(regions).filter(id=>recommendedHold(id)===recommended);
     const row=document.createElement('li'),limit=document.createElement('b'),status=document.createElement('span');
-    limit.textContent=required+' 点';
+    limit.textContent=recommended+' 点';
     row.append(limit,seas.join('、'),status);
     el('refit-hold').append(row);
-    return {required,status};
+    return {recommended,status};
   });
   const mailButtons=Object.entries(islandMail).map(([to,letter])=>{
     const b=document.createElement('button');
@@ -106,9 +106,9 @@ export function dockControls(act:(command:Command)=>void){
       showBlueprint(w,plan.value as Blueprint);
       const capacity=shipLimit(w,'supplies');
       write('hold-capacity',capacity+' 点');
-      for(const {required,status} of gates){
-        status.textContent=capacity>=required?'已达标':'待升级';
-        status.classList.toggle('short',capacity<required);
+      for(const {recommended,status} of holdAdvice){
+        status.textContent=capacity>=recommended?'达到建议值':'断粮危险';
+        status.classList.toggle('short',capacity<recommended);
       }
       const offer=supplyOffer(w);
       write('upgrade',offer?'加装'+blueprints[offer.id].name+'（'+offer.price+' 金币）':'粮柜与桶架均已安装');

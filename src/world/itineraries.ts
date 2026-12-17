@@ -1,3 +1,4 @@
+import { hasSailed } from './head-seas.ts';
 import { distance, lampBranch, regions, village } from './atlas.ts';
 import type { Exit, Point, Progress, Region, World } from './types.ts';
 
@@ -142,6 +143,7 @@ function trunk(r:Region,e:Exit) {
 interface Lead {cost:number; sea:string; entrance:string; nextStop:string; hint:string}
 export function finaleLead({ship:s,progress:p}:World){
   if(p.won)return {hint:'全球航运已恢复，打开世界总览查看航网和分区庆典。'};
+  if(p.unfinishedSeas?.includes(s.region))return {hint:'沿主航道驶出逆浪区，完成'+s.region+'通航。'};
   const best=new Map<string,number>([[s.region,0]]);
   const pending=[{sea:s.region,cost:0,via:''}];
   const targets:Lead[]=[];
@@ -162,8 +164,9 @@ export function finaleLead({ship:s,progress:p}:World){
         targets.push({sea,entrance:e.id,nextStop,cost:reach,hint:prefix+'从'+sea+'的'+e.id+'航口进湾点灯。'+
           (p.visited.includes(e.to)?'':'点亮后穿峡，可同时发现新海区。')});
       }
-      if(!p.visited.includes(e.to)){
-        if(p.lights[e.id])targets.push({sea,entrance:e.id,nextStop,cost:approach,hint:prefix+'从'+sea+'经'+e.id+'航口驶入相邻海区。'});
+      if(!hasSailed(p,e.to)){
+        const goal=p.visited.includes(e.to)?'进入'+e.to+'，再穿过逆浪区。':'驶入相邻海区。';
+        if(p.lights[e.id])targets.push({sea,entrance:e.id,nextStop,cost:approach,hint:prefix+'从'+sea+'经'+e.id+'航口'+goal});
         continue;
       }
       const other=regions[e.to],back=other.exits.find(exit=>exit.id===e.id)!;

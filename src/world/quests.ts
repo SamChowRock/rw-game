@@ -94,10 +94,10 @@ const chapters:(Chapter|typeof firstPostChapter)[]=[
   },
   ...outerChapters.map((q):Chapter=>({...q,goal:outerGoal(q),objectives:p=>outerObjectives(q,p),hint:w=>outerCourse(q,w)})),
   {
-    id:'main-world',title:'点亮全世界',goal:`亲自驶入全部 ${oceanRegions.length} 片大世界海区，点亮全部 ${oceanLights.length} 座海峡航标。`,reward:finaleReward,
+    id:'main-world',title:'点亮全世界',goal:`完成 ${oceanRegions.length} 片大世界海区的通航，点亮全部 ${oceanLights.length} 座海峡航标。进入险海后，驶出逆浪段才算通航。`,reward:finaleReward,
     objectives:p=>{
       const {seas,lights}=worldCoverage(p);
-      return [{label:'海区',value:seas,target:oceanRegions.length},{label:'航标',value:lights,target:oceanLights.length}];
+      return [{label:'通航海区',value:seas,target:oceanRegions.length},{label:'航标',value:lights,target:oceanLights.length}];
     },
     hint:finaleLead,
   },
@@ -137,7 +137,6 @@ export interface QuestEntry {
   id:string;title:string;kind:'main'|'route'|'side'|'archive';location:string;goal:string;hint:string;nextStop?:string;progress:string;reward:string;charts:string[];
   state:QuestStatus|'available'|'locked';canAccept:boolean;canClaim:boolean;canClaimOnAccept?:boolean;
   alreadyAwarded?:boolean;chapterLabel?:string;
-  needsHoldUpgrade?:boolean;
   outposts?:ReturnType<typeof outpostLesson>;
 }
 type Details=Pick<QuestEntry,'location'|'state'|'progress'|'hint'|'nextStop'>;
@@ -220,15 +219,8 @@ export function questJournal(w:World):QuestEntry[] {
       progress:goals.map(g=>g.label+' '+g.value+'/'+g.target).join(' · ')},q.charts,anyPort);
     if(kind==='main'){
       row.canClaimOnAccept=row.canAccept&&ready&&atDesk(w,location);
-      // The gate is on entry, not on claiming credit for an earlier voyage.
-      if(state!=='claimed'&&q.hazardousSea&&w.ship.region!==q.hazardousSea&&(!ready||q.desk)){
-        const shortfall=holdShortfall(w,q.hazardousSea);
-        if(shortfall){
-          row.needsHoldUpgrade=true;
-          row.hint=shortfall;
-          row.nextStop=undefined;
-        }
-      }
+      if(state!=='claimed'&&q.hazardousSea&&w.ship.region!==q.hazardousSea&&(!ready||q.desk))
+        row.hint+=holdShortfall(w,q.hazardousSea);
       const upcoming=state==='ready'&&seaPermitForHandIn(q.id);
       if(upcoming){
         const shortfall=holdShortfall(w,upcoming);
@@ -260,18 +252,17 @@ export function questJournal(w:World):QuestEntry[] {
   return rows;
 }
 
-function permitNotice(sea?:string,shortfall=''){
+function permitNotice(sea?:string){
   if(!sea)return '';
-  return `已获${sea}通行许可，入境免扣 ${hazardousEntryDamage} 点船体。`+
-    (shortfall?'暂不能入境。'+shortfall:'');
+  return `已获${sea}通行许可，入境免扣 ${hazardousEntryDamage} 点船体。`;
 }
 export function acceptQuest(w:World,id:string) {
   const q=questJournal(w).find(row=>row.id===id&&row.canAccept);
   if(!q)return false;
   w.progress.quests[id]='active';
   const sea=outerChapters.find(chapter=>chapter.id===id)?.hazardousSea;
-  const goal=q.canClaimOnAccept?'航海记录已经齐了，可在本港交付。':q.needsHoldUpgrade?'':q.goal;
-  w.ship.message='已领取「'+q.title+'」。'+goal+permitNotice(sea,q.needsHoldUpgrade?q.hint:'')+collectDispatch(w);
+  const goal=q.canClaimOnAccept?'航海记录已经齐了，可在本港交付。':q.goal;
+  w.ship.message='已领取「'+q.title+'」。'+goal+permitNotice(sea)+collectDispatch(w);
   return true;
 }
 export function claimQuest(w:World,id:string) {
@@ -292,7 +283,7 @@ export function claimQuest(w:World,id:string) {
   w.ship.message='已交付「'+q.title+'」'+(goods?'，获得'+goods:'')+'。'+
     (q.charts.length?'取得小地图 · '+q.charts.join('、')+'。':'')+pages.join('')+
     (waiting.size?'待到'+[...waiting].join('、')+'的正式港领取当地图页。':'')+
-    (q.alreadyAwarded?'扩展海图通关已登记。':'')+permitNotice(sea,sea&&holdShortfall(w,sea));
+    (q.alreadyAwarded?'扩展海图通关已登记。':'')+permitNotice(sea)+(sea?holdShortfall(w,sea):'');
   const route=selectedPostRoute(w.progress);
   if(route&&id===firstPostChapter.id)w.ship.message=route.port+'签收了首封信。可在这里捎一封回信给'+route.home+'。'+w.ship.message;
   if(route&&id===replyPost.id)w.ship.message=route.home+'收到了来自'+route.port+'的回信。'+w.ship.message;

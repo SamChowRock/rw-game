@@ -1,11 +1,12 @@
 import { gear, isAid, type Gear } from '../game/campaign.ts';
 import { conditions } from '../game/weather.ts';
 import { bearing, distance, harborReef, regions, routeRadius, segmentFraction, village } from './atlas.ts';
+import { waveSupplyWarning } from './hazardous-seas.ts';
 import { trackedItinerary } from './itineraries.ts';
 import { compassName } from './labels.ts';
 import { litTideGate } from './lighthouse.ts';
 import { atBreakerPort, chargedBeacon, harborReefOpen, passageSpare, reefBeacon } from './passage-gear.ts';
-import { requiredHold, shipLimit } from './ship-upgrades.ts';
+import { recommendedHold, shipLimit } from './ship-upgrades.ts';
 import { stormPassageRisk } from './storm-passage.ts';
 import { chartShowsPlace, destinationRoute } from './survey.ts';
 import type { Exit, Point, World } from './types.ts';
@@ -57,7 +58,8 @@ function suggest(w:World,target:Point|undefined,storm:boolean,wind:ReturnType<ty
     return pair('哨岛航段可用护板挡下首轮。','turtle','sailfish');
   if(p.quests['main-first']==='claimed'&&!p.lights[reefBeacon]&&p.quests['main-inner']!=='claimed')
     return pair('双帆灯需要展开护板贴礁校灯。','turtle','cruise');
-  if(storm)return pair('峡口暴雨，压舱减伤，接雨补给。','ballast','waterBag');
+  if(storm&&s.voyage.headSea)return pair('逆浪中无法集雨。返航过峡前可压舱减伤。','ballast','windlass');
+  if(storm)return pair('峡口暴雨，入峡前集雨补给，过峡时压舱减伤。','ballast','waterBag');
   if(target&&wind.speed>=18&&Math.cos(wind.bearing-bearing(s.point,target))<-.5)
     return pair('起航遇强逆风，可抵消风力或加速。','windlass','sailfish');
   // Only use charted features for the corridor. Hidden reefs and castaways
@@ -93,12 +95,13 @@ export function sailingForecast(w:World,adjacent=false){
     const text=name+' · '+describe(windAt(s,exit.point))+(risk?' · 遇浪 '+risk+'%':'');
     return {risk,text};
   });
-  // The weather card covers two mouths, but a more distant known crossing
-  // can also require a refit before leaving this port.
+  // Show hold advice for every charted mouth, even beyond the two weather reports.
   const capacity=shipLimit(w,'supplies');
   const holds=mouths.flatMap(({exit,name})=>{
-    const required=requiredHold(exit.to);
-    return required?[{name,required,capacity}]:[];
+    const recommended=recommendedHold(exit.to);
+    if(!recommended)return [];
+    const warning=capacity>=recommended?waveSupplyWarning(w,exit.to):'';
+    return [{name,recommended,capacity,warning}];
   });
   const target=local??mouths[0]?.exit.point;
   const storm=!!details[0]?.risk&&(!local||distance(local,mouths[0].exit.point)<=routeRadius);

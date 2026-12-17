@@ -1,3 +1,4 @@
+import { headSeaDepth, unitsPerSupply } from './head-seas.ts';
 import { worldGearTuning } from '../game/campaign.ts';
 import { baseSpeed, regions, village } from './atlas.ts';
 import type { Progress, Voyage, World } from './types.ts';
@@ -99,22 +100,22 @@ export function shipLimit(w:World,track:UpgradeTrack) {
   if(track==='speed')return cruisingSpeed(w.progress);
   return upgradeTracks[track].limits[upgradeLevel(w,track)];
 }
-const holdLevels:Readonly<Partial<Record<string,1|2|3>>>={
-  裂冰峡:1,黑帆海峡:1,碎浪群礁:1,长雷洋:2,回风海:3,
-};
-export function requiredHold(destination:string):number {
-  const level=holdLevels[destination];
-  return level?upgradeTracks.supplies.limits[level]:0;
+// The recommendation follows from the actual crossing cost. Sailing never
+// uses a ship's capacity to decide how much the waves consume.
+export function recommendedHold(destination:string):number {
+  const units=unitsPerSupply(destination);
+  if(!units)return 0;
+  return upgradeTracks.supplies.limits.find(n=>n>headSeaDepth/units)??0;
 }
 export function holdShortfall(w:World,destination:string):string {
-  const required=requiredHold(destination);
+  const required=recommendedHold(destination);
   if(!required)return '';
   const capacity=shipLimit(w,'supplies');
   if(capacity>=required)return '';
   const needsPlan=required===upgradeTracks.supplies.limits[3]&&!hasFitting(w,'deepHold');
-  const advice=needsPlan?'请在「港口整备」查看「'+blueprints.deepHold.name+'」图页指南，补齐缺页。':
-    '请到正式港的「港口整备」升级。';
-  return '补给舱需 '+required+' 点，当前 '+capacity+' 点。'+advice;
+  const advice=needsPlan?'可在「港口整备」查看「'+blueprints.deepHold.name+'」图页指南，补齐缺页。':
+    '可到正式港的「港口整备」升级。';
+  return '建议补给舱 '+required+' 点，当前 '+capacity+' 点。'+advice;
 }
 export function blueprintEffect(w:World,id:Blueprint) {
   const {track}=blueprints[id],{name,limits,unit}=upgradeTracks[track],level=upgradeLevel(w,track);

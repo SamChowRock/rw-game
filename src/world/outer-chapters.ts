@@ -2,7 +2,7 @@ import { distance, harborReef, regions } from './atlas.ts';
 import { breakerPorts, harborReefOpen, passageSpare } from './passage-gear.ts';
 import type { Progress, QuestDefinition, World } from './types.ts';
 import { routeTip, trackedItinerary } from './itineraries.ts';
-import { holdShortfall, requiredHold } from './ship-upgrades.ts';
+import { recommendedHold } from './ship-upgrades.ts';
 
 interface LogCheck {
   kind:'ports'|'lights'|'crossings';
@@ -22,8 +22,7 @@ const crossings=(...names:string[]):LogCheck=>({kind:'crossings',names,needed:na
 const eitherCrossing=(...names:string[]):LogCheck=>({kind:'crossings',names,needed:1});
 const reefPassages=Object.keys(breakerPorts);
 
-// Signing off the preceding chapter waives entry damage. The ship still
-// needs enough hold capacity to make the crossing.
+// Signing off the preceding chapter waives the entry damage only.
 export const outerChapters:OuterChapter[]=[
   {
     id:'main-north-post',title:'山钟收信',goal:'从松门港取钟楼值班表，亲自穿过石拱灯海峡，在钟楼港交表。',
@@ -40,7 +39,7 @@ export const outerChapters:OuterChapter[]=[
   },{
     id:'main-ice',title:'冰缝试航',goal:'经裂冰灯或寒鸦灯亲自穿峡，在裂冰峡的冰缝港取得试航签字。',
     hazardousSea:'裂冰峡',checks:[eitherCrossing('裂冰灯','寒鸦灯')],desk:'冰缝港',reward:{coins:2,item:'turtle'},
-    course:'裂冰峡现已开放。可由霜桥水道经裂冰灯进入，也可由雪松海湾经寒鸦灯进入。裂冰灯一侧主航道在冰壁炮台射程内，可装龟甲护板挡一轮，红圈定住后转舵。',
+    course:'可由霜桥水道经裂冰灯进入，也可由雪松海湾经寒鸦灯进入。裂冰灯一侧主航道在冰壁炮台射程内，可装龟甲护板挡一轮，红圈定住后转舵。',
   },{
     id:'main-fog-post',title:'雾笛转邮',goal:'从霜桥港取北岸封邮，穿过雾笛灯海峡，把封邮送到蓝瓷海的瓷湾港。',
     dispatch:{from:'霜桥港',name:'北岸封邮'},checks:[crossings('雾笛灯')],desk:'瓷湾港',reward:{coins:1},
@@ -88,7 +87,7 @@ export const outerChapters:OuterChapter[]=[
   },{
     id:'main-thunder',title:'长雷换防',goal:'亲自穿过雷鸣灯或压浪灯海峡，在长雷洋的避雷港递交到站记录。',
     hazardousSea:'长雷洋',checks:[eitherCrossing('雷鸣灯','压浪灯')],desk:'避雷港',reward:{coins:2,item:'ray',aid:'calmSeas'},
-    course:'长雷洋现已开放。雷鸣灯通海燕水道，压浪灯通黑帆海峡。出发前装好压舱过浪，另一槽可带护板。避雷港外的雷岬炮台会连续齐射。',
+    course:'雷鸣灯通海燕水道，压浪灯通黑帆海峡。出发前装好压舱过浪，另一槽可带护板。避雷港外的雷岬炮台会连续齐射。',
   },{
     id:'main-island-post',title:'鹰嘴接驳',goal:'从避礁埠取海峡班表，经鹰嘴灯海峡送到风剪海峡的鹰嘴渡。',
     dispatch:{from:'避礁埠',name:'海峡班表'},checks:[crossings('鹰嘴灯')],desk:'鹰嘴渡',reward:{coins:1},
@@ -100,7 +99,7 @@ export const outerChapters:OuterChapter[]=[
   },{
     id:'main-return-wind',title:'风眼合航',goal:'靠过回风海的风眼港，亲自穿过风眼灯、帆羽灯两道海峡，回任一正式港交航程簿。',
     hazardousSea:'回风海',checks:[ports('风眼港'),crossings('风眼灯','帆羽灯')],reward:{coins:2,item:'windlass'},
-    course:'回风海现已开放。从碎浪群礁或月牙环礁一侧进海，风眼港外当心双岬炮台的连续齐射。在风带里看清红圈再转舵，靠港后从另一侧出海。',
+    course:'从碎浪群礁或月牙环礁一侧进海，风眼港外当心双岬炮台的连续齐射。在风带里看清红圈再转舵，靠港后从另一侧出海。',
   },
 ];
 
@@ -128,8 +127,7 @@ export function seaPermitForHandIn(chapter:string){
 export function outerGoal(chapter:OuterChapter){
   const sea=chapter.hazardousSea??seaPermitForHandIn(chapter.id);
   if(!sea)return chapter.goal;
-  const requirement='驶入'+sea+'需补给舱容量达到 '+requiredHold(sea)+' 点。';
-  return chapter.hazardousSea?requirement+chapter.goal:chapter.goal+requirement;
+  return chapter.goal+sea+'入口有逆浪，建议补给舱 '+recommendedHold(sea)+' 点。';
 }
 
 function hasRecord(p:Progress,kind:LogCheck['kind'],name:string) {
@@ -160,8 +158,6 @@ export function breakerCourse(w:World){
   if(!needsHarborBreaker(p))return;
   const mouth=preferredCrossing(w,reefPassages),port=breakerPorts[mouth];
   const inside=s.region===harborReef.region,slot=s.loadout.indexOf('breaker');
-  const shortfall=!inside&&holdShortfall(w,harborReef.region);
-  if(shortfall)return {hint:shortfall};
   const back=inside?'经'+mouth+'返回':'到';
   if(!s.inventory.breaker&&passageSpare(w)!=='breaker')
     return {nextStop:port,hint:back+port+'，按 B 补领锤鲨破礁锤并装配。珊瑚港和鹰嘴渡均可补领。'};

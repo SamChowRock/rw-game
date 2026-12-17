@@ -5,7 +5,7 @@ import type { Progress, World } from './types.ts';
 
 type Notice={title:string;detail:string};
 
-const victoryDetail=`已驶入 ${oceanRegions.length} 片海区，点亮全部 ${oceanLights.length} 座海峡航标。`;
+const victoryDetail=`已通航 ${oceanRegions.length} 片海区，点亮全部 ${oceanLights.length} 座海峡航标。`;
 export function victoryRecord(p:Progress):Notice|undefined{
   if(p.won){
     const history=p.originalWorldVictory?'原海图的通关记录已保留。':'';
@@ -13,7 +13,7 @@ export function victoryRecord(p:Progress):Notice|undefined{
   }
   if(p.originalWorldVictory){
     const {seas,lights}=worldCoverage(p);
-    return {title:'点亮全世界 · 原海图',detail:`原海图 16 片海区、24 座航标已完成。扩展海图已驶入 ${seas}/${oceanRegions.length} 片海区，点亮 ${lights}/${oceanLights.length} 座航标。`};
+    return {title:'点亮全世界 · 原海图',detail:`原海图 16 片海区、24 座航标已完成。扩展海图已通航 ${seas}/${oceanRegions.length} 片海区，点亮 ${lights}/${oceanLights.length} 座航标。`};
   }
 }
 export function createAchievementFeed(initial:World,show:(notice:Notice|null)=>void) {

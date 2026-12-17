@@ -29,6 +29,7 @@ function course(w:World){
   const task=featuredQuest(questJournal(w),s);
   if(s.phase==='port'&&(task?.canClaim||task?.id==='main-first'&&task.canAccept))
     return '就在'+s.lastPort+'办。打开港务所，'+(task.canClaim?'交付「'+task.title+'」并领奖。':'先领取「'+task.title+'」。');
+  if(s.voyage.headSea)return '逆浪中无法补给，横移也会耗粮。沿航道直穿，余粮不足时掉头，顺浪退回'+s.voyage.headSea+'航口。';
   if(s.supplies<=lowSupplies&&!atShipyard(w))return '还剩 '+s.supplies+' 点补给。'+
     (waterBagAdvice(w)||'先按 M 查已发现的港口，回港补满。路上可用 F 打捞白带补给桶。');
   const destination=destinationBearing(w.progress,s);

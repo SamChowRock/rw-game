@@ -121,6 +121,8 @@ function tieUp(w:World,id:string) {
   delete s.voyage.turnabout;
   delete s.voyage.returnTurn;
   delete s.voyage.ballastGuard;
+  delete s.voyage.headSea;
+  delete s.voyage.pendingMouth;
   delete s.voyage.calmUntil;
   delete s.voyage.patchedHull;
   delete s.voyage.grappleMarker;

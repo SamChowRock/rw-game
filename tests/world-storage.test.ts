@@ -893,3 +893,18 @@ test('previously lit seas retain their star bearings across reloads and separate
   w.ship.point=[2033,352];w.ship.supplies=15;step(w,50);
   assert.ok(flash(w));assert.equal(w.ship.supplies,23);
 });
+
+test('入口探图未穿过逆浪，靠港存读档仍不能触发胜利，原版已通航存档保持原记录',()=>{
+  const store=memory(),w=newWorld('normal'),p=w.progress;
+  p.visited=Object.keys(regions);
+  for(const r of Object.values(regions))for(const e of r.exits)if(e.id!=='引航水道')p.lights[e.id]='lit';
+  p.unfinishedSeas=['回风海'];
+  assert.ok(saveWorld(store,w));
+  const loaded=loadWorld(store);
+  assert.deepEqual(loaded.progress.unfinishedSeas,['回风海']);
+  assert.equal(loaded.progress.won,false);
+  delete p.unfinishedSeas;
+  p.won=true;
+  assert.ok(saveWorld(store,w));
+  assert.equal(loadWorld(store).progress.won,true);
+});

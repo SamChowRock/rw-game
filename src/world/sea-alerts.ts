@@ -1,14 +1,14 @@
 import type { Gear } from '../game/campaign.ts';
 import { distance, harborReef, regions, routeDistance, routeRadius, sight } from './atlas.ts';
 import { approachingBattery, batteryShot, lookoutRules, shellFuseMs, shellRadius } from './encounters.ts';
-import { hazardousEntryDamage, hazardousPassageWarning, pirateCollisionDamage } from './hazardous-seas.ts';
+import { hazardousEntryDamage, hazardousPassageWarning, pirateCollisionDamage, waveSupplyWarning } from './hazardous-seas.ts';
 import { bearingDegrees, compassName } from './labels.ts';
 import { breakerCourse, dangerousSeaClearance, needsHarborBreaker } from './outer-chapters.ts';
 import { reefBeacon, sightedHarborReef } from './passage-gear.ts';
 import { patrolDispersed, pirateFire, pirateReturnRange } from './pirates.ts';
 import { breakableReef, gearCooldownSeconds, gearMotionBlock, needsBeaconCharge } from './sailing.ts';
 import { activeSeaMonster, monsterRules } from './sea-monster.ts';
-import { requiredHold, shipLimit } from './ship-upgrades.ts';
+import { recommendedHold, shipLimit } from './ship-upgrades.ts';
 import { nearbyPassage, stormPassageRisk, stormPassageWarning } from './storm-passage.ts';
 import type { Place, Point, World } from './types.ts';
 import type { windFor } from './wind.ts';
@@ -105,16 +105,17 @@ export function seaAlerts(w:World,{wind,ready,offCourse,unlit}:Options){
   let dangerous=false;
   if(approach){
     const permit=dangerousSeaClearance(w.progress,approach.mouth.to);
-    const required=requiredHold(approach.mouth.to);
-    const blocked=required>0&&shipLimit(w,'supplies')<required;
     if(permit){
       const lethal=s.hp<=hazardousEntryDamage;
-      const state=blocked?'补给舱需 '+required+' 点，暂不能通行':
-        permit.cleared?'已获许可':'入境船体 −'+hazardousEntryDamage+(lethal?'，将沉没':'');
-      report(approach.name+' · '+state,hazardousPassageWarning(w,approach.mouth.to));
-      dangerous=blocked||!permit.cleared;
+      const state=permit.cleared?'已获许可':'入境船体 −'+hazardousEntryDamage+(lethal?'，将沉没':'');
+      const recommended=recommendedHold(approach.mouth.to);
+      const risky=shipLimit(w,'supplies')<recommended;
+      const caution=risky?' · 逆浪危险，建议补给舱 '+recommended+' 点':
+        waveSupplyWarning(w,approach.mouth.to)?' · 余粮不足，建议先补给':'';
+      report(approach.name+' · '+state+caution,hazardousPassageWarning(w,approach.mouth.to));
+      dangerous=!!caution||!permit.cleared;
     }
-    const risk=blocked?0:stormPassageRisk(w,approach.mouth);
+    const risk=stormPassageRisk(w,approach.mouth);
     if(risk){
       const ballast=ready('ballast');
       report('峡口暴雨 · 遇浪风险 '+risk+'%',stormPassageWarning(w,approach)+(ballast?' 临过峡时用'+ballast+'。':''));

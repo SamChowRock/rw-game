@@ -167,7 +167,7 @@ function drawKind(state:PassageState,r:Region,w:World):PassageKind {
   let kind=choices[index];
   // Drifting mail and provisions share one draw. Use its fractional part so cargo,
   // fishing boats and the next hazard keep their original odds and seeded positions.
-  if(kind==='mailbag'&&(w.ship.supplies<=lowSupplies||draw-index>=.5))kind='supplyBarrel';
+  if(kind==='mailbag'&&!w.ship.voyage.headSea&&(w.ship.supplies<=lowSupplies||draw-index>=.5))kind='supplyBarrel';
   state.recent=state.recent.filter(previous=>passageCatalog[previous].family!==family);
   state.recent.push(kind);
   return kind;
