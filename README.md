@@ -1,8 +1,86 @@
-# 雾港引航
+# [![雾港引航 · 灯塔熄了，海上却亮起一盏灯。点击立即启航](docs/readme/harbor.jpg)](https://samchowrock.github.io/rw-game/)
 
-驾驶救援邮船，从西湾邮埠启航，穿过西湾哨岛的炮火，驶向湾口灯和引航港。在正式港交付新手村主线「湾口试航」后，可以自由探索四个分区、26 片海区、46 座正式港口和 40 条双向海峡。亲自驶入全部海区并永久点亮全部海峡航标，即获胜「点亮全世界」。
+<p align="center">
+  <strong><a href="https://samchowrock.github.io/rw-game/">在桌面浏览器中游玩</a>　 ·　 <a href="https://samchowrock.github.io/rw-game/trailer.mp4">▶ 看 28 秒有声预告</a></strong>　 ·　 <a href="App预览/雾港引航-Mac-简体中文.mp4?raw=1">下载原片 1080p</a>
+</p>
+
+<p align="center">
+  举着那盏手灯求救的，正是湾口灯的守灯人。<br>
+  驾驶你的救援邮船，接他上船，穿过哨岛的炮火，把他送回灯台。<br>
+  <strong>离开前，记得回头看。他会朝你闪两下灯。</strong>
+</p>
+
+<p align="center">
+  <a href="https://samchowrock.github.io/rw-game/trailer.mp4"><img src="docs/readme/voyage.webp" width="100%" alt="《雾港引航》28 秒实机预告，救起守灯人、绕开渔网、顶着风浪点亮湾口灯。点击播放有声版"></a>
+</p>
+
+<p align="center">
+  <strong>开放世界航海冒险　 ·　 26 片海区　 ·　 46 座港口　 ·　 40 座海峡航标</strong>
+</p>
+
+## 第一封信，你想送到哪座港口？
+
+北岸、东海、南岛，第一条邮路由你选。往后还有霜桥港的北岸封邮、红树渡的开汛信，等你来取。
+
+<p align="center">
+  <a href="雾港引航通关截图/076-ch09-pickup.jpg"><img width="49%" src="雾港引航通关截图/076-ch09-pickup.jpg" alt="霜桥港的雪桥下，北岸封邮已装船"></a>
+  <a href="雾港引航通关截图/094-ch13-pickup.jpg"><img width="49%" src="雾港引航通关截图/094-ch13-pickup.jpg" alt="红树渡的水巷边，接取采珠季的开汛信"></a>
+</p>
+
+### 开局只有两个装备槽，你会带什么出海？
+
+旗鱼快帆能帮你甩开海怪。要修双帆灯，记得给龟甲护板留个位置，贴着礁石也能安稳点灯。
+
+<p align="center">
+  <a href="雾港引航通关截图/新版配装/13-twinsail-fit.jpg"><img width="49%" src="雾港引航通关截图/新版配装/13-twinsail-fit.jpg" alt="南帆港出航前，把龟甲护板装进第一个槽位"></a>
+  <a href="雾港引航通关截图/新版配装/15-twinsail-plate.jpg"><img width="49%" src="雾港引航通关截图/新版配装/15-twinsail-plate.jpg" alt="双帆灯旁展开护板，贴近礁缘准备发信"></a>
+</p>
+
+### 长雷洋的雨，从来没停过
+
+进避雷港前，等海面上的红圈定住，立刻转舵避开炮火。返航时对准峡口，你有六秒钟压舱过浪。
+
+<p align="center">
+  <a href="雾港引航通关截图/新版配装/23-thunder-fire.jpg"><img width="49%" src="雾港引航通关截图/新版配装/23-thunder-fire.jpg" alt="长雷洋暴雨中，雷岬炮台锁定了三个落点"></a>
+  <a href="雾港引航通关截图/136-storm-ballast-active.jpg"><img width="49%" src="雾港引航通关截图/136-storm-ballast-active.jpg" alt="对准雷鸣灯航口，发动压舱过浪"></a>
+</p>
+
+### 掌舵的是你，领航的是一只橘白猫
+
+迷路了就问问它。偶尔也停船看看海，翻翻航海笔记，找出第一次遇见燕鸥和银鳞鱼群的地方。
+
+<p align="center">
+  <a href="docs/readme/pilot.jpg"><img width="49%" src="docs/readme/pilot.jpg" alt="橘白猫引航员在西湾邮埠迎接新船长"></a>
+  <a href="docs/readme/notebook.jpg"><img width="49%" src="docs/readme/notebook.jpg" alt="回到引航港，翻看航海笔记里的湾口燕鸥和银鳞鱼群"></a>
+</p>
+
+### 回程时，海上多了别的船
+
+一盏灯亮，邮船往返海峡两岸。同一片海区再亮一盏，商船也会来。整个分区亮齐，港口挂旗庆祝。
+
+<p align="center">
+  <a href="雾港引航通关截图/118-ch17-ready.jpg"><img width="49%" src="雾港引航通关截图/118-ch17-ready.jpg" alt="远星洋的长帆渡，夜航星历送达"></a>
+  <a href="雾港引航通关截图/155-world-map-before-cleanup.jpg"><img width="49%" src="雾港引航通关截图/155-world-map-before-cleanup.jpg" alt="世界海图上，探索过的海区已连成一张航路网"></a>
+</p>
+
+<p align="center">
+  24 章主线为你指路。驶遍所有海区，点亮每一座海峡航标，达成<strong>「点亮全世界」</strong>。
+</p>
+
+[![船长，就等你了！点击从西湾邮埠启航](docs/readme/set-sail.jpg)](https://samchowrock.github.io/rw-game/)
+
+---
+
+## 船长手册
+
+[操作速查](雾港引航游戏规则与玩法.md#操作速查) · [完整规则与玩法](雾港引航游戏规则与玩法.md) · [24 章通关实录（含剧透）](雾港引航通关实录.md)
+
+<details>
+<summary><strong>第一次出海 · 任务、操作与存档</strong></summary>
 
 ## 游玩
+
+驾驶救援邮船，从西湾邮埠启航，穿过西湾哨岛的炮火，驶向湾口灯和引航港。在正式港交付新手村主线「湾口试航」后，可以自由探索四个分区、26 片海区、46 座正式港口和 40 条双向海峡。亲自驶入全部海区并永久点亮全部海峡航标，即获胜「点亮全世界」。
 
 [在桌面浏览器中在线游玩](https://samchowrock.github.io/rw-game/)
 
@@ -48,6 +126,11 @@
 - 外海持续偏航约 6–14 秒会引来海怪。它讨厌顺风，晴天也一样。看见水迹或追击警报后，沿罗盘箭头掌舵，连续顺风航行 2 秒就能甩开它。水迹出现后的 8 秒内，向航线靠近 40 单位也可脱险。海怪浮出后撞中扣 2 点船体，驶回航道或用旗鱼快帆拉开距离也能脱身。
 - 驶入正式港或在友岛系泊后按 E 登岛会自动存档。换装、交接乘客或领取任务等岸上操作也会自动更新当前浏览器中的存档。
 
+</details>
+
+<details>
+<summary><strong>航船改装 · 船体、补给、装备槽与图纸</strong></summary>
+
 ## 航船改装
 
 在正式港打开「港口整备 → 航船升级」可查看部件与图纸进度。船体上限依次为 12、16、20 点，补给上限为 36、60、90、120 点，救援舱可载 2、3、4 人。领航仪架把装备槽从 2 个增至 3 个，第三槽可装道具或永久技能，航行时按 Shift+3 发动。普通船速初始为 30 世界单位/秒。轻帆索具、远洋翼帆和风暴桅索可任意顺序安装，装好一、二、三件时依次升至 36、42、45 世界单位/秒。手动掌舵、自动巡航和海图航时估算都使用本船的普通船速。
@@ -59,6 +142,11 @@
 两件补给部件还可在正式港购买成品。防潮粮柜售 6 金币，须在潮门湾、北汊水道和浮标群岛各靠过一座正式港。淡水桶架售 9 金币，所需到港记录是冰镜湾、长礁海和红树水巷。先供应粮柜，再供应桶架，已装好的部件会跳过。满足到港条件后，手上有几页图纸都可购买。
 
 各图纸的海区和对应任务、完整航路、数值表、操作示例与港口印记见[《雾港引航游戏规则与玩法》](雾港引航游戏规则与玩法.md)。
+
+</details>
+
+<details>
+<summary><strong>本地启动、测试与工程结构</strong></summary>
 
 ## 启动
 
@@ -93,3 +181,5 @@ npm run build
 - src/render/world-scene.ts 按实际船位绘制航行场景，复用 WebGL 风浪效果。src/main.ts 连接键盘、二维方向舵、时钟和浏览器生命周期。
 - src/game 提供风向天气、操舵、装备、追船和弹道等共享规则，并保留旧航海日志解码所需的关卡数据。
 - tests 使用虚拟航时验证实际航路、资源消耗与补给、跨区往返、乘客交接、港口印记和存档。
+
+</details>

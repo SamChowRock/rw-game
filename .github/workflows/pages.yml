@@ -29,6 +29,8 @@ jobs:
           sudo apt-get install -y fonts-noto-cjk
           export CHROME_PATH="$(command -v google-chrome)"
           npm run test:desktop
+      - name: Publish the gameplay trailer linked from the README
+        run: cp "App预览/雾港引航-Mac-简体中文.mp4" dist/trailer.mp4
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist
