@@ -1,7 +1,7 @@
 # [![雾港引航 · 灯塔熄了，海上却亮起一盏灯。点击立即启航](docs/readme/harbor.jpg)](https://samchowrock.github.io/rw-game/)
 
 <p align="center">
-  <strong><a href="https://samchowrock.github.io/rw-game/">在桌面浏览器中游玩</a>　 ·　 <a href="https://samchowrock.github.io/rw-game/trailer.mp4">▶ 看 28 秒有声预告</a></strong>　 ·　 <a href="App预览/雾港引航-Mac-简体中文.mp4?raw=1">下载原片 1080p</a>
+  <strong><a href="https://samchowrock.github.io/rw-game/">在桌面浏览器中游玩</a></strong>
 </p>
 
 <p align="center">
