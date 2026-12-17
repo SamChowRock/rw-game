@@ -1,7 +1,7 @@
 import { conditions, weatherAt } from '../game/weather.ts';
 import { wrapBearing } from '../game/helm.ts';
 import { windHeading, windSections, windSpeed } from '../game/wind.ts';
-import { regions, village } from './atlas.ts';
+import { actionRadius, regions, startPort, village } from './atlas.ts';
 import { hazardousSeas } from './hazardous-seas.ts';
 import { moonCurrent, onLinkedLane } from './lighthouse.ts';
 import { trappedNet } from './passage-events.ts';
@@ -41,6 +41,17 @@ export function windAt(s:Ship,point:Point) {
   return {heading,bearing:(heading-90)*Math.PI/180,type,speed,force:speed/conditions.storm.windSpeed[1],band,clearSpeed};
 }
 
+const firstRaft=regions[village].places.find(place=>place.id==='西湾救生圈0')!;
+
+// The pilot trims the sail on the approach to the first lifebuoy. This
+// changes only the wind acting on this hull, never the forecast or sea.
+export function firstSailWindLimit({ship:s,progress:p}:World){
+  if(p.firstSailLesson!=='rescue'||p.tutorial||s.difficulty==='hard'||s.phase!=='sailing'||s.region!==village||
+    s.lastPort!==startPort||s.voyage.keeper||s.point[0]>firstRaft.point[0]+actionRadius||
+    Math.abs(s.point[1]-firstRaft.point[1])>actionRadius)return;
+  return s.difficulty==='easy'?4:6;
+}
+
 export function windFor(w:World) {
   const s=w.ship;
   const rigSpeed=cruisingSpeed(w.progress);
@@ -48,7 +59,7 @@ export function windFor(w:World) {
   const fullDrive=cruiseSpeed*(s.boostUntil>s.voyage.ms?fastSail.multiplier:1);
   const wind=windAt(s,s.point);
   const calmSpeed=(s.voyage.calmUntil??0)>s.voyage.ms?wind.clearSpeed:undefined;
-  return {...wind,current:moonCurrent(w),rigSpeed,cruiseSpeed,fullDrive,linked:onLinkedLane(w),calmSpeed};
+  return {...wind,current:moonCurrent(w),rigSpeed,cruiseSpeed,fullDrive,linked:onLinkedLane(w),calmSpeed,lessonLimit:firstSailWindLimit(w)};
 }
 
 type Wind=ReturnType<typeof windFor>;
@@ -81,7 +92,7 @@ export function tackProgress(s:Ship,wind:Wind){
 }
 function localWind(s:Ship,wind:Wind){
   if(s.anchorUntil>s.voyage.ms)return 0;
-  const air=wind.calmSpeed??wind.speed;
+  const air=Math.min(wind.calmSpeed??wind.speed,wind.lessonLimit??Infinity);
   return s.voyage.trim?air*(1-2*tackProgress(s,wind)/3):air;
 }
 

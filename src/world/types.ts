@@ -5,6 +5,8 @@ import type { Contact } from '../game/enemies.ts';
 import type { Shot } from '../game/fishing.ts';
 import type { PassageState, Sighting } from './passage-events.ts';
 import type { FirstPost } from './post.ts';
+import type { VoyageCosts } from './loss-review.ts';
+import type { OutfitPresets } from './outfit-presets.ts';
 import type { SeaMonsterState } from './sea-monster.ts';
 import type { Blueprint } from './ship-upgrades.ts';
 import type { ShippingState } from './shipping.ts';
@@ -53,6 +55,7 @@ export interface Playtime {
 }
 export type Trial='anchor'|'sounding'|'storm';
 export interface Progress {
+  outfitPresets?:OutfitPresets;
   playtime?:Playtime;
   trials?:Trial[];
   trade?:ShippingState;
@@ -87,7 +90,7 @@ export interface PirateContact extends Contact {
 }
 export interface Voyage {
   log?:{distance:number;coins:number;known:number;rescued:number;from:string;trials:Trial[];
-    partial?:{ms:number;lights:number}};
+    partial?:{ms:number;lights:number};costs?:VoyageCosts};
   detour?:string;
   requests?:SeaRequests;
   ms:number; score:number; delivered:number; lights:number; groundings:number;

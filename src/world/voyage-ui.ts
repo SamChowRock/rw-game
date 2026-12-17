@@ -2,6 +2,7 @@ import { actionRadius, village } from './atlas.ts';
 import { button, el, write } from './dom.ts';
 import { sailingForecast } from './forecast.ts';
 import { chooseDetour, chooseItinerary, detourPlans, routePlans, routeTip } from './itineraries.ts';
+import { followItinerary, itineraryNavigation } from './itinerary-navigation.ts';
 import { showLogbook, showTimes } from './logbook-ui.ts';
 import { abandonRequest, ferryOffer, handleRequest, hasMeteorologist, passengerSummary, requestCue, toggleFerry } from './sea-requests.ts';
 import { claimSail, equipSail, festivals, seaShipping, shippingReport } from './shipping.ts';
@@ -22,7 +23,7 @@ function showWeather(w:World){
     const line=document.createElement('p'),ready=capacity>=recommended;
     line.classList.toggle('short',!ready||!!warning);
     line.textContent=warning?name+' · '+warning+'，现有 '+s.supplies+' 点':
-      name+' · 建议补给舱 '+recommended+' 点，当前 '+capacity+' 点 · '+(ready?'达到建议值':'断粮危险');
+      name+' · 建议补给舱 '+recommended+' 点，当前 '+capacity+' 点 · '+(ready?'达到建议值':'断粮危险，只能试航');
     return line;
   }));
   write('forecast-reason',forecast.advice);
@@ -116,10 +117,26 @@ function showOrder(w:World,lookup:boolean){
 export function createVoyageUI(act:Act){
   const plans=el('voyage-plans');
   const options=[...plans.querySelectorAll('button')];
-  for(const b of options)b.onclick=()=>act(w=>{
-    const id=b.getAttribute('aria-pressed')==='true'?null:b.value;
-    if(w.ship.phase==='sailing')chooseDetour(w,id);
-    else chooseItinerary(w,id);
+  const navigation=el('plan-navigation'),follow=button('plan-follow'),keep=button('plan-keep');
+  let retained:{destination:string;target:string}|undefined;
+  for(const b of options)b.onclick=()=>{
+    act(w=>{
+      const id=b.getAttribute('aria-pressed')==='true'?null:b.value;
+      retained=undefined;
+      if(w.ship.phase==='sailing')chooseDetour(w,id);
+      else chooseItinerary(w,id);
+    });
+    if(!navigation.hidden)navigation.scrollIntoView({block:'nearest'});
+  };
+  follow.onclick=()=>act(w=>{
+    retained=undefined;
+    followItinerary(w);
+  });
+  keep.onclick=()=>act(w=>{
+    const offer=itineraryNavigation(w);
+    if(!offer?.target||!offer.previous)return;
+    retained={destination:offer.previous.id,target:offer.target.name};
+    w.ship.message='保留原导航至「'+offer.previous.label+'」，取件指引仍按所选航线。';
   });
   button('ferry-book').onclick=()=>act(toggleFerry);
   button('order-action').onclick=()=>act(handleRequest);
@@ -156,6 +173,15 @@ export function createVoyageUI(act:Act){
       this.log(w);
     },
     log(w:World){
+      const offer=itineraryNavigation(w);
+      navigation.hidden=!offer;
+      if(offer){
+        const kept=retained&&retained.destination===offer.previous?.id&&retained.target===offer.target?.name?offer.previous:undefined;
+        write('plan-advice',kept?'已保留原导航至「'+kept.label+'」。'+(w.ship.cruise?'切换目的地将停止巡航。':''):offer.advice);
+        follow.hidden=!offer.target;
+        keep.hidden=!offer.target||!offer.previous||!!kept;
+        if(offer.target)write('plan-follow','导航至'+offer.target.name);
+      }
       showTimes(w);
       showLogbook(w);
       showOrder(w,true);

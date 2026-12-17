@@ -30,6 +30,85 @@ async function openGame(t: TestContext, world?: World) {
   return page;
 }
 
+test('欢迎页可跳过本局教学，保留新档状态和第一次手动接单',async t=>{
+  const page=await openGame(t);
+  await page.click('#choose-game');
+  await page.click('#start-game');
+  const skip=page.getByRole('button',{name:'熟悉操作，跳过教学'});
+  await skip.waitFor();
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),'quest-next');
+  await page.keyboard.press('Enter');
+  assert.ok(await page.locator('#ship-readings.pilot-target').isVisible());
+  await skip.click();
+  assert.equal(await page.locator('.pilot-target').count(),0);
+  assert.ok(await page.locator('#pilot-coach').isHidden());
+  const accept=page.locator('#quest-action');
+  assert.match(await accept.innerText(),/领取.*湾口试航/);
+  assert.ok(await accept.evaluate(node=>document.activeElement===node));
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('fog-harbor-world-v1')!) as World);
+  assert.equal(saved.progress.tutorial,false);
+  assert.equal(saved.progress.pilotIntroPending,undefined);
+  assert.equal(saved.progress.firstSailLesson,undefined);
+  assert.equal(saved.progress.pilotLessons,undefined);
+  assert.equal(saved.progress.quests['main-first'],undefined);
+  assert.deepEqual(saved.ship.loadout,[null,null]);
+  assert.equal(saved.ship.coins,0);
+  await page.reload();
+  await page.click('#continue-game:enabled');
+  await accept.click();
+  await page.locator('#quest-dialog').waitFor();
+  assert.ok(await skip.isHidden(),'正常任务对话不能误跳过');
+  await page.click('#quest-next');
+  await page.click('#quest-next');
+  assert.ok(await page.locator('#pilot-coach').isHidden());
+  await page.click('#action');
+  await page.locator('#scene[data-phase=sailing]').waitFor();
+  assert.ok(await page.locator('#sailing-guide').isHidden());
+  assert.doesNotMatch(await page.locator('#destination-compass').innerText(),/稳帆/);
+});
+
+for(const slot of [0,1] as const){
+  test('首航护板装进槽'+(slot+1)+'后可直接装另一槽，保留数量和调整入口',async t=>{
+    const w=newWorld('normal');
+    w.progress.pilotIntroPending='outfit';
+    const page=await openGame(t,w);
+    const other=1-slot;
+    await page.keyboard.press('b');
+    await page.selectOption('#equip-'+slot,'turtle');
+    const coach=page.locator('#pilot-coach[data-step=equip-stowed]');
+    assert.match(await coach.innerText(),/旗鱼快帆.*自动巡航/);
+    assert.equal(await page.evaluate(()=>document.activeElement?.id),'coach-keys','选装时继续接收 B 快捷键');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(()=>document.activeElement?.id),'backpack-close');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(()=>document.activeElement?.id),'equip-'+other);
+    const id=slot===0?'sailfish':'cruise';
+    await page.click('#backpack-dialog [data-gear='+id+']');
+    const second=page.locator('#equip-'+other);
+    assert.equal(await second.inputValue(),id);
+    assert.ok(await coach.isVisible());
+    const replacement=id==='sailfish'?'cruise':'sailfish';
+    await second.selectOption(replacement);
+    assert.equal(await second.inputValue(),replacement);
+    if(replacement==='sailfish'){
+      assert.equal(await page.inputValue('#equip-count-'+other),'2');
+      await page.selectOption('#equip-count-'+other,'1');
+    }
+    await page.keyboard.press('b');
+    await page.locator('#backpack-dialog').waitFor({state:'hidden'});
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('fog-harbor-world-v1')!).progress.pilotLessons?.outfit);
+    await page.reload();
+    await page.click('#continue-game:enabled');
+    await page.locator('#quest-action').waitFor();
+    await page.keyboard.press('b');
+    await page.locator('#backpack-dialog').waitFor();
+    assert.equal(await page.inputValue('#equip-'+slot),'turtle');
+    assert.equal(await second.inputValue(),replacement);
+    if(replacement==='sailfish')assert.equal(await page.inputValue('#equip-count-'+other),'1');
+    assert.ok(await page.locator('#pilot-coach').isHidden());
+  });
+}
+
 test('首港实操须依次开关港务所、开关海图，再装护板并收包，点错或按错不能跳步', async t => {
   const page = await openGame(t);
   await page.click('#choose-game');

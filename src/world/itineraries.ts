@@ -106,7 +106,7 @@ export function chooseItinerary(w:World,id:string|null){
   }else{
     if(!plans.some(b=>b.id===id&&!b.selected))return false;
     (p.trade??={claimed:[]}).route={quest:i.quest,plan:id};
-    w.ship.message='已选「'+id+'」。'+trackedItinerary(w)?.hint;
+    w.ship.message='已选「'+id+'」。'+(p.destination?'海图仍保留原导航。':'');
   }
   return true;
 }
@@ -119,16 +119,22 @@ export function routeTip(w:World){
   }
   return '船长，'+i.choices.map(b=>b.tip).join('');
 }
-export function trackedItinerary(w:World){
+export function trackedLeg(w:World){
   const {progress:p,ship:s}=w,i=current(p),route=p.trade?.route;
   if(!i)return;
   const temporary=s.phase!=='port'&&i.choices.find(choice=>choice.name===s.voyage.detour);
   const b=temporary||(route?.quest===i.quest&&i.choices.find(choice=>choice.name===route.plan));
   if(!b)return;
-  const [next]=legs(i,b,s.region);
-  if(!next)return;
-  const through=p.lights[next.id]?'经'+next.id:'进湾点亮'+next.id+'，再';
-  return {nextStop:next.id,hint:(temporary?'本航次改道':'')+'「'+b.name+'」'+through+'穿峡去'+next.to+'，到'+i.port+'取件。'};
+  const next=legs(i,b,s.region).at(0);
+  if(!next&&!regions[s.region].places.some(site=>site.id===i.port))return;
+  return {next,port:i.port,plan:b.name,temporary:!!temporary};
+}
+export function trackedItinerary(w:World){
+  const leg=trackedLeg(w);
+  if(!leg?.next)return;
+  const {next,plan,port,temporary}=leg;
+  const through=w.progress.lights[next.id]?'经'+next.id:'进湾点亮'+next.id+'，再';
+  return {nextStop:next.id,hint:(temporary?'本航次改道':'')+'「'+plan+'」'+through+'穿峡去'+next.to+'，到'+port+'取件。'};
 }
 
 // Estimate the remaining course along the actual junction-to-mouth lanes.

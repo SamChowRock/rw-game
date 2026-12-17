@@ -1,4 +1,5 @@
 @import './port-scenes.css';
+@import './outfit-presets.css';
 @import './title-recovery.css';
 @import './shop.css';
 @import "./voyage.css";
@@ -182,6 +183,18 @@ button{cursor:pointer;font-weight:600;touch-action:manipulation}button:hover:ena
 .tack-track{height:4px;overflow:hidden;background:#547372;border-radius:4px}
 .tack-track i{display:block;height:100%;background:#83eace;transform:scaleX(var(--trim,0));transform-origin:left}
 .overlay{display:grid;align-content:center;justify-items:center;text-align:center;background:#092a37b0;pointer-events:none;padding:18px}.overlay strong{font:700 clamp(26px,4vw,50px) var(--serif);color:#ffe5a4}.overlay span{margin-top:8px;max-width:28em}
+.map[data-phase=lost] .overlay{background:#07272fc9;color:#fff5db}
+.map[data-phase=lost] .hud-top,.map[data-phase=lost].station-open .overlay{display:none}
+.map[data-phase=lost] #overlay-title{font-size:clamp(26px,3vw,38px)}
+.map[data-phase=lost] #overlay-text{max-width:34em;line-height:1.55}
+#loss-review{margin-top:20px;padding:16px 22px;text-align:left;width:min(510px,88%);border:1px solid #bfa875;border-radius:10px;background:#10393df5;color:#e2efe3;line-height:1.65;font-size:14px;box-shadow:0 10px 32px #06232866;font-variant-numeric:tabular-nums}
+#loss-review header{display:flex;justify-content:space-between;align-items:baseline;font:700 19px var(--serif);color:#ffe3a2}
+#loss-route{font:600 14px system-ui;color:#b0e7da}
+#loss-track{margin:8px 0 12px;font-size:13px;color:#d4e6dd}
+#loss-review dl{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;border-block:1px solid #70968b77;padding:10px 0;margin:0}
+#loss-review dt{color:#acdace}
+#loss-review dd{margin:0}
+#loss-tip{margin-top:10px;color:#ffdda0}
 .scene-hud{position:absolute;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0;pointer-events:none}
 .scene-hud button,.scene-hud summary,.helm{pointer-events:auto}
 .scene-content{
@@ -236,6 +249,9 @@ button{cursor:pointer;font-weight:600;touch-action:manipulation}button:hover:ena
 #ground-speed{display:inline-block;min-width:4.5ch;text-align:right;font-size:14px}
 #drift-angle.reverse,#speed-trend.slowing{color:#ffba99}
 .map:not([data-phase=sailing]) .underway{display:none}
+.map[data-compact] #sailing-readings>:not(#steering-mode,#head-sea),.map[data-compact] #helm-hint{display:none}
+.map[data-compact] #sailing-readings{width:fit-content}
+#instruments-mode[aria-pressed=true]{background:#295f58;border-color:#b9dcc1;color:#fff4c2}
 .hud-bottom{align-items:flex-end;margin-top:auto}
 .helm-controls{display:flex;align-items:flex-end;justify-content:flex-end;gap:10px;margin-left:auto;max-width:67%;min-width:0}
 .context-actions{display:grid;justify-items:end;gap:5px;max-width:340px;min-width:0}
@@ -468,7 +484,8 @@ body:not(:has(dialog[open],#pilot-coach:not([hidden]))) .map:not(:has(#quest-rou
 #quest-route-list button{padding:5px 10px;font-size:13px;background:var(--teal);color:#fff7df;border-color:var(--teal)}
 #quest-route-list button:hover{background:#154142}
 #chart-needed{max-width:14em;color:#ffe4aa}
-#passage-dialog{width:min(468px,94vw);padding:0 24px 22px;border-color:#e8b677}
+#passage-dialog{width:min(520px,94vw);padding:0 24px 22px;border-color:#e8b677}
+#passage-warning,#passage-choice{text-wrap:pretty}
 #passage-dialog::backdrop{background:#09262dc7}
 #passage-dialog header{display:flex;align-items:center;gap:8px;margin:0 -24px 20px;padding:11px 24px;background:#7a3024;color:#ffe2ab;font-weight:700}
 #passage-dialog header span{margin-left:auto;font-size:13px;color:#fff0d5;font-weight:500}
@@ -532,6 +549,7 @@ body:not(:has(dialog[open],#pilot-coach:not([hidden]))) .map:not(:has(#quest-rou
 .quest-conversation h2{font-size:23px}
 .quest-conversation p{color:var(--ink);font-size:18px;line-height:1.7}
 .quest-conversation footer{justify-content:flex-end}
+#skip-tutorial{margin-right:auto;font-size:14px}
 #quest-page{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
 .quest-conversation .primary{width:auto;min-width:140px;padding:9px 18px;color:#fff1c9;background:var(--teal);border-color:#124944}
 .quest-conversation .primary:hover:enabled{background:#104742}

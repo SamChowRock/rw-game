@@ -78,7 +78,7 @@ export function createPilotCoach(releaseHelm:()=>void){
         const first=focusable()[0];
         if(first?.closest('#station-scroll,#backpack-body'))first.scrollIntoView({block:'nearest'});
         // As at the helm, keep letter shortcuts available when Vimium is installed.
-        const focus=next.key&&next.targets.length===1&&!next.action&&first instanceof HTMLButtonElement?shortcuts:first;
+        const focus=next.key&&!next.action&&first instanceof HTMLButtonElement?shortcuts:first;
         focus?.focus({preventScroll:true});
         position();
       }

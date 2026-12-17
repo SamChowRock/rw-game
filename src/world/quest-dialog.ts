@@ -21,8 +21,8 @@ const harborTour:DialoguePage[]=[
   {title:'先看船况',target:'ship-readings',speech:'看左上角。船体告诉你还能扛多少损伤，补给决定你能在海上待多久。救援舱显示船上有几位乘客，金币可以留着进港买船具。'},
 ];
 
-function showDialogue(kind:QuestEntry['kind']|'intro',pages:DialoguePage[],finishLabel:string,finish:()=>void){
-  const dialog=el<HTMLDialogElement>('quest-dialog'),next=button('quest-next');
+function showDialogue(kind:QuestEntry['kind']|'intro',pages:DialoguePage[],finishLabel:string,finish:()=>void,onSkip?:()=>void){
+  const dialog=el<HTMLDialogElement>('quest-dialog'),next=button('quest-next'),skip=button('skip-tutorial');
   dialog.dataset.kind=kind;
   write('quest-dialog-status',kind==='intro'?'已暂停':'已领取');
   let page=0;
@@ -43,7 +43,16 @@ function showDialogue(kind:QuestEntry['kind']|'intro',pages:DialoguePage[],finis
     write('quest-page',(page+1)+' / '+pages.length);
     write('quest-next',page===pages.length-1?finishLabel:'下一步');
   }
+  function close(done:()=>void){
+    clearTarget();
+    dialog.close();
+    skip.hidden=true;
+    skip.onclick=null;
+    done();
+  }
   renderPage();
+  skip.hidden=!onSkip;
+  skip.onclick=onSkip?()=>close(onSkip):null;
   next.onclick=event=>{
     if(event.detail>1)return;
     if(page<pages.length-1){
@@ -51,9 +60,7 @@ function showDialogue(kind:QuestEntry['kind']|'intro',pages:DialoguePage[],finis
       renderPage();
       return;
     }
-    clearTarget();
-    dialog.close();
-    finish();
+    close(finish);
   };
   // Holding Enter to accept a task should not also dismiss the briefing.
   dialog.onkeydown=event=>{
@@ -63,8 +70,8 @@ function showDialogue(kind:QuestEntry['kind']|'intro',pages:DialoguePage[],finis
   dialog.showModal();
 }
 
-export function showPilotIntro(finish:()=>void){
-  showDialogue('intro',harborTour,'开始实操',finish);
+export function showPilotIntro(finish:(skip:boolean)=>void){
+  showDialogue('intro',harborTour,'开始实操',()=>finish(false),()=>finish(true));
 }
 
 export function showQuestDialog(q:QuestEntry,finishLabel:string,finish:()=>void){

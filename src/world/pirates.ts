@@ -188,7 +188,7 @@ export function pirateCombat(w:World,r:Region,now:number) {
     s.pirates.push(next);
   }
   if(collisions){
-    const damage=damageHull(s,collisions*pirateCollisionDamage(r.id,s.difficulty));
+    const damage=damageHull(s,collisions*pirateCollisionDamage(r.id,s.difficulty),'撞船');
     s.message='相撞！我船损失 '+damage+' 点船体，每艘撞船的海盗船损失 1 点。';
   }
   if(sunk)s.message=(collisions?s.message:'')+(hostileShore(w,sunk)||patrolDispersed(w.progress,sunk)?

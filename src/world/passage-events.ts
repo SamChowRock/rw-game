@@ -300,7 +300,8 @@ export function advancePassage(w:World,r:Region,from:Point,dt=0) {
     if(event.net){
       if(event.net.hit||!touchesNet(event,from,s.point,gap))continue;
       const rules=netRules(r.id);
-      const damage=damageHull(s,rules.damage),cost=Math.min(s.supplies,rules.supplies);
+      const damage=damageHull(s,rules.damage,'挂网'),cost=Math.min(s.supplies,rules.supplies);
+      if(v.log?.costs)v.log.costs.net+=cost;
       s.supplies-=cost;s.speed=0;s.yaw=0;v.velocity=[0,0];
       delete v.turnabout;
       delete v.returnTurn;
@@ -313,7 +314,7 @@ export function advancePassage(w:World,r:Region,from:Point,dt=0) {
         s.speed=0;v.velocity=[0,0];
         s.message='船底挂网，船员刚割开浮绳。继续掌舵可重新加速。';
       }else{
-        damageHull(s,1);
+        damageHull(s,1,'漂木');
         s.message='船头撞上漂木，船体损失 1 点。';
       }
     }

@@ -2,6 +2,7 @@ import { portLocation, startPort, village } from './atlas.ts';
 import { button, el, write } from './dom.ts';
 import { nearbyRaft } from './sailing.ts';
 import { shipLimit } from './ship-upgrades.ts';
+import { firstSailWindLimit } from './wind.ts';
 import type { Progress, World } from './types.ts';
 
 export type SailLesson=NonNullable<Progress['firstSailLesson']>;
@@ -14,6 +15,8 @@ export function firstHelmAdvice(w:World){
   if(p.firstSailLesson!=='rescue'||s.phase!=='sailing'||s.region!==village||
     s.lastPort!==startPort||p.tutorial||s.cruise||s.point[0]>1215)return '';
   const offset=s.point[1]-quay[1];
+  const limit=firstSailWindLimit(w);
+  if(limit&&Math.abs(offset)<30)return '引航员稳帆 · 受风上限 '+limit+' · 沿白线按住 → 接人';
   if(Math.abs(offset)>=15)return offset<0?'偏北了 · 按住 →，短按 ↓ 修回白线':'偏南了 · 按住 →，短按 ↑ 修回白线';
   return '沿白线按住 →，靠近救生圈接人';
 }

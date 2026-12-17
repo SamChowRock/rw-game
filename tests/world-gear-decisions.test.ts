@@ -72,6 +72,7 @@ test('海上补漏按自选上限花粮，仍只修实际缺损，至少留一�
     assert.ok(cast(w,0));
     assert.deepEqual([s.hp,s.supplies],[hp+cost,food-cost]);
     assert.equal(cast(w,0),false);
+    assert.equal(s.voyage.log?.costs?.patch,cost);
   }
 });
 

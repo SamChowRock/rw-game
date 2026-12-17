@@ -71,6 +71,8 @@ test('the last ration or hull point can be lost to a net and the loss explains w
     const w=acrossBow(),s=w.ship;s[key]=1;
     step(w,50);assert.equal(s.phase,'lost');
     assert.equal(s[key],0);assert.match(s.message,/挂网|渔网/);
+    assert.equal(s.voyage.log?.costs?.damage.挂网,key==='hp'?1:2);
+    assert.equal(s.voyage.log?.costs?.net,key==='supplies'?1:2);
   }
 });
 

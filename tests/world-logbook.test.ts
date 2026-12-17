@@ -5,6 +5,8 @@ import { arrive, board, buySupplies, castOff, depart, fit, goAshore, lose, newWo
 import { chooseDetour, chooseItinerary, detourPlans, routePlans, trackedItinerary } from '../src/world/itineraries.ts';
 import { addPlaytime, cleanPlaytime, clockText, supplyProjection } from '../src/world/logbook.ts';
 import { optionalLights } from '../src/world/outer-chapters.ts';
+import { cannonHit } from '../src/world/hull-damage.ts';
+import { lossReview } from '../src/world/loss-review.ts';
 import { mainChapters } from '../src/world/quests.ts';
 import { cast, flash, moor, rescue, step } from '../src/world/sailing.ts';
 import { handleRequest } from '../src/world/sea-requests.ts';
@@ -44,6 +46,40 @@ function resume(w:World,store=memory()){
   assert.equal(next.id,w.id);
   return next;
 }
+
+test('复盘分开统计载人航时与偏航加耗，旧存档没有明细时只从续玩开始记',()=>{
+  const w=port(),s=w.ship;
+  depart(w);
+  Object.assign(s,{region:'鲸脊海沟',point:[4000,1500],seed:17,anchorUntil:120000,aboard:2,supplies:2});
+  step(w,5500);
+  assert.equal(s.phase,'lost');
+  const review=lossReview(w);
+  assert.match(review.food,/航时 1 点.*偏航 1 点/);
+  assert.match(review.tip,/沿线|航道/);
+  recover(w);depart(w);
+  moveTo(w,'青帆集');moor(w);goAshore(w);
+  delete s.voyage.log!.costs;
+  const store=memory(),old=resume(w,store);
+  assert.match(lossReview(old).food,/续玩/);
+  s.voyage.log!.costs={...old.ship.voyage.log!.costs!,time:-9,off:3};
+  assert.equal(lossReview(resume(w,store)).food,'续玩后 · 无消耗');
+});
+
+test('复盘只计护板没挡住的实际伤害，友岛读档续记，获救后清零',()=>{
+  const w=port(),s=w.ship;
+  depart(w);s.shield=true;
+  cannonHit(s,6,'岸炮');
+  cannonHit(s,3,'岸炮');
+  moveTo(w,'青帆集');moor(w);goAshore(w);
+  const next=resume(w);
+  board(next);castOff(next);
+  cannonHit(next.ship,15,'岸炮');
+  lose(next,'岸炮命中');
+  assert.match(lossReview(next).damage,/炮击 12 点/);
+  assert.match(lossReview(next).tip,/红圈|护板/);
+  recover(next);depart(next);
+  assert.doesNotMatch(lossReview(next).damage,/炮击/);
+});
 
 test('按前台实际时间记录港内、海上和各章用时，暂停、离开和迷航不计时',()=>{
   const w=newWorld('easy'),s=w.ship;

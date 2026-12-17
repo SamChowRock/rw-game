@@ -20,7 +20,8 @@ function knownMouths(w:World){
   const {ship:s,progress:p}=w,r=regions[s.region],known=p.charts[s.region]?.places??[];
   const navigation=destinationRoute(p,s),destination=navigation?.marker;
   const local=destination?.region===s.region?destination.point:undefined;
-  const first=navigation?navigation.exit?.id:trackedItinerary(w)?.nextStop;
+  const beacon=local&&r.places.find(place=>place.kind==='beacon'&&distance(local,place.point)<1e-6);
+  const first=navigation?navigation.exit?.id??beacon?.id:trackedItinerary(w)?.nextStop;
   const mouths:{exit:Exit;name:string}[]=[];
   for(const exit of r.exits){
     if(exit.id==='引航水道'&&p.quests['main-first']!=='claimed')continue;

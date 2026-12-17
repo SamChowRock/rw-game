@@ -147,7 +147,7 @@ test('舱容危险提示不会遮住无证入境致命警报，许可条件保�
   assert.ok(risk.critical);
   assert.match(risk.summary,/建议补给舱 60/);
   assert.match(risk.report,/当前 36.*港口整备/);
-  assert.match(risk.report,/下一步/);
+  assert.match(risk.report,/无法穿越.*进入试航/);
   assert.match(risk.summary,/入境船体 −12，将沉没/);
   assert.match(risk.report,/第 8 章/);
   w.ship.tier=1;
@@ -155,7 +155,7 @@ test('舱容危险提示不会遮住无证入境致命警报，许可条件保�
   assert.ok(result.critical);
   assert.match(result.summary,/入境船体 −12，将沉没/);
   assert.match(result.report,/第 8 章/);
-  assert.doesNotMatch(result.report,/下一步/);
+  assert.doesNotMatch(result.report,/进入试航/);
 });
 
 test('舱容偏小时仍提示峡口暴雨和入境许可',()=>{
@@ -182,9 +182,12 @@ test('海上满级舱余粮只够抵消逆浪时提醒补粮，避免误报升�
   Object.assign(w.ship,{region:'月牙环礁',point:mouth.point,supplies:90});
   const result=alerts(w);
   assert.ok(result.critical);
-  assert.match(result.summary,/余粮不足/);
+  assert.match(result.summary,/余粮不足，无法穿越/);
   assert.match(result.report,/余粮不足.*90 点/);
-  assert.doesNotMatch(result.report,/升级|下一步/);
+  assert.doesNotMatch(result.report,/升级|进入试航/);
+  w.ship.supplies=91;
+  assert.match(alerts(w).summary,/常速直穿预计差 2 点/);
+  assert.doesNotMatch(alerts(w).summary,/无法穿越/);
   w.ship.supplies=120;
   assert.doesNotMatch(alerts(w).summary,/余粮不足/);
 });

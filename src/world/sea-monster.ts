@@ -96,7 +96,7 @@ export function advanceSeaMonster(s:Ship,r:Region,offCourse:boolean,previous:num
     state.point=next;
   }
   if(!wake&&gap-travel<=monsterRules.hitRange){
-    damageHull(s,monsterRules.damage);
+    damageHull(s,monsterRules.damage,'海怪');
     leaveMonsterWaters(s);s.message='海怪撞中船舷，船体损失 '+monsterRules.damage+' 点，随即下潜。';
   }else if(state.downwindSince!==undefined&&now>=state.downwindSince+monsterRules.downwindMs){
     leaveMonsterWaters(s);s.message=downwindEscape;

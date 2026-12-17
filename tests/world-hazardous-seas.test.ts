@@ -535,6 +535,9 @@ test('逆浪按实际航迹耗粮，同样的余粮和航迹，无论舱容都�
       assert.equal(s.phase,'lost',to+' '+s.message);
       assert.equal(s.supplies,0);
       assert.match(s.message,/逆浪.*补给耗尽/);
+      const costs=s.voyage.log!.costs!;
+      assert.ok(costs.waves>0&&costs.time>0);
+      assert.ok(Math.abs(costs.waves+costs.time+costs.off-supply-s.used)<1e-7);
       assert.equal(worldCoverage(p).seas,1);
       return {point:s.point,time:s.voyage.ms};
     });

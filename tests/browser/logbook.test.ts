@@ -274,7 +274,7 @@ test('霜桥港解缆前说明建议舱容，基础舱领取冰缝试航后仍�
   assert.match(await page.innerText('#supplies'),/\/36$/);
 });
 
-test('低舱容手动穿峡时停在本侧，失焦、按键和候时都不能代替下一步',async t=>{
+test('低舱容手动穿峡时停在本侧，失焦、按键和候时都不能代替确认试航',async t=>{
   const w=harbor('弦月渡'),{ship:s,progress:p}=w;
   s.tier=2;
   for(const id of ['main-inner','main-four','main-far',...outerChapters.slice(0,18).map(c=>c.id)])p.quests[id]='claimed';
@@ -307,7 +307,7 @@ test('低舱容手动穿峡时停在本侧，失焦、按键和候时都不能�
   assert.ok(await warning.isVisible());
   assert.equal(await page.innerText('#supplies'),supplies);
   assert.equal(await page.innerText('#map-title'),'月牙环礁');
-  await warning.getByRole('button',{name:'下一步',exact:true}).click();
+  await warning.getByRole('button',{name:'进入试航',exact:true}).click();
   assert.ok(await warning.isHidden());
   assert.equal(await page.getAttribute('#scene','data-phase'),'sailing');
   assert.match(await page.innerText('#map-title'),/^回风海/);

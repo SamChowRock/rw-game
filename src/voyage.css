@@ -29,6 +29,11 @@
 #voyage-plans button:hover{border-color:var(--teal)}
 #voyage-plans button[aria-pressed=true]{background:#1b534d;color:#fdf5d6}
 #voyage-plans button span{font-size:12px;font-weight:450}
+#plan-navigation{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;color:#28554b;background:#e6f0e5;border-radius:6px}
+#plan-navigation #plan-advice{width:100%;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+#plan-navigation button{padding:6px 10px;font-size:13px}
+#plan-navigation #plan-follow{background:var(--teal);color:#fffbe9;border-color:var(--teal)}
+#plan-navigation #plan-follow:hover{background:#124844}
 #route-fork,#crew-line{max-width:min(30em,34vw);line-height:1.5}
 #route-fork{background:#f9eac7;color:#463f2d;padding:6px 10px;border-left:3px solid #c69036}
 #crew-line{color:#baf4ec}

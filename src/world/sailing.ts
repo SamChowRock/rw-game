@@ -1,4 +1,5 @@
 import { entryInset, headSea, headSeaCost, headSeaDepth, unitsPerSupply } from './head-seas.ts';
+import { entryBudget } from './wave-budget.ts';
 import { damageHull } from './hull-damage.ts';
 import { canRecalibrate, recordTrial, supplyRate } from './logbook.ts';
 export { supplyRate } from './logbook.ts';
@@ -440,6 +441,7 @@ function activate(w:World,...[id,slot]:[Gear,ShipSlot]|['aboutFace']){
       const plan=patchPlan(w);
       if(plan.reason){s.message=plan.reason;return false;}
       s.hp=plan.hp;s.supplies=plan.supplies;s.voyage.patchedHull=true;
+      if(s.voyage.log?.costs)s.voyage.log.costs.patch+=plan.cost;
       message='已消耗 '+plan.cost+' 点补给，修复 '+plan.cost+' 点船体。还剩 '+plan.supplies+' 点补给。';
       break;
     }
@@ -523,9 +525,12 @@ function berth(w:World,id:string,place?:Place) {
     s.message='哨岛岸边封锁。朝开阔水面转舵即可驶离。';
     return false;
   }
-  if(place && hostileShore(w,place)) {lose(w,'驶上敌占岛');return true;}
+  if(place && hostileShore(w,place)) {
+    if(s.voyage.log?.costs)s.voyage.log.costs.fatal='敌岛';
+    lose(w,'驶上敌占岛');return true;
+  }
   if (place?.kind!=='island') {
-    damageHull(s,2);
+    damageHull(s,2,'触岸');
     if(!s.hp) {lose(w,'中立岸触岸');return true;}
   }
   leaveMonsterWaters(s);
@@ -550,7 +555,7 @@ function applyFog(w:World,at:Point) {
   const inside:Point=[Math.min(r.width-1e-7,at[0]),Math.min(r.height-1e-7,at[1])];
   const id=fogAt(r,inside),dark=id && !w.progress.lights[id] ? id:null;
   if (dark && s.fog!==dark) {
-    damageHull(s,4);
+    damageHull(s,4,'浓雾');
     s.message='驶入'+dark+'的浓雾，船体损失 4 点。';
   }
   s.fog=dark;
@@ -619,7 +624,7 @@ function encounters(w:World) {
   if(!entered||v.cleared.includes(reef.id)||s.hp<=0||(reef.id===harborReef.id&&harborReefOpen(w.progress)))return;
   if(s.shield){s.shield=false;s.message='护板挡住暗礁。';return;}
   const lit=!!w.progress.lights[reef.reef!.lamp];
-  const damage=damageHull(s,12/difficulties[s.difficulty].damageLimit+(lit?0:2));
+  const damage=damageHull(s,12/difficulties[s.difficulty].damageLimit+(lit?0:2),'暗礁');
   v.groundings++;
   v.reefImpact={at:v.ms,damage,lit};
   s.message=reefImpactTitle(lit)+'，船体损失 '+damage+' 点。';
@@ -801,7 +806,15 @@ function sail(w:World,dt:number) {
   const offCourse=offRoute(r,s.point,w.progress.lights);
   const waves=headSea(s);
   const extra=waves?headSeaCost(waves.mouth,waves.units,start,s.point):0;
-  const used=s.used+suppliesUsed(w,start,s.point,dt,offCourse)+extra;
+  const elapsed=suppliesUsed(w,start,s.point,dt,offCourse);
+  const used=s.used+elapsed+extra;
+  const costs=s.voyage.log?.costs;
+  if(costs){
+    const base=dt/10000*supplyRate(passengerCount(s),false);
+    costs.time+=base;
+    costs.off+=elapsed-base;
+    costs.waves+=extra;
+  }
   const spent=Math.floor(used+1e-10);
   s.used=used-spent<1e-10?0:used-spent;s.supplies=Math.max(0,s.supplies-spent);
   applyFog(w,s.point);
@@ -862,14 +875,14 @@ function passMouth(w:World,exit:Exit,gate?:TideGate){
   const s=w.ship,r=regionOf(w);
   const risk=stormPassageRisk(w,exit);
   if(risk&&passageBraced(s,exit))recordTrial(w,'storm');
-  const damage=damageHull(s,stormWaveDamage(s,exit,risk));
+  const damage=damageHull(s,stormWaveDamage(s,exit,risk),'巨浪');
   const wave=damage?'峡口巨浪击中邮船，船体损失 '+damage+' 点。':'平安穿过暴雨中的峡口。';
   if(!s.hp){lose(w,wave+'邮船沉没。');return;}
   const permit=dangerousSeaClearance(w.progress,exit.to);
   let entryHit='';
   if(permit&&!permit.cleared){
     entryHit='尚无通行许可，入境损失 '+hazardousEntryDamage+' 点船体。';
-    damageHull(s,hazardousEntryDamage);
+    damageHull(s,hazardousEntryDamage,'无证入境');
     if(!s.hp){lose(w,(damage?wave:'')+entryHit+'邮船沉没。');return;}
   }
   const other=regions[exit.to];
@@ -893,14 +906,15 @@ function waitingAt(w:World){
 export function pendingPassage(w:World){
   const exit=waitingAt(w);
   if(!exit)return;
-  const {ship:s,progress:p}=w,units=unitsPerSupply(exit.to);
+  const {ship:s,progress:p}=w,budget=entryBudget(w,exit.to)!;
   const permit=dangerousSeaClearance(p,exit.to),risk=stormPassageRisk(w,exit);
   const weather=risk?'峡口遇浪风险 '+risk+'%。':'';
   const entry=permit&&!permit.cleared?'尚无许可，入境扣 '+hazardousEntryDamage+' 点船体'+
     (s.hp<=hazardousEntryDamage?'，当前船体会沉没。':'。'):'';
   const title=exit.id+'航口 · '+(p.visited.includes(exit.to)?exit.to:'前方险海');
-  const detail=holdShortfall(w,exit.to)+'入海后有 '+headSeaDepth+' 单位逆浪，直穿至少额外消耗 '+headSeaDepth/units+
-    ' 点补给。船上只剩 '+s.supplies+' 点，浪中无法补给。'+weather+entry;
+  const riskText=budget.impossible?'本次无法穿越，强行直穿必定断粮。试航请提前掉头。':'请预留返航口粮。';
+  const detail=[entry+weather,riskText,'船上剩 '+s.supplies+' 点补给。'+headSeaDepth+' 单位逆浪至少多耗 '+budget.minimum+' 点。',
+    budget.estimate+'，浪中无法补给。',holdShortfall(w,exit.to)].filter(Boolean).join('\n');
   return {title,detail};
 }
 export function confirmPassage(w:World){

@@ -54,9 +54,27 @@ export function createEquipmentLessons(coach:Coach,remember:(id:string)=>void,
         '最后，点右下角的「背包与装配」或按 B。我们把一件龟甲护板装上船。');
     }
     if(fitted>=0&&bag.open){
-      const next=!w.progress.quests['main-first']?'收起背包，去港务所领取「湾口试航」。':
-        intro?'「湾口试航」已领取。收起背包就可以点「解缆出航」了。':'现在收起背包。';
-      return show({id:'equip-stowed',title:'装配完成 · 龟甲护板 1/1',speech:'护板已装在'+slotNames[fitted]+'，出海后按 Shift+'+(fitted+1)+' 展开。'+next,targets:[button('backpack-close')],key:(code,shift)=>{
+      const targets:HTMLElement[]=[button('backpack-close')],allowed:HTMLElement[]=[];
+      const other=shipSlots.find(slot=>slot!==fitted&&canFit(w,slot,null));
+      let optional='';
+      if(other!==undefined){
+        const equipped=s.loadout[other];
+        targets.push(select('equip-'+other));
+        if(equipped){
+          optional=slotNames[other]+'的'+gear[equipped].name+'按 Shift+'+(other+1)+' 发动。';
+          if(!isAid(equipped))allowed.push(select('equip-count-'+other));
+        }else{
+          const choices=(['sailfish','cruise'] as const).filter(id=>canFit(w,other,id));
+          if(choices.length)optional=slotNames[other]+'可选'+choices.map(id=>gear[id].name).join('或')+'，也可留空。';
+          for(const id of choices){
+            const tile=bag.querySelector<HTMLButtonElement>('button[data-gear='+id+']');
+            if(tile)targets.push(tile);
+          }
+        }
+      }
+      const next=!w.progress.quests['main-first']?'收包后去领「湾口试航」。':
+        intro?'收包后可直接出航。':'现在收起背包。';
+      return show({id:'equip-stowed',title:'装配完成 · 龟甲护板 1/1',speech:'护板在'+slotNames[fitted]+'，出海后按 Shift+'+(fitted+1)+' 展开。'+optional+next,targets,allowed,key:(code,shift)=>{
         if(shift||!['KeyB','Escape'].includes(code))return false;
         bag.close();return true;
       }});

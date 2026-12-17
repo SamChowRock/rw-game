@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { chromium, type Page } from 'playwright-core';
 import { portLocation, regions } from '../../src/world/atlas.ts';
-import { newWorld } from '../../src/world/harbor.ts';
+import { depart, newWorld } from '../../src/world/harbor.ts';
 import { outerChapters } from '../../src/world/outer-chapters.ts';
-import { observe, oceanLights, oceanRegions } from '../../src/world/survey.ts';
+import { creditQuestRewards } from '../../src/world/quests.ts';
+import { addMarker, observe, oceanLights, oceanRegions, setDestination } from '../../src/world/survey.ts';
 import type { World } from '../../src/world/types.ts';
 
 function harbor(port:string){
@@ -17,7 +18,7 @@ function harbor(port:string){
   observe(p,region,place.point);
   return w;
 }
-async function open(t:TestContext,w:World){
+async function open(t:TestContext,w:World,controlled=false){
   const browser=await chromium.launch({channel:'chrome',executablePath:process.env.CHROME_PATH});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:1366,height:768},reducedMotion:'reduce'});
@@ -25,11 +26,13 @@ async function open(t:TestContext,w:World){
   page.on('pageerror',e=>errors.push(e.message));
   t.after(()=>assert.deepEqual(errors,[]));
   page.setDefaultTimeout(5000);
+  if(controlled)await page.clock.install({time:0});
   await page.addInitScript(save=>{
     const key='fog-harbor-world-v1';
     if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(save));
   },w);
   await page.goto(new URL('../../dist/index.html',import.meta.url).href);
+  if(controlled)await page.clock.pauseAt(10000);
   await page.click('#continue-game:enabled');
   await page.locator('#scene:visible').waitFor();
   return page;
@@ -79,17 +82,25 @@ test('已发现地标可在海图中直接导航，改选或取消后复用原�
   assert.match(await page.innerText('#destination-compass'),/断桅灯.*\n常速约.*预计耗粮.*余/);
 });
 
-test('取件追踪、改选和取消不改任务，预报与实际出港风况一致',async t=>{
+function collectionFork(){
   const w=harbor('礁南站'),p=w.progress;
   p.firstPost={route:'south',collected:true};
   for(const id of ['main-inner','main-four','main-far',...outerChapters.slice(0,8).map(c=>c.id)])p.quests[id]='claimed';
   p.quests['main-south-post']='active';
+  return w;
+}
+
+test('取件追踪、改选和取消不改任务，预报与实际出港风况一致',async t=>{
+  const w=collectionFork(),p=w.progress;
   for(const e of regions[w.ship.region].exits)observe(p,w.ship.region,e.point);
   const page=await open(t,w),plans=page.locator('#voyage-plans button');
   await plans.first().click();
   assert.match(await page.innerText('#quest-hint'),/礁门灯直返/);
   await plans.last().click();
   assert.match(await page.innerText('#forecast-mouths'),/^落霞灯/);
+  assert.match(await page.innerText('#plan-advice'),/未测通/);
+  assert.ok(await page.isHidden('#plan-follow'));
+  assert.ok(await page.isHidden('#plan-keep'));
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('fog-harbor-world-v1')!).progress.trade?.route?.plan==='暮色浅滩绕行');
   await page.reload();
   await page.click('#continue-game:enabled');
@@ -109,6 +120,77 @@ test('取件追踪、改选和取消不改任务，预报与实际出港风况�
   assert.ok((await page.innerText('#wind-heading')).startsWith(direction));
 });
 
+test('选线可保留原导航，手动切换后预报与巡航跟随本段，J 改道复用旧标记',async t=>{
+  const w=collectionFork(),{ship:s,progress:p}=w;
+  p.quests['route-east']='claimed';
+  s.loadout[0]='cruise';
+  observe(p,s.region,s.point,5000);
+  const lamp=regions[s.region].places.find(site=>site.id==='礁门灯')!;
+  const marker=addMarker(p,s.region,lamp.point,'我的旧航标')!;
+  setDestination(p,marker.id);
+  const page=await open(t,w),plans=page.locator('#voyage-plans button');
+  await plans.last().click();
+  assert.match(await page.innerText('#plan-advice'),/我的旧航标.*保留原标记/);
+  assert.equal(await page.innerText('#plan-follow'),'导航至落霞灯');
+  await page.click('#plan-keep');
+  assert.match(await page.innerText('#plan-advice'),/已保留原导航.*我的旧航标/);
+  assert.match(await page.innerText('#forecast-mouths'),/^礁门灯/);
+  await page.click('#plan-follow');
+  assert.match(await page.innerText('#forecast-mouths'),/^落霞灯/);
+  assert.match(await page.innerText('#plan-advice'),/已导航至落霞灯/);
+  await page.waitForFunction(()=>{
+    const p=JSON.parse(localStorage.getItem('fog-harbor-world-v1')!).progress as World['progress'];
+    return p.markers.length===2&&p.markers.find(m=>m.id===p.destination)?.label==='落霞灯';
+  });
+  await page.click('#action');
+  await page.locator('#scene[data-phase=sailing]').waitFor();
+  await page.keyboard.press('Shift+1');
+  assert.match(await page.innerText('#feedback'),/巡航.*落霞灯/);
+  await page.keyboard.press('j');
+  await plans.first().click();
+  assert.match(await page.innerText('#plan-advice'),/落霞灯.*切换目的地将停止巡航/);
+  assert.equal(await page.innerText('#plan-follow'),'导航至礁门灯');
+  await page.click('#plan-follow');
+  assert.match(await page.innerText('#feedback'),/重新发动巡航/);
+  await page.keyboard.press('j');
+  assert.match(await page.innerText('#destination-compass'),/我的旧航标/);
+  await page.keyboard.press('m');
+  assert.equal(await page.locator('#marker-list .marker-record').count(),2);
+});
+
+test('缺粮入境明示试航风险，浪中按航速持续更新出浪与返航估算，J 可查看算法',async t=>{
+  const w=harbor('弦月渡'),{ship:s,progress:p}=w;
+  s.tier=2;
+  for(const id of ['main-inner','main-four','main-far',...outerChapters.slice(0,18).map(c=>c.id)])p.quests[id]='claimed';
+  p.lights['帆羽灯']='lit';
+  creditQuestRewards(w);
+  assert.ok(depart(w));
+  const [x,y]=regions[s.region].exits.find(e=>e.to==='回风海')!.point;
+  Object.assign(s,{phase:'ashore',berth:'弦沙岛',latch:'弦沙岛',point:[x-12,y],seed:20,heading:0,supplies:60,anchorUntil:60000});
+  const page=await open(t,w,true);
+  await page.click('#action');
+  await page.click('#action');
+  await page.keyboard.down('ArrowRight');
+  await page.clock.fastForward(3500);
+  await page.keyboard.up('ArrowRight');
+  assert.match(await page.innerText('#passage-warning'),/本次无法穿越.*必定断粮.*试航请提前掉头/);
+  assert.match(await page.innerText('#passage-warning'),/至少多耗 90 点。\s*常速直穿预计耗粮 92.4 点（含航时）/);
+  await page.click('#passage-next');
+  const waves=page.locator('#head-sea');
+  assert.ok(await waves.isVisible());
+  const first=await waves.innerText();
+  assert.match(first,/当前航迹出浪差.*常速返至航口余/);
+  assert.match(first,/无法穿越.*最迟约 \d+ 秒后掉头/);
+  await page.keyboard.down('ArrowRight');
+  await page.clock.fastForward(1200);
+  await page.keyboard.up('ArrowRight');
+  const next=await waves.innerText();
+  assert.notEqual(first.match(/逆浪还剩 \d+/)?.[0],next.match(/逆浪还剩 \d+/)?.[0]);
+  assert.notEqual(first.match(/返至航口余 \d+/)?.[0],next.match(/返至航口余 \d+/)?.[0]);
+  await page.keyboard.press('j');
+  assert.match(await page.innerText('#alert-report'),/横移.*返程按常速.*预留 1 秒转向/);
+});
+
 test('港口整备两次升舱后预报逐个解除舱容警告，并提示剩余图页',async t=>{
   const w=harbor('燕尾渡'),p=w.progress;
   for(const port of ['潮门港','北汊口','浮标站','镜湾港','礁南站','红树渡']){
@@ -121,7 +203,7 @@ test('港口整备两次升舱后预报逐个解除舱容警告，并提示剩�
   assert.doesNotMatch(await forecast.innerText(),/黑帆海峡|长雷洋/);
   await page.click('#station-services');
   const guide=page.locator('#refit-hold li');
-  assert.match(await page.innerText('#refit-hold + p'),/下一步/);
+  assert.match(await page.innerText('#refit-hold + p'),/进入试航/);
   const coins=Number(await page.innerText('#coins'));
   assert.match(await guide.filter({hasText:'回风海'}).innerText(),/120 点\s*回风海\s*断粮危险/);
   await page.click('#upgrade');

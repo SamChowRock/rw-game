@@ -89,6 +89,10 @@ test('game commands, text editing and the title menu coexist with Vimium', { tim
   await page.click('#continue-game:enabled');
   await page.getByRole('button', { name: '返回船上', exact: true }).click();
   await page.getByRole('button', { name: '离岸续航', exact: true }).click();
+  await page.keyboard.press('h');
+  assert.equal(await page.innerText('#instruments-label'),'常显仪表');
+  await page.keyboard.press('h');
+  assert.equal(await page.innerText('#instruments-label'),'自动仪表');
   await page.keyboard.down('ArrowRight');
   await page.locator('#passage-use').waitFor({ timeout: 16000 });
   await page.keyboard.up('ArrowRight');

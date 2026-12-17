@@ -1,13 +1,15 @@
 import type { Gear } from '../game/campaign.ts';
 import { distance, harborReef, regions, routeDistance, routeRadius, sight } from './atlas.ts';
 import { approachingBattery, batteryShot, lookoutRules, shellFuseMs, shellRadius } from './encounters.ts';
-import { hazardousEntryDamage, hazardousPassageWarning, pirateCollisionDamage, waveSupplyWarning } from './hazardous-seas.ts';
+import { hazardousEntryDamage, hazardousPassageWarning, pirateCollisionDamage } from './hazardous-seas.ts';
+import { entryBudget } from './wave-budget.ts';
 import { bearingDegrees, compassName } from './labels.ts';
 import { breakerCourse, dangerousSeaClearance, needsHarborBreaker } from './outer-chapters.ts';
 import { reefBeacon, sightedHarborReef } from './passage-gear.ts';
 import { patrolDispersed, pirateFire, pirateReturnRange } from './pirates.ts';
 import { breakableReef, gearCooldownSeconds, gearMotionBlock, needsBeaconCharge } from './sailing.ts';
 import { activeSeaMonster, monsterRules } from './sea-monster.ts';
+import { crossSeaUnits, headSea } from './head-seas.ts';
 import { recommendedHold, shipLimit } from './ship-upgrades.ts';
 import { nearbyPassage, stormPassageRisk, stormPassageWarning } from './storm-passage.ts';
 import type { Place, Point, World } from './types.ts';
@@ -110,8 +112,10 @@ export function seaAlerts(w:World,{wind,ready,offCourse,unlit}:Options){
       const state=permit.cleared?'已获许可':'入境船体 −'+hazardousEntryDamage+(lethal?'，将沉没':'');
       const recommended=recommendedHold(approach.mouth.to);
       const risky=shipLimit(w,'supplies')<recommended;
-      const caution=risky?' · 逆浪危险，建议补给舱 '+recommended+' 点':
-        waveSupplyWarning(w,approach.mouth.to)?' · 余粮不足，建议先补给':'';
+      const budget=entryBudget(w,approach.mouth.to);
+      const caution=risky?' · 无法穿越，建议补给舱 '+recommended+' 点':
+        budget?.impossible?' · 余粮不足，无法穿越':
+        budget&&budget.remaining<=0?' · 常速直穿预计差 '+(1-budget.remaining)+' 点':'';
       report(approach.name+' · '+state+caution,hazardousPassageWarning(w,approach.mouth.to));
       dangerous=!!caution||!permit.cleared;
     }
@@ -153,9 +157,14 @@ export function seaAlerts(w:World,{wind,ready,offCourse,unlit}:Options){
   if(calm&&wind.calmSpeed===undefined&&wind.speed>wind.clearSpeed&&Math.cos(wind.bearing-s.heading)<-.5)
     details.push('强逆风受阻 · 可用'+calm);
 
+  const waves=headSea(s);
+  const waveReport=waves?'逆浪每前进 '+waves.units+' 单位或横移 '+crossSeaUnits+' 单位多耗 1 点。'+
+    '出浪按当前航迹估算，停船或折返时按常速直穿。返程按常速直达'+waves.mouth.id+'航口，不含过峡和回港。'+
+    '掉头提示预留 1 秒转向和 1 点补给，强风或绕路请提早返航。':'';
   return {
     summary:status.join(' · ')||(details.length?'装备建议':''),
-    report:details.join('\n'),
+    warning:status.length>0,
+    report:[...details,waveReport].filter(Boolean).join('\n'),
     time:action?(Math.max(.1,Math.ceil(remaining/100)/10)).toFixed(1)+' 秒后落弹，':'',
     action,
     critical:!!action||monster?.phase==='chase'||dangerous,

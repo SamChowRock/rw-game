@@ -15,6 +15,7 @@ import { cleanPlaytime, restoreLogbook } from './logbook.ts';
 import { resupplySlot } from './resupply.ts';
 import { outerChapters, restoreDispatch } from './outer-chapters.ts';
 import { restorePost } from './post.ts';
+import { restoreOutfitPresets } from './outfit-presets.ts';
 import { restoreShipping } from './shipping.ts';
 import { restoreRequests } from './sea-requests.ts';
 import { blueprintPagePrice, chartFragmentPrice, grapplePrice } from './shop-ledger.ts';
@@ -317,6 +318,7 @@ function parseWorld(raw:string|null):World|null {
       !count(p.practice.calm)||!count(p.practice.swift))return null;
     p.blueprints=Array.isArray(p.blueprints)?[...new Set(p.blueprints.filter(isBlueprint))]:[];
     p.aids=[...new Set(p.aids)];
+    restoreOutfitPresets(p);
     if(p.harborReefCleared!==true)delete p.harborReefCleared;
     if(Array.isArray(p.unfinishedSeas)){
       p.unfinishedSeas=p.visited.filter(id=>unitsPerSupply(id)&&p.unfinishedSeas!.includes(id));

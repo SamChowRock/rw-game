@@ -17,6 +17,9 @@ import { backpackControls } from './world/backpack.ts';
 import { createEquipmentLessons, recordSkillAward } from './world/equipment-lessons.ts';
 import { presentHarborTour } from './world/harbor-tour.ts';
 import { seaAlerts } from './world/sea-alerts.ts';
+import { createInstrumentMode } from './world/instrument-mode.ts';
+import { lossReview } from './world/loss-review.ts';
+import { clockText } from './world/logbook.ts';
 import { chapterLampCue } from './world/quest-outposts.ts';
 import { hostileShore, outpostsClearedBy } from './world/pirates.ts';
 import { createChartDialog } from './world/chart-dialog.ts';
@@ -27,7 +30,8 @@ import { pilotAnswer, pilotQuestions } from './world/pilot-advice.ts';
 import { createSailGuide, firstHelmAdvice, sailLessonDue, type SailLesson } from './world/first-sail-guide.ts';
 import { button, choices, el, select, write } from './world/dom.ts';
 import { board, castOff, deliveryRewardText, depart, goAshore, newWorld, passengerCount, recover, savePointName, startGame } from './world/harbor.ts';
-import { crossSeaUnits, headSea, headSeaRate } from './world/head-seas.ts';
+import { headSea, headSeaRate } from './world/head-seas.ts';
+import { headSeaGuidance } from './world/wave-budget.ts';
 import { cruisingSpeed, fastSail, shipLimit, shipSlots, slotForKey, type ShipSlot } from './world/ship-upgrades.ts';
 import { bearingDegrees, compassDegrees, compassName, counts, destinationBearing, mailCourse, routeProjection, sailingTime } from './world/labels.ts';
 import { lampWaterCue, starWaterOffer } from './world/lighthouse.ts';
@@ -88,6 +92,7 @@ function startSession(savePoint:World,checkpoint=false){
   const scene=el('scene');
   const hullDamage=createHullDamage(el<HTMLCanvasElement>('hull-damage'));
   const supplyWarning=createSupplyWarning(scene,storage);
+  const instruments=createInstrumentMode(storage);
   const setFullscreenPlaying=enableFullscreen(document.documentElement,button('fullscreen'),el('display-message'));
   let screen:Screen='title';
   const renderTitle=createTitleMenu(openMenu,continueGame,beginGame);
@@ -533,6 +538,15 @@ function startSession(savePoint:World,checkpoint=false){
     const nearBarrier=p==='paused'&&destinationRoute(world.progress,s)?.status==='clearing';
     write('overlay-text',p==='lost'?s.message:nearBarrier?'已在封港礁前暂停。按 P 继续。'+reefInstructions(world):
       '航行、补给和风浪已暂停。继续可返回原船位。');
+    el('loss-review').hidden=p!=='lost';
+    if(p==='lost'){
+      const review=lossReview(world);
+      write('loss-route',review.route);
+      write('loss-track','航时 '+clockText(review.duration)+'　·　航程 '+review.distance+' 单位　·　救起 '+review.rescued+' 人　·　点亮 '+review.lights+' 座');
+      write('loss-food',review.food);
+      write('loss-damage',review.damage);
+      write('loss-tip',review.tip);
+    }
     if(postcard){
       const region=regions[s.region];
       const berth=region.places.find(place=>place.id===s.berth)!;
@@ -586,11 +600,18 @@ function startSession(savePoint:World,checkpoint=false){
     if(!postcard)draw(world);
     if(port&&s.berth===startPort&&world.progress.pilotIntroPending===true&&!world.progress.tutorial&&!questDialog.open){
       const expected=world;
-      showPilotIntro(()=>{
+      showPilotIntro(skip=>{
         if(world!==expected||screen!=='game')return;
-        world.progress.pilotIntroPending='station';
+        const progress=world.progress;
+        if(skip){
+          delete progress.pilotIntroPending;
+          delete progress.pilotLessons;
+          delete progress.firstSailLesson;
+          delete progress.pilotNewSkill;
+        }else progress.pilotIntroPending='station';
         persist();
         refresh();
+        if(skip)openStation(button('station-toggle'),true);
       });
     }
     syncPilotLessons();
@@ -612,7 +633,7 @@ function startSession(savePoint:World,checkpoint=false){
     const localLamp=waterLamp(r,s.point);
     scene.dataset.waterLight=localLamp&&world.progress.lights[localLamp.id]?'lit':'dark';
     const impact=v.reefImpact;
-    const showImpact=!!impact&&(sailing||p==='lost')&&v.ms-impact.at<3500;
+    const showImpact=!!impact&&sailing&&v.ms-impact.at<3500;
     el('reef-impact').hidden=!showImpact;
     write('reef-impact-title',showImpact?reefImpactTitle(impact.lit):'');
     write('reef-impact-damage',showImpact?'船体损失 '+impact.damage+' 点':'');
@@ -643,7 +664,7 @@ function startSession(savePoint:World,checkpoint=false){
     const victory=victoryRecord(world.progress);
     el('victory').hidden=!victory;
     if(victory){write('victory-title',victory.title);write('victory-detail',victory.detail);}
-    write('feedback',s.message);
+    write('feedback',p==='lost'?'返回'+s.lastPort+'后免费修船、补满补给。已亮航标和已测海图保留。':s.message);
     const mail=mailCourse(world);
     el('mail-course').hidden=!mail||!['sailing','moored','paused'].includes(p);
     write('mail-course',mail);
@@ -658,6 +679,7 @@ function startSession(savePoint:World,checkpoint=false){
     const tipsBlocked=!pageActive||document.hidden||!!coach.id||!!document.querySelector('dialog[open]')||!el('achievement').hidden;
     voyageUI.sailing(world);
     if(!sailing){
+      instruments();
       el('turn-around').hidden=el('tack-toggle').hidden=el('tack-readout').hidden=true;
       speedSample=undefined;
       updateContextTips(world,tipsBlocked,{stationOpen:station.isOpen(),overview:!el('pane-overview').hidden,island:currentIsland()});
@@ -674,7 +696,7 @@ function startSession(savePoint:World,checkpoint=false){
     }
     const offCourse=offRoute(r,s.point,world.progress.lights);
     const waves=headSea(s),extra=headSeaRate(s),reserve=Math.max(0,s.supplies-s.used);
-    const short=waves&&reserve<=waves.minimum;
+    const guidance=waves&&headSeaGuidance(world,waves,offCourse),short=guidance?.short;
     const endurance=(people:number)=>{
       const rate=supplyRate(people,offCourse)/10;
       const seconds=reserve/(rate+extra);
@@ -687,10 +709,9 @@ function startSession(savePoint:World,checkpoint=false){
     };
     write('ration-rate',(offCourse?'偏航':'沿线')+(waves?' · 基础耗粮 ':' · 补给 ')+supplyRate(passengers,offCourse)+' 点 / 10 秒');
     el('head-sea').hidden=!waves;
-    if(waves){
-      el('head-sea').toggleAttribute('data-shortage',short);
-      write('head-sea','逆浪还剩 '+Math.ceil(waves.remaining)+' 单位 · 直穿另耗约 '+Math.ceil(waves.minimum*10)/10+' 点'+
-        (short?' · 建议返航':'')+'\n每前进 '+waves.units+' 单位或横移 '+crossSeaUnits+' 单位多耗 1 点');
+    if(guidance){
+      el('head-sea').toggleAttribute('data-shortage',guidance.short);
+      write('head-sea',guidance.text);
     }
     const full=s.aboard>=seats,whistle=full?'':readyShortcut('dolphin');
     const closeRaft=nearbyRaft(world),visible=closeRaft??visibleRaft(world);
@@ -811,12 +832,15 @@ function startSession(savePoint:World,checkpoint=false){
     }
     if(warnSupplies){
       const waterBag=s.inventory.waterBag&&readyShortcut('waterBag');
-      const help=waves?'逆浪中无法补给。'+(short?'可调头返回'+waves.mouth.id+'航口。':'尽量直线驶出浪区。'):
+      const help=waves?'逆浪中无法补给。'+(guidance?.returning?'沿原路返回'+waves.mouth.id+'航口。':short?'可调头返回'+waves.mouth.id+'航口。':'尽量直线驶出浪区。'):
         cue?.ready&&cue.event.kind==='supplyBarrel'?'按 F 打捞白带补给桶，补给 +'+cue.refill:
         waterBag?waterBag+' 可补 '+waterBagGain(world)+' 点':'找白带补给桶，靠近按 F 打捞，或回正式港补满';
       supplyWarning.show(s.supplies,endurance(passengers),help);
     }
     const alerts=seaAlerts(world,{wind,ready:readyShortcut,offCourse,unlit:already?undefined:lamp});
+    instruments(v,alerts.warning||alerts.busy||alerts.critical||offCourse||!!waves||s.supplies<=lowSupplies||
+      showImpact||wind.type==='storm'||reverse||motion.blocked||!!v.trim||!!v.turnabout||!!snag||
+      !!event&&passageCatalog[event.kind].family==='hazard');
     el('danger-cue').hidden=interrupted||!alerts.action;
     write('danger-time',alerts.time);
     write('danger-action',alerts.action);
@@ -1078,6 +1102,7 @@ function startSession(savePoint:World,checkpoint=false){
     else if(code==='KeyE'&&!shiftKey)act(rescue);
     else if(code==='KeyF')act(usePassageFind);
     else if(code==='KeyG'&&!shiftKey)act(handleRequest);
+    else if(code==='KeyH'&&!shiftKey)button('instruments-mode').click();
     else if(code==='KeyR'&&!shiftKey)act(turnAround);
     else if(code==='KeyT'&&!shiftKey&&world.ship.region!==village)act(toggleTack);
     else if(arrows.includes(code)){

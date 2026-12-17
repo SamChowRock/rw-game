@@ -1,4 +1,5 @@
 import { shipLimit } from './ship-upgrades.ts';
+import { newCosts, restoreCosts } from './loss-review.ts';
 import { oceanLights } from './survey.ts';
 import type { Playtime, Progress, Trial, World } from './types.ts';
 
@@ -61,7 +62,7 @@ function knownPlaces(p:Progress){
 }
 export function startVoyageLog(w:World){
   const {ship:s,progress:p}=w;
-  s.voyage.log={from:s.lastPort,distance:0,known:knownPlaces(p),rescued:0,coins:s.coins,trials:[]};
+  s.voyage.log={from:s.lastPort,distance:0,known:knownPlaces(p),rescued:0,coins:s.coins,trials:[],costs:newCosts()};
 }
 export function recordTrial(w:World,id:Trial){
   const log=w.ship.voyage.log;
@@ -76,6 +77,7 @@ export function completeVoyageLog(w:World){
     s.coins+=log.trials.length;
   }
   // Freeze deltas now. Later trading in this port does not change the receipt.
+  delete log.costs;
   log.coins=s.coins-log.coins;
   log.known=Math.max(0,knownPlaces(p)-log.known);
   return log.trials.length?'完成「'+log.trials.map(id=>trialRules[id].name).join('」「')+'」，获得 '+log.trials.length+' 金币。':'';
@@ -95,6 +97,8 @@ export function restoreLogbook(w:World){
       !duration(l.known)||!duration(l.rescued))delete v.log;
     else{
       l.trials=validTrials(l.trials);
+      if(s.phase!=='port')l.costs=restoreCosts(l.costs);
+      else delete l.costs;
       if(l.partial&&(!duration(l.partial.ms)||l.partial.ms>v.ms||
         !duration(l.partial.lights)||l.partial.lights>v.lights))delete l.partial;
     }
@@ -103,6 +107,7 @@ export function restoreLogbook(w:World){
     // Older saves know past voyage time and lights, but not past costs or distance.
     startVoyageLog(w);
     v.log!.partial={ms:v.ms,lights:v.lights};
+    v.log!.costs!.partial=true;
   }
   if(typeof v.detour!=='string'||v.detour.length>40)delete v.detour;
 }

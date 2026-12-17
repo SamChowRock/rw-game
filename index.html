@@ -50,7 +50,18 @@
   <div class="weather-sea" aria-hidden="true"><i></i></div>
   <div id="supply-pulse" aria-hidden="true" hidden></div>
   <canvas id="hull-damage" aria-hidden="true" hidden></canvas>
-  <div class="overlay" id="overlay" hidden><strong id="overlay-title"></strong><span id="overlay-text"></span></div>
+  <div class="overlay" id="overlay" hidden>
+    <strong id="overlay-title"></strong><span id="overlay-text"></span>
+    <section id="loss-review" aria-label="航次复盘" hidden>
+      <header>航次复盘<b id="loss-route"></b></header>
+      <p id="loss-track"></p>
+      <dl>
+        <dt>耗粮</dt><dd id="loss-food"></dd>
+        <dt>船损</dt><dd id="loss-damage"></dd>
+      </dl>
+      <p id="loss-tip"></p>
+    </section>
+  </div>
   <div id="danger-cue" hidden><b id="danger-time"></b><span id="danger-action" role="status"></span></div>
   <div class="scene-hud">
     <header class="stage-header">
@@ -213,6 +224,11 @@
                   <strong id="plans-label">取件航线 · 任选一条追踪</strong>
                   <button type="button"></button><button type="button"></button>
                 </div>
+                <div id="plan-navigation" hidden>
+                  <p id="plan-advice" role="status"></p>
+                  <button type="button" id="plan-follow"></button>
+                  <button type="button" id="plan-keep">保留原导航</button>
+                </div>
                 <p id="quest-progress"></p>
                 <div class="quest-payout"><span id="quest-reward"></span><span id="quest-desk"></span></div>
               </article>
@@ -269,7 +285,7 @@
                 <div class="dispatch-box">
                   <h3>险海建议舱容 · 本船 <span id="hold-capacity"></span></h3>
                   <ul id="refit-hold" aria-label="各海域建议补给舱容量"></ul>
-                  <p>逆浪中补给消耗快。舱容偏小时，入境前会暂停示警。点「下一步」仍可尝试。</p>
+                  <p>舱容低于建议时，入境前会暂停示警。点「进入试航」可探路，留意掉头时间。</p>
                 </div>
                 <button id="upgrade" type="button" aria-describedby="upgrade-terms"></button>
                 <p id="upgrade-terms"></p>
@@ -367,12 +383,14 @@
             </section>
             <div class="help">
               <details><summary>F 或 M 被 Vimium 占用怎么办？</summary><p>点 Chrome 工具栏的 Vimium 图标，选「Exclude Vimium keys on this page」。网址填当前游戏地址，「Keys to exclude」留空并保存，Vimium 就会在该地址停用快捷键。</p></details>
-              <section><h3>西湾哨岛与湾口灯</h3><p>从西湾邮埠向东，留意从救生圈旁举起的手灯。第一次在西湾救起的人是守灯人。他会指出湾口灯的方向，靠近浮标时提醒你松舵。湾口灯以西的南侧红旗标出哨岛。普通难度下，暗灯时首轮命中会从 12 点降至 10 点。展开龟甲护板可挡下这一轮。</p><p>首航时等放大仪表的指针进绿区，按空格就能点亮湾口灯，错过可原地再试。灯亮雾散，哨岛改为单发，红圈定住后有 2.6 秒驶离。送守灯人回到灯台，他会向邮船回闪两次。已经点过灯时，靠近按空格就能送他回去接班。</p></section>
+              <section><h3>西湾哨岛与湾口灯</h3><p>从西湾邮埠向东，留意从救生圈旁举起的手灯。第一次在西湾救起的人是守灯人。他会指出湾口灯的方向，靠近浮标时提醒你松舵。湾口灯以西的南侧红旗标出哨岛。普通难度下，暗灯时首轮命中会从 12 点降至 10 点。展开龟甲护板可挡下这一轮。</p><p>首航教学时等放大仪表的指针进绿区，按空格就能点亮湾口灯，错过可原地再试。灯亮雾散，哨岛改为单发，红圈定住后有 2.6 秒驶离。送守灯人回到灯台，他会向邮船回闪两次。已经点过灯时，靠近按空格就能送他回去接班。</p></section>
               <section><h3>灯光与暗礁</h3><p>暗灯下的礁区看起来和普通海水一样。驶入时画面中央会提示「撞到未知暗礁」和本次船体损失。在同一片礁区只扣一次，驶离后再次进入会再扣。点亮当地灯塔，水面渐亮，浅金色点纹勾出礁区；从两片礁区之间的清水穿过去。简单难度暗灯下触礁扣 5 点，亮灯后触礁扣 3 点。</p><p>船体扣血时，画面四周会出现裂痕，约 2.5 秒后淡出。连续受损会重新计时，仍可照常掌舵。护板完全挡住伤害时不会出现裂痕。</p></section>
               <section><h3>航线外的岛群</h3><p>有些岔道绕过小岛又会汇合，有些只通到湾底。留意入口处的树丛和岩石，按 M 查已测岸线。先手动绕出岛群，回到航线 180 单位内就能重新接入巡航。偏航时补给消耗加倍。</p></section>
               <section><h3>点灯与黑帆前哨</h3><p>西湾以外，海图上 △ 是常驻敌岛，▽ 是临时前哨。点亮本区任一相连航标，两侧海区的临时前哨都会转为中立岸 ∙。靠岸仍会搁浅，扣 2 点船体。常驻敌岛继续戒备。</p><p>进入黑帆泊地或前哨 450 单位内，最多两艘海盗船会绕行开炮。看到红圈后有 2.6 秒驶离，中弹扣 1 点。龟甲护板能挡一发，缠网能让一艘船暂时停航停火。</p><p>黑帆船上的血条有 2 至 4 格。每次被飞鱼击中或相撞，敌船掉 1 格。相撞时邮船也损失 1 点船体，黑帆海峡按难度损失 3、4 或 5 点。敌船只要还活着就会继续追，点灯后也一样。看警报里的泊地距离，超过 725 单位就能让追船返航。</p></section>
               <section><h3>撞岸搁浅</h3><p>撞上中立岸会停船并损失 2 点船体。点「离岸续航」后，向开阔水面转舵。再撞同一处会重新搁浅，再扣 2 点。停泊或被风持续压在原处时不会连续扣血。</p></section>
               <section><h3>偏航时的海怪</h3><p>外海持续偏航时，留意逼近船身的两道水迹。海怪讨厌顺风，晴天微风也能帮你脱身。沿罗盘箭头持续掌舵，让船头和航迹保持在下风左右 45° 内，连续 2 秒就能甩开它。海怪浮出追船后这招也有效，警报会显示方向和剩余时间。</p><p>水迹出现后的 8 秒内，向航线靠近 40 单位也能让水迹散去。被追击时也可驶回航道，或发动旗鱼快帆拉开距离。被追上会损失 2 点船体。</p></section>
+              <section><h3>仪表与航次复盘</h3><p>平稳航行 8 秒会自动收起航速、航迹、耗量等细节，船况和导航保留。遇险、偏航或补给只剩 6 点时自动展开。按 H 切换「自动仪表」和「常显仪表」。</p><p>迷航后可查看本航次的耗粮和船损明细，再点「返回」接受救援。复盘只保留到本航次结束。</p></section>
+              <section><h3>常用配装</h3><p>在正式港或登上友岛后，按 B 展开「常用方案」。可选远洋赶路、海上救援、危险海域或自由探索，也可以保存三套自定义装配。缺货、未学或锁定时保留原槽。海上只能查看。</p></section>
               <section><h3>自由掌舵</h3><p>按住方向键或圆舵转向并逐渐加速，在航行画面拖动也能掌舵。↑＋→ 让船头转向东北。普通帆从零持续掌舵 8 秒达到本级推进上限。起步时提速快，随着船速提高，水阻逐渐增大。按住 2 秒约到推进上限的 32%，4 秒约到 61%，6 秒约到 83%。松舵后船会惯性滑行，再以风速的四分之一漂航。重新掌舵会从剩下的速度继续加速。</p><p>开局背包里有 2 件旗鱼快帆。出港前点「背包与装配」（B），在槽一选择快帆，两面会一起装入。同类道具每槽最多装 3 件，旁边的「数量」可以调整。航行时按 Shift+1 发动槽一，按 Shift+2 发动槽二。安装领航仪架后，按 Shift+3 发动槽三。点击槽位按钮也能发动装备。空槽会提示到哪里装配，冷却中的装备会提示还要等几秒。</p><p>在港口或友岛装上「自动巡航」后，距航线 180 单位以内按住 Shift，再按巡航所在槽位的数字键，邮船会自动接入航线，沿船头方向通过弯道和岔口。已选目的地且航路已测通时，会优先驶向标记。按方向键可随时接管。</p><p>快帆将推进速度上限提高到常速的 3 倍，持续 4 秒。按住舵从静止加到这一上限约需 2 秒，从普通全速起约需 1.3 秒。自动巡航也会逐渐加速，手动航行时松舵会减速。每次发动消耗一面，剩余快帆留在原槽。所有快帆共用 8 秒冷却，最后一面用完才腾出槽位。</p><p>P 暂停，M 查海图，J 打开引航台。查阅期间航行暂停，Esc 收起当前窗口或面板。在本页取消暂停，可从原船位继续。游戏会拦截页面收到的刷新、查找和缩放等快捷键。点「全屏游玩」后，游戏会请求键盘锁定，以接收更多组合键。在 Chrome 中长按 Esc 可退出全屏。</p></section>
               <section><h3>海上应变</h3>
                 <p>交付第一章后，按 R 或点罗盘下的「掉头」可在 1 秒内调转 180°，推进速度减半，无需装配。若装上「收帆掉头」，转完后 8 秒内接人、打捞或回旗，可在倒计时内再按 R 或槽键折返一次。冷却仍从第一次掉头起算 18 秒。</p>
@@ -387,10 +405,10 @@
                 <p>松舵、离开弧线、过峡、挂网、掉头、用逆风锚或快帆都会中断抢风。再按 T、开启巡航、靠岸或返回西湾会收回抢风帆。</p>
               </section>
               <section><h3>港口与友岛存档点</h3><p>驶入正式港，或在友岛系泊后按 E 上岛，航程就会自动保存。在岸上办理岛务、领取任务或换装时，存档也会自动更新。</p><p>航行时，顶栏显示上次存档点。在海上确认返回主界面、刷新或关闭游戏，都会放弃离开存档点后的航程。选「继续游戏」即可从该港口或友岛重新出发。</p></section>
-              <section><h3>接人与交接</h3><p>靠近橙色救生圈，按 E 接一人。首次从西湾出航时，按左上提示修舵。第一次靠近可救的遇险者时会停船，等你按 E 或点「接人上船」再继续。之后可以直接驶过，稍后折返接人。接上船后救生圈就从水面和海图上消失，到达下一处存档点时，这次救援就会记入本局。救援舱初始可载 2 人，改装后最多 4 人。满舱后可在 45 单位内用「放艇救人」再接 1 人，拖艇与舱内乘客一起交接。</p><p>外海救生圈旁有锤子的遇险者是船匠。接人时能修复最多 2 点船体，满血时不会留到以后。先看预计续航，再决定是否转舵，也可用海豚救援哨后按 E。</p><p>在灯塔旁按空格发信交接。暗灯要等指针进入绿区，金区点亮得分更高。也可以在友岛上岸后点「交接」，或驶入任一正式港自动交接。每送到一位遇险者得 300 分和 1 金币。渡客只计交接人数。</p></section>
+              <section><h3>接人与交接</h3><p>靠近橙色救生圈，按 E 接一人。欢迎页可跳过本局教学。选择实操时，装好护板就能选装另一槽。西湾初次救人前，简单、普通难度沿白线接近第一只救生圈时，引航员会帮你稳帆，按左上提示修舵。救援教学会在靠近时停船，等你按 E 或点「接人上船」再继续。之后可以直接驶过，稍后折返接人。接上船后救生圈就从水面和海图上消失，到达下一处存档点时，这次救援就会记入本局。救援舱初始可载 2 人，改装后最多 4 人。满舱后可在 45 单位内用「放艇救人」再接 1 人，拖艇与舱内乘客一起交接。</p><p>外海救生圈旁有锤子的遇险者是船匠。接人时能修复最多 2 点船体，满血时不会留到以后。先看预计续航，再决定是否转舵，也可用海豚救援哨后按 E。</p><p>在灯塔旁按空格发信交接。暗灯要等指针进入绿区，金区点亮得分更高。也可以在友岛上岸后点「交接」，或驶入任一正式港自动交接。每送到一位遇险者得 300 分和 1 金币。渡客只计交接人数。</p></section>
               <section><h3>出港预报与取件选线</h3>
                 <p>在港口或友岛查看预报，按 B 配装。解缆时沿用港内预报，过风区后查看罗盘。预报优先报目的地或取件路线方向上的已知航口。通往险海的已知航口还会列出建议舱容。舱容够大但余粮不够直穿逆浪时，先补给再出发。要扩建补给舱，可到正式港的「港口整备」。第 16 章要清封港礁，先在珊瑚港或鹰嘴渡备好锤鲨破礁锤。</p>
-                <p>第 5、9、13、17、21 章取件前，在岔路及其来路的正式港按 J，比较两条取件航线。点一下追踪，改选另一条或再点取消。第 13 章从长礁海走礁门灯少过一峡，绕暮色浅滩可以顺路补亮落霞灯和晚潮灯。</p>
+                <p>第 5、9、13、17、21 章取件前，在岔路及其来路的正式港按 J，比较两条取件航线。点一下追踪，改选另一条或再点取消。驶到分岔海区按 J 可临时改道。选线后可导航至本段已测通的灯台、航口或取件港，也能保留原导航。换目标会停止巡航。第 13 章从长礁海走礁门灯少过一峡，绕暮色浅滩可以顺路补亮落霞灯和晚潮灯。</p>
               </section>
               <section><h3>随船乘客和海上委托</h3>
                 <p>按 E 接人。老水手会标出避礁路，渔夫指引货匣和渔舟，气象员预报走过的航口对岸天气，制图师补一幅当地海图。商人送到指定港多得 3 金币。灯塔学徒在船上时，绿区前后各宽 0.25 秒。</p>
@@ -414,7 +432,7 @@
               <section><h3>航海笔记</h3><p>按 J 选「航海笔记」，切换海域或点「全部海域」，翻看亲眼遇见的生物。新记录排在最前，点插图可读习性和初见海区。有些生物只在偏航时遇得到，驶离航线前记得留足回程补给。展开「沿途见闻」可读其他记录。首次发现生物后，任一正式港都可领取「海上生灵志」。记录任意 8 种生物后回港交付，获得 5 金币和一件海豚救援哨。</p></section>
               <section><h3>航路与补给</h3><p>空舱沿线每 10 秒用 1 点补给，每多载一人加 0.5 点。舱内 4 人用 3 点，若拖艇另载 1 人则用 3.5 点。离航线超过 180 单位时耗量加倍。险海入口逆浪段向内延伸 720 单位。顶浪前进和横向漂移都会按距离额外耗粮。掉头顺浪退回航口时，只有横移会额外耗粮。抵达正式港时会免费修船、补满粮水。旗鱼快帆连同已装配的不足 2 件时，也会免费补至 2 件。靠友岛可买补给，有扳手的岛还能修船。</p></section>
               <section><h3>风与海图</h3><p>罗盘显示当地风速。晴天随机为 2–10，阴天为 11–20，暴雨为 28。罗盘箭头和浪脊凸面指向下风。正顺风满帆时，风速加到基础船速上，正逆风时扣去相同的数值。例如一级船在普通水面遇到阴天风速 16，顺风可达 46，逆风为 14。风向东吹时按住 ↑，船每秒向北走 30、向东漂 16，对地速度为 34。想沿正北走，向西偏舵，看航迹是否回到 000°。</p><p>「船头」是船尖朝向，「航迹」是实际移动方向。船旁的青色箭头提示偏移，橙色表示倒退。转舵或风况突变时，船会带着惯性逐渐接近新的「满帆目标」。自动巡航会迎风修正。「风平浪静」发动后的 15 秒内，本船按当地晴天风速航行，技能槽显示受风读数。</p><p>峡口下暴雨时，靠近后可看到遇浪概率。暗灯下顺风为 25%，横风 40%，逆风 55%。点亮航标可以降低 10 个百分点。你可以继续过峡，也可以靠岸等风。遇浪会损失 6 或 12 点船体，船体耗尽就会沉没。发动「压舱过浪」后在 6 秒内穿过警示峡口，浪击减为 3 或 6 点。长雷洋全年暴雨，回风海有四条风向交替的强风带。</p><p>海图上的实线连接表示亲自穿过的海峡。可在已测水面添加标记并追踪目的地。海图和航标测距按本船的普通航速估时，风、海流和使用快帆都会改变实际航时。</p></section>
-              <section><h3>出海与绘图</h3><p>交付「湾口试航」后，在任一正式港点左上角「分区绘图待领取 · 三选一」，即可比较北岸、东海、南岛三份委托。可以和「两路通邮」一起做。解缆时若收到提醒，可点「查看绘图委托」，也可先出航。确认后本局锁定选择。点亮指定航标，回港交付即可获得这份委托的小地图和灯塔引导。其余海域可凭目视航行、靠港和点灯。</p><p>港务所主线共 24 章。裂冰峡、黑帆海峡、碎浪群礁建议补给舱 60 点，长雷洋 90 点，回风海 120 点。舱容低于建议值时，驶入前会暂停并提示断粮危险。点「下一步」就能尝试，也可以掉头回港升级。</p><p>主线第 8、12、16、20、23 章开放时依次发放通行许可。无证驶入每次损失 12 点船体，船体耗尽就会沉没。拿到许可后仍需防备过峡巨浪。长雷洋即使在港也持续暴雨。</p><p>险海入口有逆浪。提前备足粮水，尽量直行，浪中无法集雨或打捞补给桶。可以在入口探图，穿过逆浪段才算该海区通航。</p><p>第三章「第一条外海邮路」可以另选方向。读完引航员的对话，点「去选邮路」。想先探索，可以在任一正式港补选。选定后邮路固定，到这条邮路的出发港取信，点亮入口灯，在收件港递交首封信就能交章。想返航时，在收件港点「捎上回信」，回出发港交信得 1 金币。</p></section>
+              <section><h3>出海与绘图</h3><p>交付「湾口试航」后，在任一正式港点左上角「分区绘图待领取 · 三选一」，即可比较北岸、东海、南岛三份委托。可以和「两路通邮」一起做。解缆时若收到提醒，可点「查看绘图委托」，也可先出航。确认后本局锁定选择。点亮指定航标，回港交付即可获得这份委托的小地图和灯塔引导。其余海域可凭目视航行、靠港和点灯。</p><p>港务所主线共 24 章。裂冰峡、黑帆海峡、碎浪群礁建议补给舱 60 点，长雷洋 90 点，回风海 120 点。舱容低于建议值时，驶入前会暂停并提示断粮危险。点「进入试航」就能尝试，也可以掉头回港升级。</p><p>主线第 8、12、16、20、23 章开放时依次发放通行许可。无证驶入每次损失 12 点船体，船体耗尽就会沉没。拿到许可后仍需防备过峡巨浪。长雷洋即使在港也持续暴雨。</p><p>险海入口有逆浪。提前备足粮水，尽量直行，浪中无法集雨或打捞补给桶。可以在入口探图，穿过逆浪段才算该海区通航。浪中看预计出浪余粮和掉头时间。返航只算到原航口，回港还要另留口粮。按 J 查估算方法。</p><p>第三章「第一条外海邮路」可以另选方向。读完引航员的对话，点「去选邮路」。想先探索，可以在任一正式港补选。选定后邮路固定，到这条邮路的出发港取信，点亮入口灯，在收件港递交首封信就能交章。想返航时，在收件港点「捎上回信」，回出发港交信得 1 金币。</p></section>
             </div>
             <div class="toolbar save-tools"><button id="restore" hidden>读取旧友岛存档</button><button id="new-game">重新开始游戏</button></div>
           </div>
@@ -430,6 +448,7 @@
         <button id="station-toggle" aria-controls="station-panel" aria-expanded="true" aria-keyshortcuts="J"><span id="station-label">港务所</span> <kbd>J</kbd></button>
         <button id="map-toggle" aria-haspopup="dialog">海图 <kbd>M</kbd></button>
         <button id="open-outfit" type="button" aria-haspopup="dialog" aria-controls="backpack-dialog" aria-keyshortcuts="B">背包与装配 <kbd>B</kbd></button>
+        <button id="instruments-mode" type="button" aria-keyshortcuts="H" aria-controls="sailing-readings" hidden><span id="instruments-label">自动仪表</span> <kbd>H</kbd></button>
         <button id="pause" hidden>暂停 <kbd>P</kbd></button>
       </div>
     </div>
@@ -467,7 +486,10 @@
     </nav>
     <div id="backpack-body">
       <section id="outfit" aria-labelledby="outfit-title">
-        <h3 id="outfit-title" tabindex="-1">船上装配</h3>
+        <div class="outfit-head">
+          <h3 id="outfit-title" tabindex="-1">船上装配</h3>
+          <button id="outfit-presets-toggle" type="button" aria-expanded="false" aria-controls="outfit-presets" hidden>常用方案</button>
+        </div>
         <div class="equip-slots">
           <div class="equip-slot">
             <label class="field"><span>槽一 <kbd>Shift+1</kbd></span><select id="equip-0"></select></label>
@@ -482,6 +504,7 @@
             <label class="field equip-count" hidden><span>数量</span><select id="equip-count-2" aria-label="槽三装入数量"></select></label>
           </div>
         </div>
+        <div id="outfit-presets" hidden></div>
         <div id="patch-settings" hidden>
           <label>海上补漏 · 最多修复 <select id="patch-limit"></select></label>
           <output id="patch-preview" for="patch-limit"></output>
@@ -565,7 +588,10 @@
     <div class="quest-conversation">
       <header><span id="quest-dialog-status">已领取</span><h2 id="quest-dialog-title"></h2></header>
       <p id="quest-speech" aria-live="polite" aria-atomic="true"></p>
-      <footer><span id="quest-page"></span><button type="button" id="quest-next" class="primary" autofocus>下一步</button></footer>
+      <footer>
+        <button type="button" id="skip-tutorial" hidden>熟悉操作，跳过教学</button>
+        <span id="quest-page"></span><button type="button" id="quest-next" class="primary" autofocus>下一步</button>
+      </footer>
     </div>
   </dialog>
   <dialog id="passage-dialog" role="alertdialog" closedby="none" aria-labelledby="passage-title" aria-describedby="passage-warning passage-choice">
@@ -578,10 +604,10 @@
     </header>
     <h2 id="passage-title" tabindex="-1" autofocus></h2>
     <p id="passage-warning"></p>
-    <p id="passage-choice">点击「下一步」驶入险海，或留在本侧返航整备。</p>
+    <p id="passage-choice">可留在本侧返港整备。选择试航会立即穿峡，驶出逆浪区才算通航。</p>
     <div class="toolbar">
       <button type="button" id="passage-back">暂不进入</button>
-      <button type="button" id="passage-next">下一步</button>
+      <button type="button" id="passage-next">进入试航</button>
     </div>
   </dialog>
   <dialog id="departure-dialog" aria-labelledby="departure-title" aria-describedby="departure-detail">

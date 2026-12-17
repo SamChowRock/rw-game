@@ -5,6 +5,7 @@ import { createDiscardControls } from './discard-controls.ts';
 import { createGearGrid, type BagItem } from './gear-grid.ts';
 import { atShipyard, canFit, fit, fitEmptySlot, maxFitQuantity, slotCapacity, slotQuantity } from './harbor.ts';
 import { gearEffects } from './labels.ts';
+import { createOutfitControls } from './outfit-controls.ts';
 import { firstOutfitDue, passageSpare, takePassageSpare } from './passage-gear.ts';
 import { resupplySlot } from './resupply.ts';
 import { patchPlan } from './sailing.ts';
@@ -18,6 +19,7 @@ export function backpackControls(act:(command:(w:World)=>unknown)=>void){
     if(shownWorld&&atShipyard(shownWorld))act(w=>fitEmptySlot(w,id));
   });
   const updateDiscard=createDiscardControls(act);
+  const updateOutfits=createOutfitControls(act);
   const bag=el<HTMLDialogElement>('backpack-dialog'),use=button('use-chart-fragment'),result=el('chart-fragment-result');
   const spare=button('take-passage-spare');
   const limit=select('patch-limit');
@@ -79,7 +81,8 @@ export function backpackControls(act:(command:(w:World)=>unknown)=>void){
       if(refill)notes.push('海上新得的'+gear[refill.id].name+'可补回槽'+(slot+1)+'，最多补至 '+refill.quantity+' 件。');
       const options:[string,string][]=[['',empty]];
       for(const id of [...items,...learned]){
-        if(training&&id!==equipped&&id!=='turtle')continue;
+        const optionalStarter=ship.loadout.includes('turtle')&&equipped!=='turtle'&&(id==='cruise'||id==='sailfish');
+        if(training&&id!==equipped&&id!=='turtle'&&!optionalStarter)continue;
         if(id!==equipped&&!canFit(w,slot,id))continue;
         const rounds=equipped===id?ship.rounds[slot]:0;
         const detail=rounds?' · 余 '+rounds+' 轮':id==='aboutFace'?' · 可折返':isAid(id)?' · 技能':'';
@@ -115,6 +118,7 @@ export function backpackControls(act:(command:(w:World)=>unknown)=>void){
     updateGrid(el('bag-skills'),aidIds,w,0);
     write('bag-space','空余 '+(itemGrid.childElementCount-bagItems.length)+' 格');
     updateDiscard(w);
+    updateOutfits(w);
     el('bag-empty').hidden=bagItems.length>0;
   };
 }

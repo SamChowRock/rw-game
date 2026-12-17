@@ -190,7 +190,8 @@ test('island saves retain valid skill effects and drop damaged or expired effect
   const resumed=loadWorld(store);
   assert.equal(resumed.id,w.id);
   const log={from:s.lastPort,coins:s.coins,known:Object.values(w.progress.charts).reduce((n,c)=>n+c.places.length,0),
-    distance:0,rescued:0,trials:[],partial:{ms:2000,lights:0}};
+    distance:0,rescued:0,trials:[],partial:{ms:2000,lights:0},
+    costs:{time:0,off:0,waves:0,net:0,patch:0,damage:{},partial:true}};
   assert.deepEqual(resumed.ship.voyage,{...v,log});
   v.ballastGuard.mouth=r.tideGate!.mark.id;
   store.setItem(auto,JSON.stringify(raw));
