@@ -143,6 +143,12 @@ test('致命航口在左上直接标明风险，许可条件保留在详情中',
   const r=Object.values(regions).find(region=>region.exits.some(exit=>exit.to==='裂冰峡'))!;
   const mouth=r.exits.find(exit=>exit.to==='裂冰峡')!;
   Object.assign(w.ship,{region:r.id,point:mouth.point,hp:12,seed:1});
+  const blocked=alerts(w);
+  assert.ok(blocked.critical);
+  assert.match(blocked.summary,/补给舱.*60/);
+  assert.match(blocked.report,/当前 36.*港口整备/);
+  assert.doesNotMatch(blocked.summary,/将沉没|遇浪风险/);
+  w.ship.tier=1;
   const result=alerts(w);
   assert.ok(result.critical);
   assert.match(result.summary,/入境船体 −12，将沉没/);

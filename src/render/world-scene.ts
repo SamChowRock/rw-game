@@ -10,6 +10,7 @@ import { gateTide, linkedTrunks, litTideGate, moonWidth } from '../world/lightho
 import { equippedSail, festivals } from '../world/shipping.ts';
 import { passingShips } from '../world/traffic.ts';
 import { drawSeaOrders } from './sea-orders.ts';
+import { drawWildlife } from './wildlife.ts';
 import { shipLimit } from '../world/ship-upgrades.ts';
 import { missingChartQuest } from '../world/quests.ts';
 import { reefBeacon } from '../world/passage-gear.ts';
@@ -500,8 +501,7 @@ function towDinghy(c:Pen){
   ring(c,-34.2,-.5,1.5,'#ffdaaa',1,true);
 }
 
-function passageIcon(c:Pen,eventKind:PassageKind,seconds:number,wave:number,rowing?:DepartingFisher['direction']) {
-  const info=passageCatalog[eventKind],kind=info.family==='wildlife'?info.illustration:eventKind;
+function passageIcon(c:Pen,kind:PassageKind,seconds:number,wave:number,rowing?:DepartingFisher['direction']) {
   switch(kind){
     case 'mailbag':
       polygon(c,[[-6,-6],[-3,-9],[4,-9],[3,-5],[9,1],[8,8],[-7,9],[-10,3]],'#ddbb80');
@@ -533,36 +533,6 @@ function passageIcon(c:Pen,eventKind:PassageKind,seconds:number,wave:number,rowi
       if(rowing===undefined)polygon(c,[[2,-17],[14,-14+wave],[2,-10]],'#6cdce2');
       else polygon(c,[[2,-7],[6,-6],[4,-2],[2,-3]],'#6cdce2');
       line(c,[[-11,-3],[-4+(rowing??0)*wave*4,6]],'#dcc7a1',1.5);break;
-    case 'terns':case 'puffins':case 'egrets':
-      for(const [x,y] of [[-11,4],[1,-4],[12,3]]){
-        const wing=3+Math.sin(seconds*3+x)*2,span=kind==='egrets'?8:6;
-        line(c,[[x-span,y-wing],[x-3,y-2],[x,y+1],[x+3,y-2],[x+span,y-wing]],
-          kind==='puffins'?'#313f45':'#fff5d7',2.2);
-        line(c,[[x,y+1],[x+2,y+2]],kind==='puffins'?'#ffa65d':'#e6c595',1.7);
-      }break;
-    case 'shoal':case 'flyingFish':
-      for(const [dx,dy] of [[-11,0],[-4,-7],[0,4],[9,-2],[14,6]]){
-        const x=dx+Math.sin(seconds*2+dy)*2;
-        polygon(c,[[x-5,dy-2],[x-5,dy+2],[x-2,dy],[x+1,dy+2],[x+5,dy],[x+1,dy-2],[x-2,dy]],'#c2ece0');
-        if(kind==='flyingFish')polygon(c,[[x,dy],[x-3,dy-6],[x+2,dy-2]],'#7fb7d4');
-      }break;
-    case 'seals':
-      for(const [x,y] of [[-7,3],[8,-2]]){
-        ring(c,x,y+1,6,'#a4c7c4',1);ring(c,x,y-1,4.5,'#839b99',1,true);
-        ring(c,x+1,y-2,1,'#243e44',1,true);
-        line(c,[[x+2,y+1],[x+6,y+1]],'#d6e2d2',1.5);
-      }break;
-    case 'whale':
-      c.scale(1,.56);ring(c,0,8,15+wave,'#c1ded6',1.7);c.scale(1,1/.56);
-      polygon(c,[[0,6],[-4,0],[-14,-3],[-18,-10],[-8,-9],[0,-4],[9,-10],[18,-10],[12,-2],[4,1]],'#95afbd');
-      line(c,[[-15,-9],[-7,-7],[0,-3],[8,-7],[15,-9]],'#d0e3df',1.4);break;
-    case 'turtles':
-      for(const side of [-1,1]){
-        polygon(c,[[2,side*3],[1,side*7],[-6,side*(10+wave)],[-3,side*4]],'#a9c399');
-      }
-      ring(c,8,0,3.4,'#c0d1a0',1,true);
-      c.scale(1,.72);ring(c,0,0,7,'#6c987b',1,true);ring(c,0,0,7,'#c3d2a0');
-      line(c,[[-4,-3],[0,-5],[4,-2],[3,3],[0,5],[-4,2],[-4,-3]],'#a9c294');break;
     case 'net':
       c.rotate(-.3);
       for(let n=-9;n<=9;n+=6){
@@ -575,26 +545,21 @@ function passageIcon(c:Pen,eventKind:PassageKind,seconds:number,wave:number,rowi
         line(c,[[x-5,y+3],[x+5,y-3]],'#624633',5);
         line(c,[[x-5,y+2],[x+4,y-3]],'#d1a077',2);
       }break;
+    default:drawWildlife(c,kind,seconds,wave);
   }
 }
-export function drawPassagePortrait(canvas:HTMLCanvasElement,kind:PassageKind,scale=1,silhouette=false) {
+export function drawPassagePortrait(canvas:HTMLCanvasElement,kind:PassageKind,scale=1) {
   canvas.width=152*scale;canvas.height=100*scale;
   const c=canvas.getContext('2d');
   if(!c)return;
   c.scale(scale,scale);
   c.save();c.translate(76,51);c.scale(3,3);c.lineCap='round';c.lineJoin='round';
-  if(!silhouette){
-    line(c,[[-28,9],[-15,8],[-7,9]],'#65928b',.7);
-    line(c,[[7,-10],[16,-11],[25,-10]],'#65928b',.7);
-  }
+  line(c,[[-28,9],[-15,8],[-7,9]],'#65928b',.7);
+  line(c,[[7,-10],[16,-11],[25,-10]],'#65928b',.7);
   passageIcon(c,kind,0,0);
   c.restore();
-  if(silhouette){
-    c.globalCompositeOperation='source-in';
-    c.fillStyle='#586f67';c.fillRect(0,0,152,100);
-  }
   c.globalCompositeOperation='destination-over';
-  c.fillStyle=silhouette?'#e0e6d8':'#386568';c.fillRect(0,0,152,100);
+  c.fillStyle='#386568';c.fillRect(0,0,152,100);
   c.globalCompositeOperation='source-over';
 }
 function drawFishingNet(c:Pen,s:Ship,event:PassageEvent,scale:number,seconds:number){

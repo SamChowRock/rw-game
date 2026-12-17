@@ -9,7 +9,7 @@ import { arrive, depart, fit, goAshore, newWorld } from '../src/world/harbor.ts'
 import { placeName } from '../src/world/labels.ts';
 import { takePassageSpare } from '../src/world/passage-gear.ts';
 import { cast, flash, moor, steer, step } from '../src/world/sailing.ts';
-import { nearbyPassage, stormPassageRisk, stormPassageWarning } from '../src/world/storm-passage.ts';
+import { braceForPassage, nearbyPassage, stormPassageRisk, stormPassageWarning } from '../src/world/storm-passage.ts';
 import type { Point, World } from '../src/world/types.ts';
 import { openWaterMotion, windAt, windFor } from '../src/world/wind.ts';
 
@@ -95,6 +95,7 @@ test('a hazardous mouth warns before discovery and updates its chart label when 
   const sign=coast.places.find(p=>p.id==='航口/'+exit.id)!;
   const blind=placeName(sign,coast,progress);
   assert.match(blind,/险海/);
+  assert.match(blind,/补给舱.*60/);
   assert.match(blind,/12/);
   assert.doesNotMatch(blind,/裂冰峡/);
   progress.visited.push(exit.to);
@@ -102,6 +103,7 @@ test('a hazardous mouth warns before discovery and updates its chart label when 
   progress.quests['main-frost-bridge']='claimed';
   const cleared=placeName(sign,coast,progress);
   assert.match(cleared,/裂冰峡.*通行/);
+  assert.match(cleared,/补给舱.*60/);
   assert.doesNotMatch(cleared,/12/);
 });
 
@@ -239,11 +241,11 @@ test('each marked reef channel in 碎浪群礁 admits a ship between two damagin
 });
 
 const approaches=[
-  ['霜桥水道','裂冰峡','main-frost-bridge'],
-  ['海燕水道','黑帆海峡','main-swallow'],
-  ['珊瑚泻湖','碎浪群礁','main-shoal-marks'],
-  ['海燕水道','长雷洋','main-storm-signals'],
-  ['月牙环礁','回风海','main-return-lamps'],
+  ['霜桥水道','裂冰峡','main-frost-bridge',60],
+  ['海燕水道','黑帆海峡','main-swallow',60],
+  ['珊瑚泻湖','碎浪群礁','main-shoal-marks',60],
+  ['海燕水道','长雷洋','main-storm-signals',90],
+  ['月牙环礁','回风海','main-return-lamps',120],
 ] as const;
 
 function approach(w:World,from:string,to:string) {
@@ -259,12 +261,66 @@ function approach(w:World,from:string,to:string) {
   return e;
 }
 
-function prepared(difficulty:Difficulty,hp:number) {
+function prepared(difficulty:Difficulty,hp:number,capacity=120) {
   const w=newWorld(difficulty);
+  w.ship.tier=capacity>=90?2:capacity>=60?1:0;
+  if(capacity===120)w.progress.blueprints.push('deepHold');
   if(hp===16)w.progress.blueprints.push('bracing');
   depart(w);w.ship.hp=hp;w.ship.shield=true;
   return w;
 }
+
+for(const [,to,previousChapter,capacity] of approaches){
+  test(to+' requires '+capacity+' installed capacity at every entrance, even with permission',()=>{
+    const lower=capacity===120?90:capacity===90?60:36;
+    for(const {id:from} of Object.values(regions).filter(r=>r.exits.some(e=>e.to===to))){
+      for(const difficulty of ['easy','normal','hard'] as const){
+        const w=prepared(difficulty,16,lower),s=w.ship;
+        w.progress.quests[previousChapter]='claimed';
+        const e=approach(w,from,to);
+        s.seed=17;
+        const before=s.voyage.stormPassages;
+        s.cruise=[{region:from,point:e.point},{region:to,point:sea(to).exits.find(a=>a.id===e.id)!.point}];
+        assert.match(hazardousPassageWarning(w,to),new RegExp('补给舱.*'+capacity+'.*'+lower));
+        assert.doesNotMatch(hazardousPassageWarning(w,to),/免扣|沉没/);
+        step(w,50);
+        assert.equal(s.region,from);
+        assert.equal(s.phase,'sailing');
+        assert.equal(s.cruise,null);
+        assert.equal(s.hp,16);
+        assert.equal(s.voyage.stormPassages,before);
+        assert.ok(!w.progress.crossings.includes(e.id));
+        assert.ok(!w.progress.visited.includes(to));
+        assert.equal(w.progress.charts[to],undefined);
+        assert.match(s.message,new RegExp('补给舱.*'+capacity+'.*'+lower+'.*港口整备'));
+        if(capacity===120)assert.match(s.message,/远航储粮架/);
+      }
+    }
+  });
+}
+
+test('an unlicensed crossing is stopped before damage, and an older ship can still leave for regular waters',()=>{
+  const w=prepared('normal',12,36),s=w.ship;
+  const mouth=approach(w,'月牙环礁','回风海');step(w,50);
+  assert.equal(s.region,'月牙环礁');assert.equal(s.hp,12);
+  assert.match(s.message,/补给舱.*120/);
+  steer(w,s.heading+Math.PI);step(w,5000);
+  const [nx,ny]=mouth.normal;
+  assert.ok((mouth.point[0]-s.point[0])*nx+(mouth.point[1]-s.point[1])*ny>5,'can steer away after a refusal');
+  approach(w,'回风海','月牙环礁');step(w,50);
+  assert.equal(s.region,'月牙环礁');assert.equal(s.hp,12);
+});
+
+test('blueprint fittings count even after the voyage has consumed most of the supplies',()=>{
+  const w=prepared('easy',12,36),s=w.ship;
+  w.progress.blueprints.push('waterRack','dryLocker','deepHold');
+  w.progress.quests['main-return-lamps']='claimed';
+  approach(w,'月牙环礁','回风海');
+  s.supplies=4;
+  step(w,50);
+  assert.equal(s.region,'回风海');
+  assert.equal(s.supplies,4);
+});
 
 test('the approaching captain sees a lethal entry warning before crossing and a permit after chapter unlock',()=>{
   const w=prepared('easy',12),s=w.ship;
@@ -280,6 +336,14 @@ test('the approaching captain sees a lethal entry warning before crossing and a 
   assert.doesNotMatch(hazardousPassageWarning(w,e.to),/12/);
   s.point=[e.point[0]-201*nx,e.point[1]-201*ny];
   assert.equal(nearbyPassage(w),undefined);
+});
+
+test('压舱过浪不能用于舱容不足的航口',()=>{
+  const w=prepared('normal',12,36);
+  approach(w,'长雷洋','黑帆海峡');
+  assert.equal(braceForPassage(w),false);
+  assert.equal(w.ship.voyage.ballastGuard,undefined);
+  assert.match(w.ship.message,/补给舱.*60.*36/);
 });
 
 test('a departure from 长雷洋 still takes storm-wave damage after permission is granted on easy',()=>{
@@ -306,7 +370,7 @@ test('between two hazardous seas only the destination’s permit controls the en
   assert.match(s.message,/入境.*12.*沉没/);
 });
 
-for(const [from,to,previousChapter] of approaches){
+for(const [from,to,previousChapter,capacity] of approaches){
   test(to+' charges twelve hull only on crossing, until its own main chapter is available',()=>{
     for(const difficulty of ['easy','normal','hard'] as const){
       const doomed=prepared(difficulty,12);
@@ -345,7 +409,7 @@ for(const [from,to,previousChapter] of approaches){
       approach(resumed,from,to);step(resumed,50);
       assert.equal(resumed.ship.region,to);assert.equal(resumed.ship.hp,4);
 
-      const cleared=prepared(difficulty,12);
+      const cleared=prepared(difficulty,12,capacity);
       cleared.progress.quests[previousChapter]='claimed';
       approach(cleared,from,to);step(cleared,50);
       assert.equal(cleared.ship.region,to);assert.equal(cleared.ship.hp,12);

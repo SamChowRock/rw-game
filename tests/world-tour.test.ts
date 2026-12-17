@@ -7,6 +7,8 @@ import {batteryShot,enemyRange} from '../src/world/encounters.ts';
 import {chargedBeacon,harborReefOpen} from '../src/world/passage-gear.ts';
 import {lowSupplies,passageCue,usePassageFind} from '../src/world/passage-events.ts';
 import {stormPassageRisk} from '../src/world/storm-passage.ts';
+import {hasPage,shipLimit} from '../src/world/ship-upgrades.ts';
+import {buyAtShop} from '../src/world/shop.ts';
 import {acceptQuest,claimQuest,questJournal} from '../src/world/quests.ts';
 import {choosePostRoute} from '../src/world/post.ts';
 import {dangerousSeaClearance,outerChapters} from '../src/world/outer-chapters.ts';
@@ -70,7 +72,12 @@ function course(r:Region,from:Point,to:Point,allow:string[],openHarbor:boolean,a
   assert.fail('No charted course in '+r.id+' from '+from+' to '+to);
 }
 
-for(const difficulty of ['easy','normal'] as const)test(difficulty+' captain sails all 24 chapters, earns each dangerous passage and lights the entire world',t=>{
+// The fixed test pilot needs different departure forecasts on six hard-mode legs.
+// Only the weather seeds change. Fittings, supplies and rewards come from play.
+const hardForecasts:Readonly<Partial<Record<number,number>>>={
+  1:2,2:4,4:5,8:10,47:48,70:11,
+};
+for(const difficulty of ['easy','normal','hard'] as const)test(difficulty+' captain sails all 24 chapters, earns each dangerous passage and lights the entire world',t=>{
   const w=newWorld(difficulty),s=w.ship;
   let sailedMs=0,departures=0,passages=0,victory='',plateUses=0,reefUses=0,chargeUses=0;
   const completed:string[]=[];
@@ -119,12 +126,19 @@ for(const difficulty of ['easy','normal'] as const)test(difficulty+' captain sai
     if(s.tier===1&&w.progress.quests['main-star-meridian']==='claimed'){
       assert.ok(upgrade(w));assert.equal(s.supplies,90);
     }
+    // Chapters 3 and 4 supply the 白夜海 and 远星洋 pages. Buy the remaining
+    // pages en route, finishing the rack on the return leg after the 90-point refit.
+    const buyPage=s.region==='鲸脊海沟'||(s.region==='月牙环礁'&&s.tier===2);
+    if(buyPage&&!hasPage(w,'deepHold',s.region)){
+      assert.ok(buyAtShop(w,'page:deepHold'),s.message);
+    }
     if(w.progress.quests['main-first']==='claimed'&&!w.progress.lights['双帆灯'])assert.ok(fit(w,0,'turtle'));
     if(w.progress.quests['main-inner']==='claimed')assert.ok(fit(w,0,s.inventory.turtle?'turtle':'sailfish'));
     if(w.progress.quests['main-shoal-marks']==='claimed'&&!harborReefOpen(w.progress))assert.ok(fit(w,0,'breaker'));
     if(w.progress.quests['main-thunder']==='claimed'&&!w.progress.lights[chargedBeacon])assert.ok(fit(w,1,'ray'));
     else if(w.progress.quests['main-inner']==='claimed')assert.ok(fit(w,1,'sailfish'));
-    assert.ok(depart(w));s.seed=seed;departures++;
+    assert.ok(depart(w));departures++;
+    s.seed=difficulty==='hard'?(hardForecasts[departures]??seed):seed;
   }
   function drive(to:Point,done:()=>boolean,context:string){
     const from=s.point;
@@ -190,6 +204,7 @@ for(const difficulty of ['easy','normal'] as const)test(difficulty+' captain sai
     }
   }
   function sailExit(e:Exit){
+    if(e.to==='回风海')assert.equal(shipLimit(w,'supplies'),120);
     const r=regions[s.region];
     // Clear the eastern end of the quay before turning north in a crosswind.
     if(s.latch==='鲸背港'&&e.id==='青瓷灯'){
@@ -250,7 +265,7 @@ for(const difficulty of ['easy','normal'] as const)test(difficulty+' captain sai
   }
   assert.equal(s.coins-beforeMail,6);
   assert.ok(['潮门港','北汊口','浮标站'].every(id=>w.progress.ports.includes(id)));
-  assert.ok(upgrade(w));assert.equal(s.tier,1);
+  assert.ok(upgrade(w));assert.equal(s.tier,1);assert.equal(s.supplies,60);
   const oceanExits=(r:string)=>regions[r].exits.filter(e=>e.to!==village&&dangerousSeaClearance(w.progress,e.to)?.cleared!==false);
   function closestPort(point:Point){
     return regions[s.region].places.filter(p=>p.kind==='port')

@@ -1,5 +1,6 @@
 import type { Difficulty } from '../game/game.ts';
 import { dangerousSeaClearance } from './outer-chapters.ts';
+import { holdShortfall } from './ship-upgrades.ts';
 import type { World } from './types.ts';
 
 type SeaHazard = {label:string; advice:string} & (
@@ -44,6 +45,8 @@ export function hazardousPassageWarning(w:World,destination:string){
   if(!permit||!hazard)return '';
   const name=w.progress.visited.includes(destination)?destination:'未测险海';
   const lead=name+' · '+hazard.label+'。';
+  const shortage=holdShortfall(w,destination);
+  if(shortage)return lead+shortage;
   if(permit.cleared)return lead+'已获通行许可，入境免扣船体。';
   const consequence=w.ship.hp<=hazardousEntryDamage?'，当前船体会沉没':'';
   return lead+'入境损失 '+hazardousEntryDamage+' 点船体'+consequence+'。主线第 '+permit.chapter+' 章开放后可免除。';

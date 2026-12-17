@@ -230,6 +230,7 @@ test('辨礁领航需要真正探到暗礁且全程未触礁，迷航清空待�
 
 test('乘浪穿峡验证压舱有效期与对应峡口，跨区坐标重置不计入航程',()=>{
   const w=port('避雷港'),{ship:s,progress:p}=w;
+  s.tier=2;
   p.aids.push('ballast');
   p.lights['雷鸣灯']='lit';
   assert.ok(fit(w,0,'ballast'));

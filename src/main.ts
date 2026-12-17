@@ -880,6 +880,7 @@ function startSession(savePoint:World,checkpoint=false){
     if(!chapter||(!remindCharts&&!remindPost&&!needsRoute&&!handIn&&(!chapter.canAccept||underway))){act(startOrResume);return;}
     const fitBreaker=chapter.id==='main-breakers'&&!harborReefOpen(world.progress)&&
       (world.ship.inventory.breaker>0?!world.ship.loadout.includes('breaker'):passageSpare(world)==='breaker');
+    const refitBeforeDeparture=fitBreaker||chapter.needsHoldUpgrade;
     const expected=world;
     if(remindCharts){
       write('departure-title','还有绘图委托可领');
@@ -898,8 +899,9 @@ function startSession(savePoint:World,checkpoint=false){
       write('departure-quest',chapter.title);
       write('departure-detail',handIn?'引航港已登记抵港。现在可以在任务卡交付「湾口试航」，领到潮门湾小地图再出海。':needsRoute?
         '选好邮路才能取首封信。现在出航，主线会停在第三章，探索和点灯照常记录。你可以在任一正式港补选。':
+        chapter.needsHoldUpgrade?chapter.hint:
         (firstLetter||chapter.goal)+(chartsAvailable?'「分区绘图」也已开放，可返回任务卡三选一，或下次靠港再领。':''));
-      write('depart-with-quest',handIn?(chapter.canClaim?'返回交付并领奖':'补领并留港交付'):needsRoute?'返回选邮路':chapter.id===firstPostChapter.id?'领取并选择邮路':fitBreaker?'领取并留港整备':'领取主线并出航');
+      write('depart-with-quest',handIn?(chapter.canClaim?'返回交付并领奖':'补领并留港交付'):needsRoute?'返回选邮路':chapter.id===firstPostChapter.id?'领取并选择邮路':refitBeforeDeparture?'领取并留港整备':'领取主线并出航');
       write('depart-skip',handIn?'稍后交付，先出航':needsRoute?'先探索，直接出航':'本次不领，直接出航');
     }
     button('depart-back').hidden=needsRoute||remindCharts;
@@ -913,7 +915,7 @@ function startSession(savePoint:World,checkpoint=false){
       });
       else if(remindCharts)openChartCommissions();
       else if(handIn&&chapter.canClaim)openStation(button('action'),true);
-      else if(departure.returnValue==='accept'&&!needsRoute)receiveQuest(chapter.id,!fitBreaker);
+      else if(departure.returnValue==='accept'&&!needsRoute)receiveQuest(chapter.id,!refitBeforeDeparture);
       else openStation(button('action'),true);
     },{once:true});
     departure.showModal();

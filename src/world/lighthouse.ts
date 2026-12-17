@@ -1,4 +1,4 @@
-import { actionRadius, distance, regions, segmentFraction, sight, village, westBayLamp, withinLane } from './atlas.ts';
+import { actionRadius, distance, regions, routeDistance, routeRadius, segmentFraction, sight, village, westBayLamp, withinLane } from './atlas.ts';
 import { bearingDegrees, compassName } from './labels.ts';
 import { shipLimit } from './ship-upgrades.ts';
 import type { Point, Progress, Region, TideGate, World } from './types.ts';
@@ -71,6 +71,14 @@ export function recordTideGate(w:World,from:string,gate:TideGate) {
   if(fresh&&id==='红桩潮门')w.ship.message+=nextLead(w.progress,id);
 }
 export const moonWidth=22,moonSpeed=9;
+export function offRoute(r:Region,p:Point,lights?:Progress['lights']){
+  if(routeDistance(r,p)<=routeRadius)return false;
+  if(r.moonStream&&lights?.['月轮灯']&&withinLane(p,r.moonStream.lane,moonWidth))return false;
+  const gate=litTideGate(r,lights);
+  if(gate&&withinLane(p,gate.lane,gate.mouth.halfWidth))return false;
+  return true;
+}
+
 export function moonCurrent(w:World):Point|undefined {
   const s=w.ship,stream=regions[s.region].moonStream;
   if(!stream||!w.progress.lights['月轮灯']||distance(s.point,stream.bend.point)>300)return;

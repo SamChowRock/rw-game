@@ -109,6 +109,30 @@ test('取件追踪、改选和取消不改任务，预报与实际出港风况�
   assert.ok((await page.innerText('#wind-heading')).startsWith(direction));
 });
 
+test('港口整备两次升舱后预报逐个更新达标航口，并提示剩余图页',async t=>{
+  const w=harbor('燕尾渡'),p=w.progress;
+  for(const port of ['潮门港','北汊口','浮标站','镜湾港','礁南站','红树渡']){
+    p.ports.push(port);p.visited.push(portLocation(port).region);
+  }
+  for(const exit of regions[w.ship.region].exits)observe(p,w.ship.region,exit.point);
+  const page=await open(t,w);
+  const forecast=page.locator('#departure-weather');
+  assert.match(await forecast.innerText(),/黑旗灯.*补给舱需 60 点.*36 点.*需升级/);
+  assert.doesNotMatch(await forecast.innerText(),/黑帆海峡|长雷洋/);
+  await page.click('#station-services');
+  const guide=page.locator('#refit-hold li');
+  const coins=Number(await page.innerText('#coins'));
+  assert.match(await guide.filter({hasText:'回风海'}).innerText(),/120 点\s*回风海\s*待升级/);
+  await page.click('#upgrade');
+  assert.match(await forecast.innerText(),/黑旗灯.*补给舱需 60 点.*60 点.*已达标/);
+  assert.match(await forecast.innerText(),/雷鸣灯.*补给舱需 90 点.*60 点.*需升级/);
+  await page.click('#upgrade');
+  assert.match(await forecast.innerText(),/雷鸣灯.*补给舱需 90 点.*90 点.*已达标/);
+  assert.match(await guide.filter({hasText:'长雷洋'}).innerText(),/90 点\s*长雷洋\s*已达标/);
+  assert.match(await page.innerText('#upgrade-terms'),/远航储粮架.*图页/);
+  assert.equal(Number(await page.innerText('#coins')),coins-15);
+});
+
 test('全球通航后能领帆、购买本地特供、查看世界总览与预约渡客',async t=>{
   const w=harbor('潮门港'),p=w.progress;
   for(const r of oceanRegions){

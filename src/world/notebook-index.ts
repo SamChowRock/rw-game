@@ -1,32 +1,26 @@
 const pageSize=10;
 
-export type GuideFilter='all'|'unseen'|'seen';
-interface SpeciesText {name:string; detail:string; clueTitle:string; clue:string}
-interface FirstSighting {region:string; order:number}
+interface SpeciesText {name:string; detail:string}
 export interface GuideRecord<K extends string> {
-  kind:K; title:string; detail:string; habitats:string[]; firstSeen:FirstSighting|undefined;
+  kind:K; title:string; detail:string; habitats:string[]; firstSeen:string;
 }
 
-// The catalog sets each slot's position. A sighting reveals that same slot.
+// Build the index from sightings only, so even pagination discloses no unseen animals.
 export function guideRecords<K extends string>(catalog:Record<K,SpeciesText>,bySea:Record<string,readonly K[]>,sightings:readonly {kind:K;region:string}[]):GuideRecord<K>[] {
-  const known=new Map<K,FirstSighting>();
-  sightings.forEach(({kind,region},order)=>{if(!known.has(kind))known.set(kind,{region,order});});
+  const known=new Map<K,string>();
+  for(const {kind,region} of sightings)if(!known.has(kind))known.set(kind,region);
   const areas=Object.entries(bySea);
-  return (Object.keys(catalog) as K[]).map(kind=>{
-    const species=catalog[kind],firstSeen=known.get(kind);
-    return {kind,firstSeen,habitats:areas.filter(([,pool])=>pool.includes(kind)).map(([sea])=>sea),
-      title:firstSeen?species.name:species.clueTitle,detail:firstSeen?species.detail:species.clue};
+  return [...known].reverse().map(([kind,firstSeen])=>{
+    const {name,detail}=catalog[kind];
+    const habitats=areas.filter(([,pool])=>pool.includes(kind)).map(([sea])=>sea);
+    return {kind,firstSeen,habitats,title:name,detail};
   });
 }
 
-export function fieldGuidePage<K extends string>(records:readonly GuideRecord<K>[],area:string,filter:GuideFilter,requestedPage:number) {
+export function fieldGuidePage<K extends string>(records:readonly GuideRecord<K>[],area:string,requestedPage:number) {
   const local=area?records.filter(entry=>entry.habitats.includes(area)):records;
-  const seen=local.filter(entry=>entry.firstSeen);
-  let matches=local;
-  if(filter==='unseen')matches=local.filter(entry=>!entry.firstSeen);
-  if(filter==='seen')matches=seen.sort((a,b)=>b.firstSeen!.order-a.firstSeen!.order);
-  const total=matches.length,pages=Math.ceil(total/pageSize);
+  const total=local.length,pages=Math.ceil(total/pageSize);
   const page=pages?Math.max(1,Math.min(requestedPage,pages)):1;
   const start=(page-1)*pageSize;
-  return {entries:matches.slice(start,start+pageSize),total,pages,page,known:seen.length,available:local.length};
+  return {entries:local.slice(start,start+pageSize),total,pages,page};
 }

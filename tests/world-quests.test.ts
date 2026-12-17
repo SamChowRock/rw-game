@@ -51,7 +51,66 @@ test('主线补领前区分本港可直接交付、缺少记录和需前往指�
   assert.ok(acceptQuest(w,'main-breakers'));
   assert.ok(chapter().canClaim);
   assert.ok(!chapter().canClaimOnAccept);
-  assert.doesNotMatch(w.ship.message,/出港前装好/);
+  assert.doesNotMatch(w.ship.message,/出港前装好|暂不能入境|请到正式港/);
+});
+
+test('发证前预告舱容，持证后先指引整备，达标后恢复原航线且不看余粮',async()=>{
+  const {acceptQuest,claimQuest,mainChapters,questJournal}=await import('../src/world/quests.ts');
+  for(const [chapter,sea,port,records,capacity,stop] of [
+    [8,'裂冰峡','霜桥港',['霜桥灯','极光灯'],60,'裂冰灯'],
+    [12,'黑帆海峡','燕尾渡',['燕尾灯'],60,'黑旗灯'],
+    [16,'碎浪群礁','鹰嘴渡',['浪齿灯','回声灯'],60,'回声灯'],
+    [20,'长雷洋','燕尾渡',['雷鸣灯','压浪灯'],90,'雷鸣灯'],
+    [23,'回风海','弦月渡',['风眼灯','帆羽灯'],120,'风眼港'],
+  ] as const){
+    const w=newWorld('normal'),p=w.progress,s=w.ship;
+    const current=()=>questJournal(w).find(q=>q.kind==='main'&&q.state!=='claimed')!;
+    for(const prior of mainChapters.slice(0,chapter-2))p.quests[prior.id]='claimed';
+    s.tier=capacity===60?0:capacity===90?1:2;
+    dock(w,port);
+    const threshold=new RegExp('补给舱.*'+capacity);
+    assert.match(current().goal,threshold,sea);
+    assert.ok(acceptQuest(w,current().id));
+    for(const id of records)p.lights[id]='lit';
+    if(chapter===12)p.crossings.push('燕尾灯');
+    assert.ok(current().canClaim);
+    assert.match(current().hint,threshold);
+    assert.ok(claimQuest(w,current().id));
+    assert.match(s.message,new RegExp(sea+'.*通行许可.*补给舱.*'+capacity));
+    assert.match(current().goal,threshold);
+    assert.ok(current().needsHoldUpgrade);
+    assert.ok(acceptQuest(w,current().id));
+    assert.match(s.message,threshold);
+    const advice=capacity===120?/远航储粮架.*图页/:/港口整备/;
+    assert.match(current().hint,advice);
+    assert.match(pilotAnswer(w,0),advice);
+    assert.equal(current().nextStop,undefined);
+    assert.doesNotMatch(current().hint,/现已开放|穿峡/);
+    if(capacity===120)p.blueprints.push('deepHold');
+    else s.tier=capacity===60?1:2;
+    s.supplies=1;
+    assert.equal(current().nextStop,stop,sea);
+    assert.ok(!current().needsHoldUpgrade);
+    assert.doesNotMatch(current().hint,advice);
+  }
+});
+
+test('旧航程的过峡记录允许交付，船在境外时先提示升舱再去指定港',async()=>{
+  const {acceptQuest,claimQuest,mainChapters,questJournal}=await import('../src/world/quests.ts');
+  const w=newWorld('normal'),p=w.progress;
+  for(const prior of mainChapters.slice(0,7))p.quests[prior.id]='claimed';
+  p.crossings.push('寒鸦灯');
+  dock(w,'雪松埠');
+  assert.ok(acceptQuest(w,'main-ice'));
+  const current=()=>questJournal(w).find(q=>q.id==='main-ice')!;
+  assert.equal(current().state,'ready');
+  assert.equal(current().nextStop,undefined);
+  assert.match(current().hint,/补给舱.*60/);
+  dock(w,'冰缝港');
+  assert.ok(current().canClaim);
+  assert.ok(!current().needsHoldUpgrade);
+  assert.doesNotMatch(current().hint,/升级/);
+  assert.ok(claimQuest(w,'main-ice'));
 });
 
 test('任选一处过峡时，下一站优先给出所在海区的航口',async()=>{
@@ -66,6 +125,7 @@ test('任选一处过峡时，下一站优先给出所在海区的航口',async(
       w.progress.quests[chapter.id]='claimed';
     }
     dock(w,port);
+    w.ship.tier=2;
     if(id==='main-breakers')w.ship.inventory.breaker=1;
     assert.ok(acceptQuest(w,id));
     const row=questJournal(w).find(q=>q.id===id)!;
@@ -78,6 +138,7 @@ test('任选一处过峡时，下一站优先给出所在海区的航口',async(
 test('浪齿接班穿峡后仍需清礁，未装、缺锤、补领和已装时给出对应指引',async()=>{
   const {acceptQuest,claimQuest,mainChapters,questJournal}=await import('../src/world/quests.ts');
   const w=newWorld('normal'),p=w.progress,s=w.ship,id='main-breakers';
+  s.tier=1;
   for(const chapter of mainChapters.slice(0,14))p.quests[chapter.id]='claimed';
   p.tutorial=true;
   p.lights['回声灯']=p.lights['浪齿灯']='lit';

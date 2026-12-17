@@ -2,6 +2,7 @@ import { distance, harborReef, regions } from './atlas.ts';
 import { breakerPorts, harborReefOpen, passageSpare } from './passage-gear.ts';
 import type { Progress, QuestDefinition, World } from './types.ts';
 import { routeTip, trackedItinerary } from './itineraries.ts';
+import { holdShortfall, requiredHold } from './ship-upgrades.ts';
 
 interface LogCheck {
   kind:'ports'|'lights'|'crossings';
@@ -21,8 +22,8 @@ const crossings=(...names:string[]):LogCheck=>({kind:'crossings',names,needed:na
 const eitherCrossing=(...names:string[]):LogCheck=>({kind:'crossings',names,needed:1});
 const reefPassages=Object.keys(breakerPorts);
 
-// The entry order is the sailing itinerary. A chapter's clearance comes into
-// effect as soon as the preceding chapter is signed off.
+// Signing off the preceding chapter waives entry damage. The ship still
+// needs enough hold capacity to make the crossing.
 export const outerChapters:OuterChapter[]=[
   {
     id:'main-north-post',title:'山钟收信',goal:'从松门港取钟楼值班表，亲自穿过石拱灯海峡，在钟楼港交表。',
@@ -124,6 +125,13 @@ export function seaPermitForHandIn(chapter:string){
   for(const [sea,permit] of clearances)if(permit.previous===chapter)return sea;
 }
 
+export function outerGoal(chapter:OuterChapter){
+  const sea=chapter.hazardousSea??seaPermitForHandIn(chapter.id);
+  if(!sea)return chapter.goal;
+  const requirement='驶入'+sea+'需补给舱容量达到 '+requiredHold(sea)+' 点。';
+  return chapter.hazardousSea?requirement+chapter.goal:chapter.goal+requirement;
+}
+
 function hasRecord(p:Progress,kind:LogCheck['kind'],name:string) {
   return kind==='lights'?!!p.lights[name]:p[kind].includes(name);
 }
@@ -152,6 +160,8 @@ export function breakerCourse(w:World){
   if(!needsHarborBreaker(p))return;
   const mouth=preferredCrossing(w,reefPassages),port=breakerPorts[mouth];
   const inside=s.region===harborReef.region,slot=s.loadout.indexOf('breaker');
+  const shortfall=!inside&&holdShortfall(w,harborReef.region);
+  if(shortfall)return {hint:shortfall};
   const back=inside?'经'+mouth+'返回':'到';
   if(!s.inventory.breaker&&passageSpare(w)!=='breaker')
     return {nextStop:port,hint:back+port+'，按 B 补领锤鲨破礁锤并装配。珊瑚港和鹰嘴渡均可补领。'};

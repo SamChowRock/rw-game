@@ -4,10 +4,10 @@ export { supplyRate } from './logbook.ts';
 import { aids, gear, isAid, surveyRadius, worldGearTuning, type Gear } from '../game/campaign.ts';
 import { difficulties } from '../game/game.ts';
 import { turnHull, wrapBearing } from '../game/helm.ts';
-import { actionRadius, bearing, coastDistance, distance, dockRadius, fogAt, harborReef, isShipwright, landAt, nearbyCoastDistance, reefAt, regions, routeDistance, routeRadius, sight, village, westBayLamp, westBayLookout, withinLane } from './atlas.ts';
+import { actionRadius, bearing, coastDistance, distance, dockRadius, fogAt, harborReef, isShipwright, landAt, nearbyCoastDistance, reefAt, regions, routeRadius, sight, village, westBayLamp, westBayLookout } from './atlas.ts';
 import { chartShowsPlace, courseStatus, destinationRoute, followNearbyRoute, hasChartedWorld, isRescuedRaft, knownRoute, nextKnownExit, observe, waypointRadius } from './survey.ts';
 import { arrive, deliveryRewardText, finishSlotItem, handover, lose, passengerCount } from './harbor.ts';
-import { cruisingSpeed, fastSail, shipLimit, slotNames, towingSpeed, type ShipSlot } from './ship-upgrades.ts';
+import { cruisingSpeed, fastSail, holdShortfall, shipLimit, slotNames, towingSpeed, type ShipSlot } from './ship-upgrades.ts';
 import { combat, quietWestBayLookout } from './encounters.ts';
 import { hostileShore, outpostsClearedBy } from './pirates.ts';
 import { advancePassage, trappedNet, useGrapple } from './passage-events.ts';
@@ -22,13 +22,14 @@ import { shippingNews } from './shipping.ts';
 import { braceForPassage, passageBraced, stormPassageRisk, stormWaveDamage } from './storm-passage.ts';
 import { hazardousEntryDamage, hazardousSeas } from './hazardous-seas.ts';
 import { breakerCourse, dangerousSeaClearance } from './outer-chapters.ts';
-import { answeringLights, gateTide, lampHints, litTideGate, moonWidth, observeLampWaters, recordTideGate, starWaterOffer, takeStarWater } from './lighthouse.ts';
+import { answeringLights, gateTide, lampHints, litTideGate, offRoute, observeLampWaters, recordTideGate, starWaterOffer, takeStarWater } from './lighthouse.ts';
 import { recordIslandQuest } from './island-quests.ts';
 import { missingChartQuest } from './quests.ts';
 import { bearingDegrees, compassName, sailingTime } from './labels.ts';
 import { advanceMotion, advanceTack, cruiseHeading, openWaterMotion, recordCoastalMotion, resetTack, seaBrakeActive, windAt, windFor, windMotion } from './wind.ts';
+export { offRoute } from './lighthouse.ts';
 export { seaBrakeActive, windFor } from './wind.ts';
-import type { Exit, Place, Point, Progress, Region, Ship, World } from './types.ts';
+import type { Exit, Place, Point, Region, Ship, World } from './types.ts';
 
 const westBayRafts=regions[village].places.filter(place=>place.kind==='raft');
 const unique=(ids:string[],id:string)=>{if(!ids.includes(id)) ids.push(id);};
@@ -403,6 +404,9 @@ function activate(w:World,...[id,slot]:[Gear,ShipSlot]|['aboutFace']){
       if(status==='clearing'){s.message=reefInstructions(w);return false;}
       const plotted=marker&&knownRoute(w.progress,s.region,s.point,marker);
       if(status==='approach'&&!plotted){s.message='通往封港礁的航路尚未测通。';return false;}
+      const nextSea=plotted?.find(leg=>leg.region!==s.region);
+      const shortage=nextSea&&holdShortfall(w,nextSea.region);
+      if(shortage){s.message='巡航无法通过下一处航口。'+shortage;return false;}
       const path=plotted??followNearbyRoute(s);
       if(!path?.length){s.message='靠近可从水面接入的航线（'+routeRadius+' 单位内）即可巡航。';return false;}
       s.cruise=path;s.helm=null;delete s.voyage.trim;
@@ -667,13 +671,6 @@ function portEntry(r:Region,latch:string|null,closed:string|null,a:Point,b:Point
   return first;
 }
 const interpolate=(a:Point,b:Point,t:number):Point=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
-export function offRoute(r:Region,p:Point,lights?:Progress['lights']){
-  if(routeDistance(r,p)<=routeRadius)return false;
-  if(r.moonStream&&lights?.['月轮灯']&&withinLane(p,r.moonStream.lane,moonWidth))return false;
-  const gate=litTideGate(r,lights);
-  if(gate&&withinLane(p,gate.lane,gate.mouth.halfWidth))return false;
-  return true;
-}
 // Points of supplies used in ten seconds at sea.
 function suppliesUsed(w:World,a:Point,b:Point,dt:number,offEnd:boolean) {
   const r=regionOf(w),lights=w.progress.lights,aboard=passengerCount(w.ship);
@@ -817,9 +814,15 @@ function sail(w:World,dt:number) {
   if(!s.hp){lose(w,'海怪撞破船体，邮船迷航。');return;}
   advanceRequests(w,dt,!exit&&distance(start,s.point)>0);
   if(exit) {
+    const shortage=holdShortfall(w,exit.to);
     if(r.id===village&&w.progress.quests['main-first']!=='claimed'){
       s.cruise=null;
       s.message='外海尚未开放。请在正式港交付主线「湾口试航」后再通航。';
+    } else if(shortage){
+      // Keep the helm and turn rate so a ship pressed against the mouth can turn back.
+      s.cruise=null;
+      s.voyage.velocity=groundVelocity;
+      s.message='暂不能通过航口。'+shortage;
     } else {
       const risk=stormPassageRisk(w,exit);
       if(risk&&passageBraced(s,exit))recordTrial(w,'storm');

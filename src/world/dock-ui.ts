@@ -8,7 +8,7 @@ import { islandQuests } from './island-quests.ts';
 import { firstPostChapter, selectedPostRoute } from './post.ts';
 import { placeName, sealHints, seals } from './labels.ts';
 import { isChartCommissionLocked, questTitle } from './quests.ts';
-import { blueprintEffect, blueprintIds, blueprints, claimedQuestReward, fastSail, hasCalledAtSea, hasFitting, hasPage, shipLimit, supplyOffer, upgradeTracks, type Blueprint, type UpgradeTrack } from './ship-upgrades.ts';
+import { blueprintEffect, blueprintIds, blueprints, claimedQuestReward, fastSail, hasCalledAtSea, hasFitting, hasPage, requiredHold, shipLimit, supplyOffer, upgradeTracks, type Blueprint, type UpgradeTrack } from './ship-upgrades.ts';
 import { pageShops } from './shop-stock.ts';
 import { createShopView } from './shop-view.ts';
 import type { World } from './types.ts';
@@ -59,6 +59,14 @@ export function dockControls(act:(command:Command)=>void){
     row.append(name,capacity,plans);el('refit-stats').append(row);
     return {track,capacity,plans,ids:blueprintIds.filter(id=>blueprints[id].track===track)};
   });
+  const gates=upgradeTracks.supplies.limits.slice(1).map(required=>{
+    const seas=Object.keys(regions).filter(id=>requiredHold(id)===required);
+    const row=document.createElement('li'),limit=document.createElement('b'),status=document.createElement('span');
+    limit.textContent=required+' 点';
+    row.append(limit,seas.join('、'),status);
+    el('refit-hold').append(row);
+    return {required,status};
+  });
   const mailButtons=Object.entries(islandMail).map(([to,letter])=>{
     const b=document.createElement('button');
     b.textContent=letter.name;
@@ -96,15 +104,23 @@ export function dockControls(act:(command:Command)=>void){
         plan.value||blueprintIds.find(id=>!hasFitting(w,id))||blueprintIds[0]);
       plan.onchange=()=>showBlueprint(w,plan.value as Blueprint);
       showBlueprint(w,plan.value as Blueprint);
+      const capacity=shipLimit(w,'supplies');
+      write('hold-capacity',capacity+' 点');
+      for(const {required,status} of gates){
+        status.textContent=capacity>=required?'已达标':'待升级';
+        status.classList.toggle('short',capacity<required);
+      }
       const offer=supplyOffer(w);
       write('upgrade',offer?'加装'+blueprints[offer.id].name+'（'+offer.price+' 金币）':'粮柜与桶架均已安装');
       button('upgrade').disabled=!offer||offer.missingSeas.length>0||s.coins<offer.price;
-      el('upgrade-terms').hidden=!offer;
+      el('upgrade-terms').hidden=!offer&&hasFitting(w,'deepHold');
       if(offer){
         const terms=[blueprintEffect(w,offer.id),offer.missingSeas.length?
           '还需在'+offer.missingSeas.join('、')+'各停靠一座正式港':'三片海域均已靠港'];
         if(s.coins<offer.price)terms.push('还差 '+(offer.price-s.coins)+' 金币');
         write('upgrade-terms',terms.join('。')+'。');
+      }else if(!hasFitting(w,'deepHold')){
+        write('upgrade-terms','升至 120 点还需集齐「远航储粮架」图页。展开上方的图页指南查看缺页。');
       }
       const a=s.settlement,p=s.lastPort,earned=w.progress.seals[p]??[];
       const receipt=a?'本航次 '+a.score+' 分，交接 '+a.delivered+' 人，点灯 '+a.lights+' 座。入港船体 '+a.health+'/'+(a.hullLimit??12)+'、补给 '+a.supplies+' 点，已免费修满并补仓。':'';

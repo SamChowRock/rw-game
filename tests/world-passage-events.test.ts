@@ -6,7 +6,7 @@ import { basicItems, worldItemIds } from '../src/game/campaign.ts';
 import { lookoutShot } from '../src/world/encounters.ts';
 import { acceptQuest, claimQuest, questJournal } from '../src/world/quests.ts';
 import { cast, step } from '../src/world/sailing.ts';
-import { advancePassage, passageCatalog, passageCue, usePassageFind, type PassageEvent, type PassageKind } from '../src/world/passage-events.ts';
+import { advancePassage, passageCatalog, passageCue, usePassageFind, wildlifeBySea, type PassageEvent, type PassageKind } from '../src/world/passage-events.ts';
 import { steerAlong } from './world-pilot.ts';
 import { pilotAnswer } from '../src/world/pilot-advice.ts';
 import { blueprints } from '../src/world/ship-upgrades.ts';
@@ -43,7 +43,9 @@ test('the real first voyage regularly encounters all three families, with fresh 
   for(const trip of [first,second]) {
     assert.ok(trip.length>=6,'at least six optional encounters or sightings on the first crossing');
     assert.ok(trip.some(e=>passageCatalog[e.kind].family==='find'));
-    assert.ok(trip.some(e=>['terns','shoal'].includes(e.kind)));
+    const animals=trip.filter(e=>passageCatalog[e.kind].family==='wildlife');
+    assert.ok(animals.length>0);
+    assert.ok(animals.every(e=>wildlifeBySea.西湾.some(kind=>kind===e.kind)));
     assert.ok(trip.some(e=>e.kind==='net'));
     assert.ok(trip[0].seconds<=30);
   }
@@ -95,7 +97,12 @@ test('a six-minute offshore leg keeps producing encounters in its last minute an
   }
   assert.ok(seen.size>=15);
   assert.ok(last>300000);
-  assert.deepEqual(sightings,new Set(['whale','flyingFish']));
+  assert.ok(sightings.size>2);
+  for(const id of sightings){
+    assert.ok(wildlifeBySea.东部外海.some(kind=>kind===id),id);
+    const animal=passageCatalog[id];
+    assert.ok(animal.family==='wildlife'&&!animal.offRouteOnly,id);
+  }
 });
 
 function openWater(kind:PassageKind) {

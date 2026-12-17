@@ -5,6 +5,7 @@ import { trackedItinerary } from './itineraries.ts';
 import { compassName } from './labels.ts';
 import { litTideGate } from './lighthouse.ts';
 import { atBreakerPort, chargedBeacon, harborReefOpen, passageSpare, reefBeacon } from './passage-gear.ts';
+import { requiredHold, shipLimit } from './ship-upgrades.ts';
 import { stormPassageRisk } from './storm-passage.ts';
 import { chartShowsPlace, destinationRoute } from './survey.ts';
 import type { Exit, Point, World } from './types.ts';
@@ -92,10 +93,17 @@ export function sailingForecast(w:World,adjacent=false){
     const text=name+' · '+describe(windAt(s,exit.point))+(risk?' · 遇浪 '+risk+'%':'');
     return {risk,text};
   });
+  // The weather card covers two mouths, but a more distant known crossing
+  // can also require a refit before leaving this port.
+  const capacity=shipLimit(w,'supplies');
+  const holds=mouths.flatMap(({exit,name})=>{
+    const required=requiredHold(exit.to);
+    return required?[{name,required,capacity}]:[];
+  });
   const target=local??mouths[0]?.exit.point;
   const storm=!!details[0]?.risk&&(!local||distance(local,mouths[0].exit.point)<=routeRadius);
   const {advice,items}=suggest(w,target,storm,wind);
-  return {weather:describe(wind),heading:wind.heading,passages:details.map(detail=>detail.text),
+  return {weather:describe(wind),heading:wind.heading,passages:details.map(detail=>detail.text),holds,
     adjacent:adjacent?mouths.flatMap(({exit})=>across(w,exit)).slice(0,2):[],
     gear:items.map(id=>gearLabel(w,id)),items,advice};
 }

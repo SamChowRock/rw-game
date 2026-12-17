@@ -18,6 +18,12 @@ function showWeather(w:World){
   card.style.setProperty('--wind-bearing',forecast.heading+'deg');
   write('forecast-wind',forecast.weather);
   write('forecast-mouths',forecast.passages.join('\n'));
+  el('forecast-hold').replaceChildren(...forecast.holds.map(({name,required,capacity})=>{
+    const line=document.createElement('p'),ready=capacity>=required;
+    line.classList.toggle('short',!ready);
+    line.textContent=name+' · 补给舱需 '+required+' 点，当前 '+capacity+' 点 · '+(ready?'已达标':'需升级');
+    return line;
+  }));
   write('forecast-reason',forecast.advice);
   write('forecast-gear',forecast.gear.join('　'));
 }

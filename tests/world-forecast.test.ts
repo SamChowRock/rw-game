@@ -78,6 +78,36 @@ test('只预报已知航口，气象员按穿越记录报告邻区，查询不�
   assert.deepEqual(w,before);
 });
 
+test('出港按已测航口提示补给舱门槛，容量达标时不因余粮低误报，返程只看对岸',()=>{
+  const w=dock('霜桥港'),s=w.ship,p=w.progress;
+  const ice=regions[s.region].exits.find(e=>e.id==='裂冰灯')!;
+  assert.deepEqual(sailingForecast(w).holds,[]);
+  observe(p,s.region,ice.point);
+  assert.deepEqual(sailingForecast(w).holds,[{name:'裂冰灯',required:60,capacity:36}]);
+  p.blueprints.push('deepHold');
+  s.supplies=2;
+  assert.deepEqual(sailingForecast(w).holds,[{name:'裂冰灯',required:60,capacity:60}]);
+  const back=dock('冰缝港');
+  observe(back.progress,back.ship.region,back.ship.point,20000);
+  assert.equal(sailingForecast(back).passages.length,2);
+  assert.deepEqual(sailingForecast(back).holds,[]);
+});
+
+test('风况只报两处，同区另一个已知险海航口也要列出补给舱要求',()=>{
+  const w=dock('燕尾渡'),p=w.progress,s=w.ship;
+  s.tier=1;
+  observe(p,s.region,s.point,20000);
+  const blue=regions[s.region].exits.find(e=>e.id==='燕尾灯')!;
+  setDestination(p,addMarker(p,s.region,blue.point)!.id);
+  const forecast=sailingForecast(w);
+  assert.equal(forecast.passages.length,2);
+  assert.match(forecast.passages[0],/^燕尾灯/);
+  assert.deepEqual(new Set(forecast.holds),new Set([
+    {name:'黑旗灯',required:60,capacity:60},
+    {name:'雷鸣灯',required:90,capacity:60},
+  ]));
+});
+
 test('追踪的已知航口优先，配装按风向、暗礁、长航段和待救人员变化',()=>{
   for(const [port,mouth,seed,items] of [
     ['潮门港','引航水道',2,['windlass','sailfish']],
@@ -104,6 +134,8 @@ test('第十六章出港前优先推荐破礁锤，缺货提示补领，已装�
   for(const port of ['珊瑚港','鹰嘴渡']){
     const w=dock(port);
     w.progress.quests['main-shoal-marks']='claimed';
+    assert.match(pilotAnswer(w,2),/补给舱需 60 点/);
+    w.ship.tier=1;
     assert.equal(sailingForecast(w).items[0],'breaker');
     assert.match(pilotAnswer(w,2),/补领锤鲨破礁锤/);
     w.ship.inventory.breaker=1;

@@ -10,27 +10,10 @@ import { receiveAtSea } from './resupply.ts';
 import { rewardPickup } from './turnabout.ts';
 import { blueprints, collectFragment, hasPage, localBlueprints, shipLimit, type Blueprint } from './ship-upgrades.ts';
 import type { Point, Region, Ship, World } from './types.ts';
+import { offRoute } from './lighthouse.ts';
+import { wildlifeBySea, wildlifeCatalog, type Species } from './wildlife.ts';
+export { wildlifeBySea, wildlifeCatalog, type Species } from './wildlife.ts';
 
-export const wildlifeCatalog = {
-  terns: {family:'wildlife', illustration:'terns', name:'湾口燕鸥', detail:'燕鸥贴着浪尖飞，忽然收翅扎进水里。',
-    clueTitle:'贴浪的白翅', clue:'驶出港湾后，看看浪尖上方。有一种白色小鸟会突然收起双翅，一头扎进水里。'},
-  shoal: {family:'wildlife', illustration:'shoal', name:'银鳞鱼群', detail:'船舷边闪起一片银光，小鱼正齐齐转向。',
-    clueTitle:'齐转的银光', clue:'留意船舷旁边的细光。如果整片银光同时转向，水下正有一群小家伙经过。'},
-  seals: {family:'wildlife', illustration:'seals', name:'峡湾海豹', detail:'几颗圆脑袋探出冷水，朝邮船张望。',
-    clueTitle:'水上的圆脑袋', clue:'北岸的冷水里偶尔冒出几颗圆脑袋。留心鼻尖旁的胡须，它们有时也在打量邮船。'},
-  puffins: {family:'wildlife', illustration:'puffins', name:'北岸海鹦', detail:'橘喙海鹦扑打着短翅，从浪面一跃而起。',
-    clueTitle:'橘喙与短翅', clue:'北岸浪面上有小鸟扑着短翅起飞。先找水面上一闪而过的橘色鸟喙。'},
-  whale: {family:'wildlife', illustration:'whale', name:'外海鲸尾', detail:'鲸尾露出水面，潜下时留下一圈平滑的水纹。',
-    clueTitle:'沉入海中的巨尾', clue:'留心开阔水面上缓缓抬起的宽大尾影。尾巴沉下后，原处会留下一圈平滑的水纹。'},
-  flyingFish: {family:'wildlife', illustration:'flyingFish', name:'飞鱼掠浪', detail:'几条飞鱼展开胸鳍，滑过两道浪脊。',
-    clueTitle:'跃过浪脊的长鳍', clue:'一道小影子从浪里蹿出，展开长鳍掠向下一道浪脊。看它从哪里跃起，就能与海鸟分辨。'},
-  turtles: {family:'wildlife', illustration:'turtles', name:'南岛海龟', detail:'海龟伸出头换气，又划动前鳍潜入碧水。',
-    clueTitle:'浮起的圆甲', clue:'南部海面有时浮起一块圆甲。仔细看，圆甲前端会伸出头来换气。'},
-  egrets: {family:'wildlife', illustration:'egrets', name:'红树白鹭', detail:'白鹭舒开长翼，掠过浅滩去找下一处落脚点。',
-    clueTitle:'白翼后的长腿', clue:'南部群岛之间有白色水鸟掠过。留意它舒开的长翼，还有向后伸得很远的双腿。'},
-} as const;
-export type Species = keyof typeof wildlifeCatalog;
-export const speciesCount=Object.keys(wildlifeCatalog).length;
 const mailbagScore=40;
 export const passageCatalog = {
   mailbag: {family:'find', name:'漂流邮袋', action:'捞邮袋', detail:'蜡封还在。捞起邮袋可得 '+mailbagScore+' 航次分。', note:'浪把邮袋翻了个面，袋口的蜡封还好好地贴着。仔细看，有的蜡封上还能认出收件港。'},
@@ -137,11 +120,6 @@ const rowingSpeed=14, fisherHullRadius=18;
 export const passageFamilies:readonly Family[]=['find','wildlife','hazard'];
 const finds:readonly PassageKind[]=['mailbag','cargo','fisher'];
 const advancedItems=worldItemIds.filter(id=>!basicItems.includes(id));
-export const wildlifeBySea:Record<string,readonly Species[]>={
-  西湾:['terns','shoal'], 内湾诸港:['shoal','terns'], 北岸峡湾:['seals','puffins'],
-  东部外海:['whale','flyingFish'], 南部群岛:['turtles','egrets'],
-};
-
 // Keep this stream in the voyage snapshot. Drawing a frame or reopening a save
 // never rolls the next encounter, and encounter rolls cannot change the weather.
 function roll(state:PassageState) {
@@ -165,25 +143,31 @@ function noteSighting(w:World,kind:PassageKind) {
   w.progress.sightings.push({kind,region:w.ship.region});
   w.ship.message='航海笔记新增「'+passageCatalog[kind].name+'」 · 初见于'+w.ship.region+'。';
 }
-function drawKind(state:PassageState,r:Region,supplies:number):PassageKind {
+function localWildlife(w:World,r:Region) {
+  const pool=wildlifeBySea[r.group];
+  if(!offRoute(r,w.ship.point,w.progress.lights))return pool.filter(kind=>!wildlifeCatalog[kind].offRouteOnly);
+  // A short detour may only get one draw before a sea monster appears.
+  const discoveries=pool.filter(kind=>wildlifeCatalog[kind].offRouteOnly&&!w.progress.sightings.some(s=>s.kind===kind));
+  return discoveries.length?discoveries:pool;
+}
+function drawKind(state:PassageState,r:Region,w:World):PassageKind {
   if(!state.bag.length)state.bag=[...passageFamilies];
   const last=state.recent.at(-1);
   const families=state.bag.filter(f=>!last || f!==passageCatalog[last].family);
   const family=pick(state,families.length?families:state.bag);
   state.bag.splice(state.bag.indexOf(family),1);
 
-  const pool:Record<Family,readonly PassageKind[]>={
-    find:finds, wildlife:wildlifeBySea[r.group], hazard:r.id===village?['net']:['net','logs'],
-  };
+  const options:readonly PassageKind[]=family==='wildlife'?localWildlife(w,r):
+    family==='find'?finds:r.id===village?['net']:['net','logs'];
   const previous=state.recent.find(kind=>passageCatalog[kind].family===family);
   const lastChoice=previous==='supplyBarrel'?'mailbag':previous;
-  const options=pool[family],fresh=options.filter(kind=>kind!==lastChoice);
+  const fresh=options.filter(kind=>kind!==lastChoice);
   const choices=fresh.length?fresh:options;
   const draw=roll(state)*choices.length,index=Math.floor(draw);
   let kind=choices[index];
   // Drifting mail and provisions share one draw. Use its fractional part so cargo,
   // fishing boats and the next hazard keep their original odds and seeded positions.
-  if(kind==='mailbag'&&(supplies<=lowSupplies||draw-index>=.5))kind='supplyBarrel';
+  if(kind==='mailbag'&&(w.ship.supplies<=lowSupplies||draw-index>=.5))kind='supplyBarrel';
   state.recent=state.recent.filter(previous=>passageCatalog[previous].family!==family);
   state.recent.push(kind);
   return kind;
@@ -347,7 +331,7 @@ export function advancePassage(w:World,r:Region,from:Point,dt=0) {
   if(!point)return;
   // A deferred net must not use up the one hazard in this group of three.
   const draw={...state,bag:[...state.bag]};
-  const event:PassageEvent={kind:drawKind(draw,r,s.supplies),point,expiresAt:v.ms+passageLifetimeMs};
+  const event:PassageEvent={kind:drawKind(draw,r,w),point,expiresAt:v.ms+passageLifetimeMs};
   if(event.kind==='net'&&!placeNet(event,s,r,Math.atan2(dy,dx),draw))return;
   if(event.kind==='logs'){
     const drift=planDriftwood(r,s,point,Math.atan2(dy,dx));

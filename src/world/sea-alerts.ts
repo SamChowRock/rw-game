@@ -8,7 +8,7 @@ import { reefBeacon, sightedHarborReef } from './passage-gear.ts';
 import { patrolDispersed, pirateFire, pirateReturnRange } from './pirates.ts';
 import { breakableReef, gearCooldownSeconds, gearMotionBlock, needsBeaconCharge } from './sailing.ts';
 import { activeSeaMonster, monsterRules } from './sea-monster.ts';
-import { shipLimit } from './ship-upgrades.ts';
+import { requiredHold, shipLimit } from './ship-upgrades.ts';
 import { nearbyPassage, stormPassageRisk, stormPassageWarning } from './storm-passage.ts';
 import type { Place, Point, World } from './types.ts';
 import type { windFor } from './wind.ts';
@@ -105,13 +105,16 @@ export function seaAlerts(w:World,{wind,ready,offCourse,unlit}:Options){
   let dangerous=false;
   if(approach){
     const permit=dangerousSeaClearance(w.progress,approach.mouth.to);
+    const required=requiredHold(approach.mouth.to);
+    const blocked=required>0&&shipLimit(w,'supplies')<required;
     if(permit){
       const lethal=s.hp<=hazardousEntryDamage;
-      const state=permit.cleared?'已获许可':'入境船体 −'+hazardousEntryDamage+(lethal?'，将沉没':'');
+      const state=blocked?'补给舱需 '+required+' 点，暂不能通行':
+        permit.cleared?'已获许可':'入境船体 −'+hazardousEntryDamage+(lethal?'，将沉没':'');
       report(approach.name+' · '+state,hazardousPassageWarning(w,approach.mouth.to));
-      dangerous=!permit.cleared;
+      dangerous=blocked||!permit.cleared;
     }
-    const risk=stormPassageRisk(w,approach.mouth);
+    const risk=blocked?0:stormPassageRisk(w,approach.mouth);
     if(risk){
       const ballast=ready('ballast');
       report('峡口暴雨 · 遇浪风险 '+risk+'%',stormPassageWarning(w,approach)+(ballast?' 临过峡时用'+ballast+'。':''));

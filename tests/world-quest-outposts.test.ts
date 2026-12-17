@@ -73,6 +73,7 @@ test('黑帆护邮说明铁钩与锁链礁的区别，先点过压浪灯时也�
     p.quests[q.id]='claimed';
   }
   p.quests['main-black-sail']='active';
+  w.ship.tier=1;
   p.lights['燕尾灯']='lit';
   assert.match(cue(w,'黑旗灯'),/黑帆海峡.*前哨.*锁链礁/);
   assert.deepEqual(reports(w),['永久中立','警戒']);

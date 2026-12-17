@@ -204,8 +204,20 @@ test('抵达目标港再解缆时保留标记，原地或稍有漂移都不会�
   }
 });
 
+test('旧航路已测通但本船舱容不足时，跨区巡航会先提示升舱',()=>{
+  const {w,p,s}=passage('鹰嘴渡','浪齿埠',2);
+  p.quests['main-shoal-marks']='claimed';
+  assert.ok(depart(w));
+  const ready=s.readyAt.cruise;
+  assert.equal(cast(w,0),false);
+  assert.equal(s.cruise,null);
+  assert.equal(s.readyAt.cruise,ready);
+  assert.match(s.message,/补给舱.*60.*36.*港口整备/);
+});
+
 for(const reef of [false,true])test('巡航至'+(reef?'封港礁':'未开通的浪齿埠')+'在破礁锤有效范围内暂停，清礁后可继续',()=>{
   const {w,p,s,marker}=passage('鹰嘴渡','浪齿埠',2);
+  s.tier=1;
   if(reef)marker.point=[...harborReef.point];
   p.quests['main-shoal-marks']='claimed';
   p.quests['main-breakers']='active';
@@ -235,6 +247,7 @@ for(const reef of [false,true])test('巡航至'+(reef?'封港礁':'未开通的�
 
 test('未测通封港路线时不改走旁线，未带锤到礁前会提示补领',()=>{
   const {w,p,s}=passage('鹰嘴渡','浪齿埠',2);
+  s.tier=1;
   p.quests['main-shoal-marks']='claimed';
   p.quests['main-breakers']='active';
   p.lights['浪齿灯']='lit';

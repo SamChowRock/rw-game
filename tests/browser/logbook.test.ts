@@ -256,8 +256,27 @@ test('全亮的旧友岛档可在已亮航标抛锚复校，成功后等待抵�
   assert.match(await page.textContent('#trial-list')??'',/稳船点灯.*待抵港/);
 });
 
+test('霜桥港解缆前说明所需舱容，基础舱领取冰缝试航后留港整备',async t=>{
+  const w=harbor('霜桥港'),p=w.progress;
+  p.quests['route-east']='claimed';
+  p.firstPost={route:'north',collected:true};
+  for(const id of ['main-inner','main-four','main-far',...outerChapters.slice(0,3).map(c=>c.id)])p.quests[id]='claimed';
+  const page=await open(t,w);
+  await page.click('#action');
+  assert.match(await page.innerText('#departure-quest'),/冰缝试航/);
+  assert.match(await page.innerText('#departure-detail'),/补给舱.*60.*当前 36/);
+  assert.match(await page.innerText('#depart-with-quest'),/留港整备/);
+  await page.click('#depart-with-quest');
+  await page.click('#quest-next');
+  await page.click('#quest-next');
+  await page.locator('#quest-dialog').waitFor({state:'hidden'});
+  assert.equal(await page.getAttribute('#scene','data-phase'),'port');
+  assert.match(await page.innerText('#quest-hint'),/补给舱.*60.*港口整备/);
+});
+
 test('浪齿接班从解缆提醒领取时，背包有锤未装就留港整备',async t=>{
   const w=harbor('鹰嘴渡'),p=w.progress;
+  w.ship.tier=1;
   p.quests['route-east']='claimed';
   p.firstPost={route:'south',collected:true};
   for(const id of ['main-inner','main-four','main-far',...outerChapters.slice(0,11).map(c=>c.id)])p.quests[id]='claimed';
@@ -306,6 +325,7 @@ test('在浪齿埠从解缆提醒补领已完成的浪齿接班，留港交付�
 
 test('巡航在浪齿埠封港礁前暂停，继续后能破礁并重新巡航进港',async t=>{
   const w=harbor('鹰嘴渡'),{ship:s,progress:p}=w;
+  s.tier=1;
   const {region,place}=portLocation('浪齿埠');
   p.quests['route-east']='claimed';
   p.firstPost={route:'south',collected:true};
