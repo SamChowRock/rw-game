@@ -41,6 +41,8 @@ export function restoreCosts(raw?:VoyageCosts):VoyageCosts{
 function suggestion(w:World,c:VoyageCosts){
   if(c.fatal==='敌岛')return '绕开敌占岛，等黑帆泊地恢复中立后再靠岸。';
   if(!w.ship.supplies){
+    if(w.ship.waveTrial&&w.ship.waveTrial.stage!=='outbound')
+      return '试航记录要带回出发港才算交付。下次留足回港口粮，提早掉头，横漂和转向也会增加消耗。';
     if(w.ship.voyage.headSea)return '下次进浪前先看直穿预算，余粮不足时提早掉头。浪中无法补给。';
     if(c.net&&w.ship.voyage.passage?.active.some(e=>e.net?.hit))return tips.挂网;
     if(c.off>=.5)return '偏航时耗粮翻倍。尽早回到航道，等左上角显示「沿线」。';

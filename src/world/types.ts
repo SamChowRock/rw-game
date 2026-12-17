@@ -5,9 +5,10 @@ import type { Contact } from '../game/enemies.ts';
 import type { Shot } from '../game/fishing.ts';
 import type { PassageState, Sighting } from './passage-events.ts';
 import type { FirstPost } from './post.ts';
+import type { WaveReceipt, WaveTrial } from './wave-trial.ts';
 import type { VoyageCosts } from './loss-review.ts';
 import type { OutfitPresets } from './outfit-presets.ts';
-import type { SeaMonsterState } from './sea-monster.ts';
+import type { MonsterNote, SeaMonsterState } from './sea-monster.ts';
 import type { Blueprint } from './ship-upgrades.ts';
 import type { ShippingState } from './shipping.ts';
 import type { SeaRequests } from './sea-requests.ts';
@@ -55,6 +56,11 @@ export interface Playtime {
 }
 export type Trial='anchor'|'sounding'|'storm';
 export interface Progress {
+  waveRecords?:Partial<Record<string,number>>;
+  sunMs?:number;
+  lampOff?:true;
+  inletRescues?:string[];
+  monsterNotes?:MonsterNote[];
   outfitPresets?:OutfitPresets;
   playtime?:Playtime;
   trials?:Trial[];
@@ -83,7 +89,7 @@ export interface Progress {
   shop:ShopBook;
   aids:Gear[]; practice:{calm:number;swift:number};
 }
-export interface Settlement { port:string; health:number; hullLimit?:number; supplies:number; score:number; delivered:number; lights:number; mailPort?:string; fresh:Skill[]; freshAids?:Gear[]; pendingItems?:Skill[] }
+export interface Settlement { waveReceipt?:WaveReceipt; port:string; health:number; hullLimit?:number; supplies:number; score:number; delivered:number; lights:number; mailPort?:string; fresh:Skill[]; freshAids?:Gear[]; pendingItems?:Skill[] }
 export interface PirateContact extends Contact {
   phase:'chase'|'return'; homeId:string; patrolIndex:number; snaredUntil:number;
   nextFireAt?:number; lastRamAt?:number;
@@ -122,6 +128,8 @@ export interface Voyage {
 }
 export type Phase='setup'|'port'|'sailing'|'moored'|'ashore'|'paused'|'away'|'lost';
 export interface Ship {
+  waveTrial?:WaveTrial;
+  inlet?:{id:string;trail?:number;aboard?:true};
   patchLimit?:number;
   region:string; point:Point; heading:number; yaw:number; speed:number; helm:number|null;
   phase:Phase; resume:'sailing'|'moored'; lastPort:string; berth:string|null; latch:string|null;

@@ -75,6 +75,7 @@ test('game commands, text editing and the title menu coexist with Vimium', { tim
   depart(save);
   save.progress.visited.push('潮门湾');
   save.progress.tutorial = true;
+  save.progress.sunMs = 285000;
   Object.assign(save.ship, {
     phase: 'ashore', region: '潮门湾', berth: '青帆集', latch: '青帆集',
     point: [440, 2600], heading: 0, anchorUntil: 90000, seed: 22,
@@ -89,6 +90,10 @@ test('game commands, text editing and the title menu coexist with Vimium', { tim
   await page.click('#continue-game:enabled');
   await page.getByRole('button', { name: '返回船上', exact: true }).click();
   await page.getByRole('button', { name: '离岸续航', exact: true }).click();
+  await page.keyboard.press('l');
+  assert.equal(await page.getAttribute('#bow-lamp','aria-pressed'),'false');
+  await page.keyboard.press('l');
+  assert.equal(await page.getAttribute('#bow-lamp','aria-pressed'),'true');
   await page.keyboard.press('h');
   assert.equal(await page.innerText('#instruments-label'),'常显仪表');
   await page.keyboard.press('h');

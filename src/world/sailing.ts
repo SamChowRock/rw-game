@@ -1,3 +1,4 @@
+import { crossWaveTrial, measureWaves, missionFor, wavePlan } from './wave-trial.ts';
 import { entryInset, headSea, headSeaCost, headSeaDepth, unitsPerSupply } from './head-seas.ts';
 import { entryBudget } from './wave-budget.ts';
 import { damageHull } from './hull-damage.ts';
@@ -7,7 +8,9 @@ import { aids, gear, isAid, surveyRadius, worldGearTuning, type Gear } from '../
 import { difficulties } from '../game/game.ts';
 import { turnHull, wrapBearing } from '../game/helm.ts';
 import { actionRadius, bearing, coastDistance, distance, dockRadius, fogAt, harborReef, isShipwright, landAt, nearbyCoastDistance, reefAt, regions, routeRadius, sight, village, westBayLamp, westBayLookout } from './atlas.ts';
-import { chartShowsPlace, courseStatus, destinationRoute, followNearbyRoute, hasChartedWorld, isRescuedRaft, knownRoute, nextKnownExit, observe, waypointRadius } from './survey.ts';
+import { chartShowsPlace, courseStatus, destinationRoute, followNearbyRoute, hasChartedWorld, isRescuedRaft, knownRoute, nextKnownExit, observe, observeAtSea, waypointRadius } from './survey.ts';
+import { advanceSun, canSeeAtSea, daylight } from './daylight.ts';
+import { advanceInlet, inletReady, inletSignal, rescueInlet } from './inlet-rescue.ts';
 import { arrive, deliveryRewardText, finishSlotItem, handover, lose, passengerCount } from './harbor.ts';
 import { cruisingSpeed, fastSail, holdShortfall, shipLimit, slotNames, towingSpeed, type ShipSlot } from './ship-upgrades.ts';
 import { combat, quietWestBayLookout } from './encounters.ts';
@@ -51,11 +54,14 @@ function nearest(world:World,eligible:(p:Place)=>boolean,max=Infinity) {
   return best;
 }
 export const nearbyBeacon=(w:World)=>nearest(w,p=>p.kind==='beacon',actionRadius);
-export const visibleRaft=(w:World)=>nearest(w,p=>p.kind==='raft',sight);
+export function visibleRaft(w:World){
+  const sky=daylight(w);
+  return nearest(w,p=>p.kind==='raft'&&canSeeAtSea(w,p.point,sky),sight);
+}
 export function nearbyRaft(w:World) {
   const s=w.ship;
   if(s.phase!=='sailing')return;
-  return nearest(w,p=>p.kind==='raft',s.escort?sight:actionRadius);
+  return s.escort?visibleRaft(w):nearest(w,p=>p.kind==='raft',actionRadius);
 }
 export const shipwrightRepair=(w:World)=>Math.max(0,Math.min(2,shipLimit(w,'hull')-w.ship.hp));
 export function keeperRaft(w:World) {
@@ -72,7 +78,13 @@ function pickUpSurvivor(w:World,tow:boolean) {
     if(s.aboard<seats){s.message='救援舱还有空位，按 E 接人。满舱后可放艇。';return false;}
   }
   const raft=tow?nearest(w,p=>p.kind==='raft',actionRadius):nearbyRaft(w);
-  if(!raft){s.message='驶近橙色救生圈后可以救人。';return false;}
+  if(!raft){
+    const signal=inletSignal(w);
+    if(signal?.kind!=='survivor')s.message='驶近橙色救生圈后可以救人。';
+    else if(s.aboard>=seats)s.message='救援舱已满，先交接乘客。岛后搜救要留一个空舱。';
+    else s.message='看见'+signal.label+'了，靠近到 '+actionRadius+' 单位内再按 E 接人。';
+    return false;
+  }
   if(!tow&&s.aboard>=seats){s.message='救援舱已满，交接乘客后可回来接人。';return false;}
   const keeper=raft===keeperRaft(w);
   w.progress.rescued.push(raft.id);
@@ -101,7 +113,9 @@ function pickUpSurvivor(w:World,tow:boolean) {
   rewardPickup(s);
   return true;
 }
-export function rescue(w:World) { return pickUpSurvivor(w,false); }
+export function rescue(w:World) {
+  return inletReady(w)?rescueInlet(w):pickUpSurvivor(w,false);
+}
 export function nearbyShore(w:World):Place|undefined {
   const quay=nearest(w,p=>isShore(p) && p.id!==westBayLookout && p.id!==w.ship.latch && (p.kind!=='port' || distance(w.ship.point,p.point)<=dockRadius),actionRadius);
   if(quay) return quay;
@@ -477,7 +491,10 @@ function activate(w:World,...[id,slot]:[Gear,ShipSlot]|['aboutFace']){
     case 'dolphin':
       if(s.escort){s.message='海豚已就位，按 E 接应视野内的遇险者。';return false;}
       if(s.aboard>=shipLimit(w,'berths')){s.message='救援舱已满，交接乘客后再吹哨。';return false;}
-      if(!visibleRaft(w)){s.message='见到视野内的遇险者后可发动海豚救援哨。';return false;}
+      if(!visibleRaft(w)){
+        s.message=inletSignal(w)?.kind==='survivor'?'岛后搜救要亲自靠近到 '+actionRadius+' 单位内，按 E 接人。':'见到视野内的橙色救生圈后可发动海豚救援哨。';
+        return false;
+      }
       s.escort=true;message='海豚已就位，按 E 接应视野内的遇险者。';break;
     case 'waterBag': {
       const gain=waterBagGain(w);
@@ -598,6 +615,7 @@ function cross(w:World,e:Exit,opposite:Exit) {
   recordIslandQuest(w,'cross',e.id);
   s.message='穿过'+e.id+'，驶入'+e.to+'。';
   crossRequest(w,e.id);
+  crossWaveTrial(w,e);
   checkVictory(w);
 }
 function pilot(w:World):number|null {
@@ -797,6 +815,7 @@ function sail(w:World,dt:number) {
   const groundVelocity=land||boundary?recordCoastalMotion(start,s.point,dt):velocity;
   if(land||boundary&&!exit)s.voyage.velocity=groundVelocity;
   s.voyage.ms+=dt;
+  advanceSun(w,dt);
   if(s.voyage.log)s.voyage.log.distance+=distance(start,s.point);
   if(s.voyage.returnTurn&&s.voyage.returnTurn.until<=s.voyage.ms)delete s.voyage.returnTurn;
   if(s.voyage.seaBrakeUntil!==undefined&&!seaBrakeActive(s)){
@@ -829,7 +848,7 @@ function sail(w:World,dt:number) {
     const reason=!s.supplies?(trappedNet(s)?s.message:'')+exhausted:s.message+'邮船迷航。';
     lose(w,reason);return;
   }
-  advanceSeaMonster(s,r,offCourse,previous,wind.bearing,groundVelocity);
+  advanceSeaMonster(w,r,offCourse,previous,wind.bearing,groundVelocity);
   if(!s.hp){lose(w,'海怪撞破船体，邮船迷航。');return;}
   if(waves&&waves.remaining<=0){
     delete s.voyage.headSea;
@@ -840,6 +859,7 @@ function sail(w:World,dt:number) {
       checkVictory(w);
     }else s.message='已驶出逆浪区，可以正常补给。';
   }
+  if(waves&&s.waveTrial)measureWaves(w,waves.mouth);
   advanceRequests(w,dt,!exit&&distance(start,s.point)>0);
   if(exit) {
     const shortage=holdShortfall(w,exit.to);
@@ -856,7 +876,8 @@ function sail(w:World,dt:number) {
       return;
     }
   }
-  observe(w.progress,s.region,s.point);
+  observeAtSea(w);
+  advanceInlet(w);
   observeLampWaters(w);
   if(closed&&s.cruise&&distance(s.point,harborReef.point)<=harborReef.range&&destinationRoute(w.progress,s)?.status==='clearing'){
     s.cruise=null;s.helm=null;s.resume='sailing';s.phase='paused';
@@ -887,9 +908,9 @@ function passMouth(w:World,exit:Exit,gate?:TideGate){
   }
   const other=regions[exit.to];
   const opposite=gate?other.tideGate!.mouth:other.exits.find(e=>e.to===r.id&&e.id===exit.id)!;
-  if(gate)observe(w.progress,r.id,s.point);
+  if(gate)observeAtSea(w);
   cross(w,exit,opposite);applyFog(w,s.point);
-  observe(w.progress,s.region,s.point);
+  observeAtSea(w);
   if(gate)recordTideGate(w,r.id,gate);
   if(risk)s.message+=' '+wave;
   if(entryHit)s.message+=' '+entryHit;
@@ -913,7 +934,11 @@ export function pendingPassage(w:World){
     (s.hp<=hazardousEntryDamage?'，当前船体会沉没。':'。'):'';
   const title=exit.id+'航口 · '+(p.visited.includes(exit.to)?exit.to:'前方险海');
   const riskText=budget.impossible?'本次无法穿越，强行直穿必定断粮。试航请提前掉头。':'请预留返航口粮。';
-  const detail=[entry+weather,riskText,'船上剩 '+s.supplies+' 点补给。'+headSeaDepth+' 单位逆浪至少多耗 '+budget.minimum+' 点。',
+  const trial=s.waveTrial?.stage==='outbound'&&missionFor(s.waveTrial.sea);
+  const next=trial&&trial.gate===exit.id&&trial.sea===exit.to&&wavePlan(w,trial,true).find(l=>l.bonus);
+  const goal=next?'试航测浪 · '+next.depth+' 单位后按 R 原口折返，回港预计'+
+    (next.shortage?'差 '+(1-next.remaining)+' 点，建议先补给。':'余 '+next.remaining+' 点，留意风浪。'):'';
+  const detail=[entry+weather,goal,riskText,'船上剩 '+s.supplies+' 点补给。'+headSeaDepth+' 单位逆浪至少多耗 '+budget.minimum+' 点。',
     budget.estimate+'，浪中无法补给。',holdShortfall(w,exit.to)].filter(Boolean).join('\n');
   return {title,detail};
 }

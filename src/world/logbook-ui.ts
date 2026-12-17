@@ -53,6 +53,9 @@ export function showLogbook(w:World){
   const receipt=s.phase==='port'&&s.settlement&&log;
   el('trip-report').hidden=!receipt;
   if(receipt){
+    const report=s.settlement?.waveReceipt;
+    el('trip-wave').hidden=!report;
+    if(report)write('trip-wave','逆浪试航 · '+report.sea+' '+report.depth+' 单位　+'+report.coins+' 金币（已计入净收入）');
     write('trip-title',log.partial?'续玩起算 → '+s.lastPort:log.from+' → '+s.lastPort);
     write('trip-length',Math.round(log.distance).toLocaleString('zh-CN')+' 单位');
     write('trip-time',clockText(v.ms-(log.partial?.ms??0)));

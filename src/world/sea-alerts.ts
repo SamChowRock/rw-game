@@ -8,7 +8,7 @@ import { breakerCourse, dangerousSeaClearance, needsHarborBreaker } from './oute
 import { reefBeacon, sightedHarborReef } from './passage-gear.ts';
 import { patrolDispersed, pirateFire, pirateReturnRange } from './pirates.ts';
 import { breakableReef, gearCooldownSeconds, gearMotionBlock, needsBeaconCharge } from './sailing.ts';
-import { activeSeaMonster, monsterRules } from './sea-monster.ts';
+import { activeSeaMonster, monsterRules, monsterSpecies } from './sea-monster.ts';
 import { crossSeaUnits, headSea } from './head-seas.ts';
 import { recommendedHold, shipLimit } from './ship-upgrades.ts';
 import { nearbyPassage, stormPassageRisk, stormPassageWarning } from './storm-passage.ts';
@@ -88,20 +88,29 @@ export function seaAlerts(w:World,{wind,ready,offCourse,unlit}:Options){
 
   const monster=activeSeaMonster(s);
   if(monster){
-    const nearest:Point=[...s.point],gap=routeDistance(r,s.point,nearest);
-    const back=compassName(bearingDegrees(s.point,nearest)),downwind=compassName(wind.heading);
-    const hold=monster.downwindSince===undefined?monsterRules.downwindMs:monster.downwindSince+monsterRules.downwindMs-v.ms;
-    const windCue='向'+downwind+'顺风掌舵 '+Math.max(.1,Math.ceil(hold/100)/10)+' 秒';
-    if(monster.phase==='wake'){
-      const correction=Math.max(1,Math.ceil(gap-Math.max(routeRadius,monster.initialRouteDistance-monsterRules.correction)));
-      const seconds=Math.max(1,Math.ceil((monster.until-v.ms)/1000));
-      report('海怪水迹 · '+seconds+' 秒内向'+back+'回线 '+correction+' 单位，或'+windCue);
+    const {name,note}=monsterSpecies[monster.kind];
+    const seconds=Math.max(1,Math.ceil((monster.until-v.ms)/1000));
+    const remain=(since:number|undefined,duration:number)=>Math.max(.1,Math.ceil(((since??v.ms)+duration-v.ms)/100)/10)+' 秒';
+    const hold=remain(monster.responseSince,monsterRules.responseMs);
+    const inTime=(monster.responseSince??v.ms)+monsterRules.responseMs<=monster.until;
+    const responding=monster.responseSince!==undefined;
+    if(monster.kind==='whale'){
+      const call=responding?'保持灯亮 ':'按 L 点亮船灯 ';
+      report(inTime?name+'在唱歌 · '+seconds+' 秒内'+call+hold+'，补绘海图':name+'的歌声渐远 · 下次早些点灯',name+'不会撞船。'+note);
     }else{
-      const chase='海怪追击 · 相距 '+Math.round(distance(s.point,monster.point))+' 单位';
-      report(chase+' · 向'+back+'回线或'+windCue,chase+'。'+windCue+'可脱身，也可向'+back+'回线或开快帆。');
+      const nearest:Point=[...s.point],gap=routeDistance(r,s.point,nearest);
+      const back=compassName(bearingDegrees(s.point,nearest)),downwind=compassName(wind.heading);
+      const windCue='向'+downwind+'顺风掌舵 '+remain(monster.downwindSince,monsterRules.downwindMs);
+      const alternative=monster.kind==='ray'&&monster.phase==='wake'&&inTime?(s.cruise?'退出巡航再':'')+'松舵 '+hold:
+        monster.kind==='squid'?(responding?'保持熄灯 ':'按 L 熄灯 ')+hold:'';
+      const run=alternative||windCue;
+      const retreat=monster.phase==='wake'?'向'+back+'回线 '+Math.max(1,Math.ceil(gap-Math.max(routeRadius,monster.initialRouteDistance-monsterRules.correction)))+' 单位':
+        '向'+back+'回线';
+      const stage=monster.phase==='wake'?name+'水迹 · '+seconds+' 秒后追击 · ':name+'追击 · 相距 '+Math.round(distance(s.point,monster.point))+' 单位 · ';
+      report(stage+run+'，或'+retreat,name+' · '+note+'也可'+retreat+'、'+windCue+'或开快帆。');
+      if(w.progress.aids.includes('aboutFace')&&!gearMotionBlock(s,'aboutFace')&&!gearCooldownSeconds(s,'aboutFace')&&Math.cos(wind.bearing-s.heading)<-.707)
+        details.push('船头背向下风 · 可用 R 掉头');
     }
-    if(w.progress.aids.includes('aboutFace')&&!gearMotionBlock(s,'aboutFace')&&!gearCooldownSeconds(s,'aboutFace')&&Math.cos(wind.bearing-s.heading)<-.707)
-      details.push('船头背向下风 · 可用 R 掉头');
   }
   const approach=nearbyPassage(w);
   let dangerous=false;

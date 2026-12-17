@@ -8,6 +8,7 @@ import { bindGameKeyboard } from './platform/game-keyboard.ts';
 import { createMiniChart } from './render/mini-chart.ts';
 import { createHullDamage } from './render/hull-damage.ts';
 import { createSupplyWarning } from './render/supply-warning.ts';
+import { createWhaleSong } from './render/whale-song.ts';
 import { createWorldScene } from './render/world-scene.ts';
 import { createTitleMenu, type MenuPage, type Screen } from './title-menu.ts';
 import { actionRadius, distance, harborReef, isShipwright, regions, startPort, village, waterLamp } from './world/atlas.ts';
@@ -18,6 +19,10 @@ import { createEquipmentLessons, recordSkillAward } from './world/equipment-less
 import { presentHarborTour } from './world/harbor-tour.ts';
 import { seaAlerts } from './world/sea-alerts.ts';
 import { createInstrumentMode } from './world/instrument-mode.ts';
+import { createNightWatch } from './world/night-watch.ts';
+import { createWaveTrialUI } from './world/wave-trial-ui.ts';
+import { cancelWaveTrial } from './world/wave-trial.ts';
+import { createInletUI } from './world/inlet-rescue-ui.ts';
 import { lossReview } from './world/loss-review.ts';
 import { clockText } from './world/logbook.ts';
 import { chapterLampCue } from './world/quest-outposts.ts';
@@ -92,7 +97,14 @@ function startSession(savePoint:World,checkpoint=false){
   const scene=el('scene');
   const hullDamage=createHullDamage(el<HTMLCanvasElement>('hull-damage'));
   const supplyWarning=createSupplyWarning(scene,storage);
+  const whaleSong=createWhaleSong(storage);
   const instruments=createInstrumentMode(storage);
+  const nightWatch=createNightWatch(act);
+  const inletUI=createInletUI(act);
+  const waveTrialUI=createWaveTrialUI(act,()=>{
+    if(!world.ship.waveTrial?.depth)act(cancelWaveTrial);
+    else confirmAction('撤下试航？','本趟尚未交付的测浪记录会丢失，已交付的成绩保留。',()=>act(cancelWaveTrial),'撤下试航');
+  });
   const setFullscreenPlaying=enableFullscreen(document.documentElement,button('fullscreen'),el('display-message'));
   let screen:Screen='title';
   const renderTitle=createTitleMenu(openMenu,continueGame,beginGame);
@@ -437,6 +449,7 @@ function startSession(savePoint:World,checkpoint=false){
   function openStation(from:HTMLElement,quest=false){
     if(!advanceToInput())return;
     voyageUI.log(world);
+    notebook(world);
     journal(world);
     releaseHelm();station.open(from,quest);syncPilotLessons();showHud();
   }
@@ -513,6 +526,7 @@ function startSession(savePoint:World,checkpoint=false){
     if(scene.hidden){
       hullDamage.clear();
       supplyWarning.clear();
+      whaleSong();
       if(frameId!==undefined)cancelAnimationFrame(frameId);
       frameId=undefined;
       return;
@@ -642,6 +656,7 @@ function startSession(savePoint:World,checkpoint=false){
     scene.classList.toggle('weather-paused',interrupted||!(sailing||moored||stormPort));
     const warnSupplies=sailing&&!interrupted&&s.supplies>0&&s.supplies<=lowSupplies;
     if(!warnSupplies)supplyWarning.clear();
+    whaleSong(sailing&&!interrupted?s:undefined);
     const compass=el('wind-compass');
     compass.hidden=p==='port'||p==='ashore'||p==='away';
     if(!compass.hidden){
@@ -678,6 +693,9 @@ function startSession(savePoint:World,checkpoint=false){
     write('destination-compass',guide+(projection?'\n'+projection:''));
     const tipsBlocked=!pageActive||document.hidden||!!coach.id||!!document.querySelector('dialog[open]')||!el('achievement').hidden;
     voyageUI.sailing(world);
+    nightWatch(world);
+    waveTrialUI(world);
+    const inletContact=inletUI(world);
     if(!sailing){
       instruments();
       el('turn-around').hidden=el('tack-toggle').hidden=el('tack-readout').hidden=true;
@@ -717,7 +735,7 @@ function startSession(savePoint:World,checkpoint=false){
     const closeRaft=nearbyRaft(world),visible=closeRaft??visibleRaft(world);
     const shipwright=visible&&isShipwright(visible);
     const specialty=visible&&passengerPreview(world,visible);
-    const raft=closeRaft??(shipwright||whistle||specialty?visible:undefined);
+    const raft=inletContact?undefined:closeRaft??(shipwright||whistle||specialty?visible:undefined);
     el('rescue-offer').hidden=!raft;
     if(raft){
       write('rescue-title',shipwright||specialty?(specialty?.name??raft.name)+' · '+compassName(bearingDegrees(s.point,raft.point))+' '+Math.round(distance(s.point,raft.point))+' 单位':
@@ -1103,6 +1121,7 @@ function startSession(savePoint:World,checkpoint=false){
     else if(code==='KeyF')act(usePassageFind);
     else if(code==='KeyG'&&!shiftKey)act(handleRequest);
     else if(code==='KeyH'&&!shiftKey)button('instruments-mode').click();
+    else if(code==='KeyL'&&!shiftKey&&!el('night-pilot').hidden)button('bow-lamp').click();
     else if(code==='KeyR'&&!shiftKey)act(turnAround);
     else if(code==='KeyT'&&!shiftKey&&world.ship.region!==village)act(toggleTack);
     else if(arrows.includes(code)){

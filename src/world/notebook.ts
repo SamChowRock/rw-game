@@ -1,9 +1,11 @@
 import { drawPassagePortrait } from '../render/world-scene.ts';
+import { monsterPortrait } from '../render/sea-monster.ts';
 import { regions } from './atlas.ts';
 import { button, choices, el, select, write } from './dom.ts';
 import { fieldGuidePage, guideRecords, type GuideRecord } from './notebook-index.ts';
 import { isWildlife, passageCatalog, wildlifeBySea, wildlifeCatalog, type Sighting, type Species } from './passage-events.ts';
 import { claimQuest, questJournal, wildlifeCommission } from './quests.ts';
+import { monsterSpecies, type MonsterNote } from './sea-monster.ts';
 import type { World } from './types.ts';
 
 const fieldTips:Record<string,string>={
@@ -29,9 +31,29 @@ function observation({kind,region}:Sighting) {
   return row;
 }
 
+function monsterEntry({kind,region,observed}:MonsterNote){
+  const species=monsterSpecies[kind];
+  const row=document.createElement('li'),portrait=document.createElement('canvas');
+  portrait.setAttribute('aria-hidden','true');monsterPortrait(portrait,kind);
+  const info=document.createElement('div'),name=document.createElement('h4'),status=document.createElement('span');
+  const location=document.createElement('small'),note=document.createElement('p');
+  status.textContent=observed?'已记录习性':'已目击';
+  status.toggleAttribute('data-observed',!!observed);
+  name.append(species.name,status);
+  location.textContent='初见于'+region+' · '+species.habitat;
+  note.textContent=species.note;
+  info.append(name,location,note);row.append(portrait,info);return row;
+}
+
 export function notebookControls(act:(command:(w:World)=>unknown)=>void,receiveQuest:(id:string)=>void) {
   const jump=select('notebook-page'),previous=button('notebook-prev'),next=button('notebook-next');
   const observations=el<HTMLDetailsElement>('notebook-observations');
+  const monsters=document.createElement('details'),title=document.createElement('summary');
+  const entries=document.createElement('ul'),tip=document.createElement('p');
+  monsters.id='notebook-monsters';
+  tip.textContent='偏航后留意水迹。夜里试试先熄灯，再循鲸歌点灯回应。每种海怪首次记录习性可得 1 金币。';
+  monsters.append(title,tip,entries);
+  observations.before(monsters);
   let records:GuideRecord<Species>[]=[],page=1;
   let chosenArea:string|null=null,shipArea='';
   let worldId='',lastSightings='';
@@ -101,11 +123,15 @@ export function notebookControls(act:(command:(w:World)=>unknown)=>void,receiveQ
       action.onclick=entry.canClaim?()=>act(w=>claimQuest(w,id)):()=>receiveQuest(id);
       write('notebook-action',entry.canClaim?'交付并领奖':'领取支线');
     }
-    const snapshot=JSON.stringify(sightings),newWorld=w.id!==worldId;
+    const monstersSeen=w.progress.monsterNotes??[];
+    const snapshot=JSON.stringify([sightings,monstersSeen,w.progress.tutorial]),newWorld=w.id!==worldId;
     const area=regions[w.ship.region].group,moved=shipArea!==area;
     shipArea=area;
     if(!newWorld&&!moved&&snapshot===lastSightings)return;
-    if(newWorld){worldId=w.id;chosenArea=null;observations.open=false;}
+    if(newWorld){worldId=w.id;chosenArea=null;observations.open=monsters.open=false;}
+    monsters.hidden=!w.progress.tutorial&&!monstersSeen.length;
+    title.textContent='海怪手记'+(monstersSeen.length?' · 目击 '+monstersSeen.length+' 种':'');
+    entries.replaceChildren(...monstersSeen.map(monsterEntry));
     const nextRecords=guideRecords(wildlifeCatalog,wildlifeBySea,sightings.filter(isWildlife));
     // Return from a different sea to the new discovery, keeping an explicit all-seas view.
     if(chosenArea&&(moved||nextRecords.length>records.length))chosenArea=null;

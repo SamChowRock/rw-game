@@ -46,7 +46,7 @@
   <div id="postcard" class="postcard" aria-hidden="true"></div>
   <canvas id="ocean" aria-hidden="true" hidden></canvas>
   <canvas id="chart" tabindex="-1" aria-label="船位与周围水域，持续按住方向键转舵并逐渐加速，E 救援，F 打捞或回旗，空格发信" hidden></canvas>
-  <textarea id="helm-keys" class="game-keys" readonly tabindex="-1" aria-label="操船快捷键，方向键掌舵，R 收帆掉头，T 外海抢风，E 救人，F 打捞或回旗，G 海上委托，J 引航台，M 查看海图"></textarea>
+  <textarea id="helm-keys" class="game-keys" readonly tabindex="-1" aria-label="操船快捷键，方向键掌舵，R 收帆掉头，T 外海抢风，L 船头灯，E 救人，F 打捞或回旗，G 海上委托，J 引航台，M 查看海图"></textarea>
   <div class="weather-sea" aria-hidden="true"><i></i></div>
   <div id="supply-pulse" aria-hidden="true" hidden></div>
   <canvas id="hull-damage" aria-hidden="true" hidden></canvas>
@@ -66,6 +66,9 @@
   <div class="scene-hud">
     <header class="stage-header">
       <h1>雾港引航</h1><b id="map-title">西湾新手村</b>
+      <div id="sun-watch" hidden>
+        <i aria-hidden="true"></i><b id="watch-name"></b><span id="watch-countdown"></span>
+      </div>
       <span id="counts"></span><span id="phase">停港整备</span>
       <span id="save-location" title="驶入正式港或登上友岛时自动存档">存档点 · 西湾邮埠</span>
       <button id="fullscreen" hidden>全屏游玩</button>
@@ -109,6 +112,8 @@
             <button id="chart-commission" class="hud-line" type="button" aria-controls="quest-routes" hidden></button>
             <div id="route-fork" class="hud-line" hidden></div>
             <div id="crew-line" class="hud-line" hidden></div>
+            <button type="button" id="wave-cue" class="hud-line" aria-controls="wave-desk" title="查看逆浪试航" hidden></button>
+            <button type="button" id="inlet-cue" class="hud-line" hidden></button>
             <output id="bearing-output" class="hud-line"></output>
             <p id="context-tip" role="status" hidden><b>引航员</b><span id="context-tip-speech"></span></p>
           </div>
@@ -121,10 +126,16 @@
             <div id="forecast-hold"></div>
             <p id="forecast-reason"></p>
             <div id="forecast-gear"></div>
+            <div id="watch-berth" hidden><span id="watch-hint"></span><button type="button" id="wait-light"></button></div>
           </aside>
           <div class="wind-compass" id="wind-compass" hidden>
             <div class="compass-dial" aria-hidden="true"><b>N</b><i></i></div>
             <strong id="weather-label"></strong><span id="wind-heading"></span><span id="wind-effect"></span>
+            <div id="night-pilot" hidden>
+              <span id="night-range"></span>
+              <span id="night-bearing"></span>
+              <button type="button" id="bow-lamp" aria-pressed="false" aria-keyshortcuts="L"><span id="lamp-label"></span> <kbd>L</kbd></button>
+            </div>
             <button id="tack-toggle" type="button" aria-keyshortcuts="T" aria-pressed="false" aria-controls="tack-readout" title="强逆风时，手动交替斜行。船头稳在青色弧线内 1 秒可减小风阻。" hidden>抢风 <kbd>T</kbd></button>
             <button id="turn-around" type="button" aria-keyshortcuts="R" title="收帆掉头，1 秒内调转 180°，推进速度减半，无需装配。" hidden><span id="turn-label">掉头</span> <kbd>R</kbd></button>
             <div id="tack-readout" hidden>
@@ -244,6 +255,7 @@
                   <div><dt>点灯</dt><dd id="trip-lights"></dd></div>
                 </dl>
                 <p id="trip-trials"></p>
+                <p id="trip-wave" hidden></p>
               </section>
               <details id="gear-trials" hidden>
                 <summary id="trial-summary"></summary>
@@ -257,6 +269,17 @@
               <details id="quest-more" hidden><summary id="quest-more-label">其他在办任务</summary><dl id="quest-more-list"></dl></details>
               <details id="quest-history" hidden><summary id="quest-history-label">已领奖的任务</summary><dl id="quest-history-list"></dl></details>
             </section>
+            <section id="wave-desk" class="dispatch-box" aria-labelledby="wave-title" hidden>
+              <h3 id="wave-title" tabindex="-1">逆浪试航</h3>
+              <p id="wave-note"></p>
+              <div id="wave-offers"></div>
+              <button type="button" id="wave-cancel" hidden>撤下试航</button>
+            </section>
+            <details id="wave-book" hidden>
+              <summary id="wave-total"></summary>
+              <ul id="wave-entries"></ul>
+            </details>
+            <section id="inlet-desk" class="dispatch-box" hidden></section>
             <section id="ferry-desk" class="dispatch-box" hidden><h3>渡客接驳</h3><p id="ferry-detail"></p><button type="button" id="ferry-book"></button></section>
             <p id="brief">向东先过西湾哨岛，点亮湾口灯可减弱炮火，再驶入引航港。</p>
             <div id="victory" role="status" hidden><strong id="victory-title"></strong><span id="victory-detail"></span></div>
@@ -384,11 +407,27 @@
             <div class="help">
               <details><summary>F 或 M 被 Vimium 占用怎么办？</summary><p>点 Chrome 工具栏的 Vimium 图标，选「Exclude Vimium keys on this page」。网址填当前游戏地址，「Keys to exclude」留空并保存，Vimium 就会在该地址停用快捷键。</p></details>
               <section><h3>西湾哨岛与湾口灯</h3><p>从西湾邮埠向东，留意从救生圈旁举起的手灯。第一次在西湾救起的人是守灯人。他会指出湾口灯的方向，靠近浮标时提醒你松舵。湾口灯以西的南侧红旗标出哨岛。普通难度下，暗灯时首轮命中会从 12 点降至 10 点。展开龟甲护板可挡下这一轮。</p><p>首航教学时等放大仪表的指针进绿区，按空格就能点亮湾口灯，错过可原地再试。灯亮雾散，哨岛改为单发，红圈定住后有 2.6 秒驶离。送守灯人回到灯台，他会向邮船回闪两次。已经点过灯时，靠近按空格就能送他回去接班。</p></section>
+              <section><h3>昼夜与船灯</h3>
+                <p>西湾常昼。外海每航行 8 分钟轮转一周，白昼 3 分半、黄昏 45 秒、夜晚 3 分钟、黎明 45 秒。在港口或友岛的「出港预报」可免费等到入夜或天亮，风况不变。</p>
+                <p>夜里视野由 155 缩到 90 单位。黄昏至黎明按 L 或点罗盘下的「船灯」，照亮船头左右各 38°、最远 155 单位。找人、测绘或抛钩时可转舵照过去，海图保留已测岸线。</p>
+                <p>跟随罗盘上的灯塔方位，进入亮灯的灯塔周围 240 单位，或沿联灯主航道两侧 45 单位内航行，环视范围就会恢复到 155 单位。</p>
+              </section>
               <section><h3>灯光与暗礁</h3><p>暗灯下的礁区看起来和普通海水一样。驶入时画面中央会提示「撞到未知暗礁」和本次船体损失。在同一片礁区只扣一次，驶离后再次进入会再扣。点亮当地灯塔，水面渐亮，浅金色点纹勾出礁区；从两片礁区之间的清水穿过去。简单难度暗灯下触礁扣 5 点，亮灯后触礁扣 3 点。</p><p>船体扣血时，画面四周会出现裂痕，约 2.5 秒后淡出。连续受损会重新计时，仍可照常掌舵。护板完全挡住伤害时不会出现裂痕。</p></section>
               <section><h3>航线外的岛群</h3><p>有些岔道绕过小岛又会汇合，有些只通到湾底。留意入口处的树丛和岩石，按 M 查已测岸线。先手动绕出岛群，回到航线 180 单位内就能重新接入巡航。偏航时补给消耗加倍。</p></section>
+              <section><h3>岛后搜救</h3>
+                <p>首航教学后，在潮门湾、松门峡、蓝瓷海或珍珠浅湾，按 J 从「航线与任务」接下当地搜救。一次查一条，接人前可撤下。初次尝试推荐南帆港的「两面来风」。</p>
+                <p>按 M 找蓝白浮标，靠近到 65 单位内读线索。绕到岛后，和遇险者之间没有岛岸遮挡、距离在 45 单位内，按 E 接人。须留一个空舱，不能用哨或拖艇代接。</p>
+                <p>可循浮标原路返回，也可另找出口。送到灯塔、友岛或正式港，除 300 分和 1 金币外，另得 3–5 金币。每条通报每局完成一次。</p>
+              </section>
               <section><h3>点灯与黑帆前哨</h3><p>西湾以外，海图上 △ 是常驻敌岛，▽ 是临时前哨。点亮本区任一相连航标，两侧海区的临时前哨都会转为中立岸 ∙。靠岸仍会搁浅，扣 2 点船体。常驻敌岛继续戒备。</p><p>进入黑帆泊地或前哨 450 单位内，最多两艘海盗船会绕行开炮。看到红圈后有 2.6 秒驶离，中弹扣 1 点。龟甲护板能挡一发，缠网能让一艘船暂时停航停火。</p><p>黑帆船上的血条有 2 至 4 格。每次被飞鱼击中或相撞，敌船掉 1 格。相撞时邮船也损失 1 点船体，黑帆海峡按难度损失 3、4 或 5 点。敌船只要还活着就会继续追，点灯后也一样。看警报里的泊地距离，超过 725 单位就能让追船返航。</p></section>
               <section><h3>撞岸搁浅</h3><p>撞上中立岸会停船并损失 2 点船体。点「离岸续航」后，向开阔水面转舵。再撞同一处会重新搁浅，再扣 2 点。停泊或被风持续压在原处时不会连续扣血。</p></section>
-              <section><h3>偏航时的海怪</h3><p>外海持续偏航时，留意逼近船身的两道水迹。海怪讨厌顺风，晴天微风也能帮你脱身。沿罗盘箭头持续掌舵，让船头和航迹保持在下风左右 45° 内，连续 2 秒就能甩开它。海怪浮出追船后这招也有效，警报会显示方向和剩余时间。</p><p>水迹出现后的 8 秒内，向航线靠近 40 单位也能让水迹散去。被追击时也可驶回航道，或发动旗鱼快帆拉开距离。被追上会损失 2 点船体。</p></section>
+              <section><h3>偏航时的海怪</h3>
+                <p>外海持续偏航约 6–14 秒，留意水迹或鲸歌。从黎明到黄昏，内湾诸港和东部外海有逐浪鲛，顺风掌舵 2 秒可甩开它。北岸峡湾和南部群岛有听潮鳐，趁水迹还在退出巡航，松舵 2 秒。</p>
+                <p>夜里亮灯会招来逐光乌贼，按 L 熄灯 2 秒。先熄灯再偏航则可能遇见星灯鲸，趁 8 秒鲸歌还在点灯回应 2 秒，它会帮你补绘船边 240 单位的海图。鲸不会撞船。</p>
+                <p>遇到追船的海怪，水迹出现后的 8 秒内向航线靠近 40 单位就能脱身。已经被追击时，可驶回航道、靠快帆拉开距离，或让船头和航迹同时保持在下风左右 45° 内，连续掌舵 2 秒。被追上损失 2 点船体。</p>
+                <p>按 J 在「航海笔记」翻看「海怪手记」。每种首次按习性回应得 1 金币，单独收录。</p>
+                <button type="button" id="whale-sound" hidden>鲸歌音 开</button>
+              </section>
               <section><h3>仪表与航次复盘</h3><p>平稳航行 8 秒会自动收起航速、航迹、耗量等细节，船况和导航保留。遇险、偏航或补给只剩 6 点时自动展开。按 H 切换「自动仪表」和「常显仪表」。</p><p>迷航后可查看本航次的耗粮和船损明细，再点「返回」接受救援。复盘只保留到本航次结束。</p></section>
               <section><h3>常用配装</h3><p>在正式港或登上友岛后，按 B 展开「常用方案」。可选远洋赶路、海上救援、危险海域或自由探索，也可以保存三套自定义装配。缺货、未学或锁定时保留原槽。海上只能查看。</p></section>
               <section><h3>自由掌舵</h3><p>按住方向键或圆舵转向并逐渐加速，在航行画面拖动也能掌舵。↑＋→ 让船头转向东北。普通帆从零持续掌舵 8 秒达到本级推进上限。起步时提速快，随着船速提高，水阻逐渐增大。按住 2 秒约到推进上限的 32%，4 秒约到 61%，6 秒约到 83%。松舵后船会惯性滑行，再以风速的四分之一漂航。重新掌舵会从剩下的速度继续加速。</p><p>开局背包里有 2 件旗鱼快帆。出港前点「背包与装配」（B），在槽一选择快帆，两面会一起装入。同类道具每槽最多装 3 件，旁边的「数量」可以调整。航行时按 Shift+1 发动槽一，按 Shift+2 发动槽二。安装领航仪架后，按 Shift+3 发动槽三。点击槽位按钮也能发动装备。空槽会提示到哪里装配，冷却中的装备会提示还要等几秒。</p><p>在港口或友岛装上「自动巡航」后，距航线 180 单位以内按住 Shift，再按巡航所在槽位的数字键，邮船会自动接入航线，沿船头方向通过弯道和岔口。已选目的地且航路已测通时，会优先驶向标记。按方向键可随时接管。</p><p>快帆将推进速度上限提高到常速的 3 倍，持续 4 秒。按住舵从静止加到这一上限约需 2 秒，从普通全速起约需 1.3 秒。自动巡航也会逐渐加速，手动航行时松舵会减速。每次发动消耗一面，剩余快帆留在原槽。所有快帆共用 8 秒冷却，最后一面用完才腾出槽位。</p><p>P 暂停，M 查海图，J 打开引航台。查阅期间航行暂停，Esc 收起当前窗口或面板。在本页取消暂停，可从原船位继续。游戏会拦截页面收到的刷新、查找和缩放等快捷键。点「全屏游玩」后，游戏会请求键盘锁定，以接收更多组合键。在 Chrome 中长按 Esc 可退出全屏。</p></section>
@@ -430,6 +469,11 @@
               <section><h3>靠岸逛商店</h3><p>驶入正式港，或在友岛按 E 上岸后，打开「商店」。各家经营的船具不同。青帆集与双桅埠也收购本店经营的闲置船具，每件 1 金币。</p><p>每片海图碎片 2 金币。买下后存入背包，在已有小地图的海区靠岸时使用，可随机补绘一块图幅，也可能抽中已经绘过的地方。</p></section>
               <section><h3>航船改装</h3><p>到正式港的「港口整备」查看每张图纸的海域、委托和售卖地点。商店逐页出售本海域的散页，本局买的页数越多，下一页价格越高。海域内有友岛时，船速和领航仪架的当地图页在岛上出售。</p><p>交付本局可接的对应委托并在图页海域靠过正式港，可得该页，先后均可。当地货匣和回旗渔舟也有机会给一页。按 B 查看背包「道具」，点选图纸可查已收和尚缺的海域。每种未齐的图纸占一个道具格，装备槽仍可装船具。集齐来自 3 或 4 片不同海域的图页后会自动安装，腾出道具格。</p><p>每装成一件，同类上限升一级。船体为 12、16、20 点，补给为 36、60、90、120 点，救援舱为 2、3、4 人，装配槽从 2 个增至 3 个。船速共 4 级，1 至 4 级的常速依次为 30、36、42、45 单位/秒。轻帆索具、远洋翼帆、风暴桅索可以任意顺序安装，每集齐一种就升一级。</p><p>防潮粮柜和淡水桶架也可依次在正式港花 6、9 金币加装。购买前需在该图所列的 3 片海域各停靠过一座正式港。升满补给舱还要集齐「远航储粮架」的 4 张图页。</p></section>
               <section><h3>航海笔记</h3><p>按 J 选「航海笔记」，切换海域或点「全部海域」，翻看亲眼遇见的生物。新记录排在最前，点插图可读习性和初见海区。有些生物只在偏航时遇得到，驶离航线前记得留足回程补给。展开「沿途见闻」可读其他记录。首次发现生物后，任一正式港都可领取「海上生灵志」。记录任意 8 种生物后回港交付，获得 5 金币和一件海豚救援哨。</p></section>
+              <section><h3>逆浪试航</h3>
+                <p>取得对应通行许可后，在「航线与任务」接单。霜桥港去裂冰峡，燕尾渡可选黑帆海峡或长雷洋，珊瑚港去碎浪群礁，弦月渡去回风海。一次接一单，点紫色试航提示可查路线或撤单。</p>
+                <p>从指定航口入境。沿白线航行，过紫白测线自动取样。浅测 180、中测 360、深测 540 单位，回出发港分别可得 2、4、6 金币。每片海只按最深一档补差，展开「测浪簿」看成绩。</p>
+                <p>测到一档就可以按 R 掉头，沿原航口退出。先看回港余粮，转向时船还会向前滑。直穿 720 单位照常通航，试航留到下趟。过早折返、走错出口或迷航，可以重新进浪再试。</p>
+              </section>
               <section><h3>航路与补给</h3><p>空舱沿线每 10 秒用 1 点补给，每多载一人加 0.5 点。舱内 4 人用 3 点，若拖艇另载 1 人则用 3.5 点。离航线超过 180 单位时耗量加倍。险海入口逆浪段向内延伸 720 单位。顶浪前进和横向漂移都会按距离额外耗粮。掉头顺浪退回航口时，只有横移会额外耗粮。抵达正式港时会免费修船、补满粮水。旗鱼快帆连同已装配的不足 2 件时，也会免费补至 2 件。靠友岛可买补给，有扳手的岛还能修船。</p></section>
               <section><h3>风与海图</h3><p>罗盘显示当地风速。晴天随机为 2–10，阴天为 11–20，暴雨为 28。罗盘箭头和浪脊凸面指向下风。正顺风满帆时，风速加到基础船速上，正逆风时扣去相同的数值。例如一级船在普通水面遇到阴天风速 16，顺风可达 46，逆风为 14。风向东吹时按住 ↑，船每秒向北走 30、向东漂 16，对地速度为 34。想沿正北走，向西偏舵，看航迹是否回到 000°。</p><p>「船头」是船尖朝向，「航迹」是实际移动方向。船旁的青色箭头提示偏移，橙色表示倒退。转舵或风况突变时，船会带着惯性逐渐接近新的「满帆目标」。自动巡航会迎风修正。「风平浪静」发动后的 15 秒内，本船按当地晴天风速航行，技能槽显示受风读数。</p><p>峡口下暴雨时，靠近后可看到遇浪概率。暗灯下顺风为 25%，横风 40%，逆风 55%。点亮航标可以降低 10 个百分点。你可以继续过峡，也可以靠岸等风。遇浪会损失 6 或 12 点船体，船体耗尽就会沉没。发动「压舱过浪」后在 6 秒内穿过警示峡口，浪击减为 3 或 6 点。长雷洋全年暴雨，回风海有四条风向交替的强风带。</p><p>海图上的实线连接表示亲自穿过的海峡。可在已测水面添加标记并追踪目的地。海图和航标测距按本船的普通航速估时，风、海流和使用快帆都会改变实际航时。</p></section>
               <section><h3>出海与绘图</h3><p>交付「湾口试航」后，在任一正式港点左上角「分区绘图待领取 · 三选一」，即可比较北岸、东海、南岛三份委托。可以和「两路通邮」一起做。解缆时若收到提醒，可点「查看绘图委托」，也可先出航。确认后本局锁定选择。点亮指定航标，回港交付即可获得这份委托的小地图和灯塔引导。其余海域可凭目视航行、靠港和点灯。</p><p>港务所主线共 24 章。裂冰峡、黑帆海峡、碎浪群礁建议补给舱 60 点，长雷洋 90 点，回风海 120 点。舱容低于建议值时，驶入前会暂停并提示断粮危险。点「进入试航」就能尝试，也可以掉头回港升级。</p><p>主线第 8、12、16、20、23 章开放时依次发放通行许可。无证驶入每次损失 12 点船体，船体耗尽就会沉没。拿到许可后仍需防备过峡巨浪。长雷洋即使在港也持续暴雨。</p><p>险海入口有逆浪。提前备足粮水，尽量直行，浪中无法集雨或打捞补给桶。可以在入口探图，穿过逆浪段才算该海区通航。浪中看预计出浪余粮和掉头时间。返航只算到原航口，回港还要另留口粮。按 J 查估算方法。</p><p>第三章「第一条外海邮路」可以另选方向。读完引航员的对话，点「去选邮路」。想先探索，可以在任一正式港补选。选定后邮路固定，到这条邮路的出发港取信，点亮入口灯，在收件港递交首封信就能交章。想返航时，在收件港点「捎上回信」，回出发港交信得 1 金币。</p></section>

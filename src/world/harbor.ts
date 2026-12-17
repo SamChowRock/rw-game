@@ -3,6 +3,8 @@ import { isDifficulty, type Difficulty } from '../game/game.ts';
 import { mailReward, resalePrice } from '../game/islands.ts';
 import { distance, harborReef, portLocation, regions, startPort, westBayLamp } from './atlas.ts';
 import { recordIslandQuest } from './island-quests.ts';
+import { deliverWaves, resetWaveTrial } from './wave-trial.ts';
+import { completeInlet } from './inlet-rescue.ts';
 import { completeVoyageLog, startVoyageLog } from './logbook.ts';
 import { collectFirstLetter } from './post.ts';
 import { collectDispatch } from './outer-chapters.ts';
@@ -145,6 +147,8 @@ export function lose(w:World,reason:string) {
 }
 export function returnToLastPort(w:World) {
   const s=w.ship;
+  if(s.inlet)s.inlet={id:s.inlet.id};
+  resetWaveTrial(w);
   tieUp(w,s.lastPort);
   Object.assign(s,{settlement:null,aboard:0,voyage:voyage()});
 }
@@ -216,7 +220,7 @@ export function arrive(w:World,id:string) {
     s.coins+=mailDeliveryBonus.coins;
     s.voyage.score+=mailDeliveryBonus.score;
   }
-  const delivery=settlePortVoyage(w,id)+dockRequest(w);
+  const delivery=settlePortVoyage(w,id)+dockRequest(w)+deliverWaves(w,id);
   if(mailPort&&s.settlement)s.settlement.mailPort=mailPort;
   delete p.firstSailLesson;
   if(!p.ports.includes(id))p.ports.push(id);
@@ -251,6 +255,7 @@ export function handover(w:World,alreadyLitBeacon?:string,destination=alreadyLit
   const {paid,bonus}=passengerPayment(w,passengers,destination);
   s.voyage.score+=paid*pointsPerPassenger;
   s.coins+=paid*coinsPerPassenger+bonus;
+  completeInlet(w);
   clearPassengers(s);
   s.voyage.delivered+=passengers;s.aboard=0;
   if(passengers>=2)s.voyage.doubleDelivery=true;

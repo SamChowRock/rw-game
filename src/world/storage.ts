@@ -6,7 +6,10 @@ import { harborReef, landAt, portLocation, regions } from './atlas.ts';
 import { harborReefOpen } from './passage-gear.ts';
 import { pirateFire, pirateMaxHp } from './pirates.ts';
 import { lookoutRules } from './encounters.ts';
-import { monsterRules } from './sea-monster.ts';
+import { monsterRules, restoreMonsterNotes } from './sea-monster.ts';
+import { restoreDaylight } from './daylight.ts';
+import { restoreWaveTrial, waveRecordCredit } from './wave-trial.ts';
+import { restoreInlet } from './inlet-rescue.ts';
 import { validDriftwood } from './driftwood.ts';
 import { creditAwards, fit, issueStarterGear, newWorld, passengerCount, returnToLastPort, savePointName, settlePortVoyage, slotCapacity, spareItemCount, stockFastSails } from './harbor.ts';
 import { grappleMarkerMs, netPoint, netRules, passageCatalog, passageFamilies, passageLifetimeMs, stockCargo, type PassageEvent, type PassageState, type Sighting } from './passage-events.ts';
@@ -319,6 +322,8 @@ function parseWorld(raw:string|null):World|null {
     p.blueprints=Array.isArray(p.blueprints)?[...new Set(p.blueprints.filter(isBlueprint))]:[];
     p.aids=[...new Set(p.aids)];
     restoreOutfitPresets(p);
+    restoreDaylight(p);
+    restoreMonsterNotes(p);
     if(p.harborReefCleared!==true)delete p.harborReefCleared;
     if(Array.isArray(p.unfinishedSeas)){
       p.unfinishedSeas=p.visited.filter(id=>unitsPerSupply(id)&&p.unfinishedSeas!.includes(id));
@@ -383,6 +388,8 @@ function parseWorld(raw:string|null):World|null {
     restoreSkillSlots(w);
     const priorLog=voyage.log;
     restoreLogbook(w);
+    restoreInlet(w);
+    restoreWaveTrial(w);
     if(voyage.log&&voyage.log!==priorLog)rebuiltLogs.add(w);
     if(w.ship.phase==='port'&&passengerCount(w.ship)){
       w.ship.message=settlePortVoyage(w,w.ship.lastPort,w.ship.settlement);
@@ -404,6 +411,9 @@ function restoreIslandProgress(island:World,current:World){
   const islandShop=island.progress.shop,islandTime=island.progress.playtime;
   // Like quest rewards, trial coins earned since this snapshot follow the world record.
   island.ship.coins+=current.progress.trials?.filter(id=>!island.progress.trials?.includes(id)).length??0;
+  island.ship.coins+=current.progress.monsterNotes?.filter(note=>note.observed&&
+    !island.progress.monsterNotes?.some(old=>old.kind===note.kind&&old.observed)).length??0;
+  island.ship.coins+=waveRecordCredit(current.progress,island.progress);
   island.progress=structuredClone(current.progress);
   mergePlaytime(island,islandTime);
   if(islandShop.grappleBought)island.progress.shop.grappleBought=true;
@@ -415,6 +425,8 @@ function restoreIslandProgress(island:World,current:World){
   restoreShopPurchases(island,islandShop);
   syncFittings(island);
   restoreSkillSlots(island);
+  restoreInlet(island,true);
+  restoreWaveTrial(island);
   if(rebuiltLogs.has(island)){
     // The first partial report starts after inherited rewards and chart discoveries.
     delete island.ship.voyage.log;

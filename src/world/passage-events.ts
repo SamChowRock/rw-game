@@ -1,4 +1,5 @@
 import { damageHull } from './hull-damage.ts';
+import { canSeeAtSea, daylight } from './daylight.ts';
 import { basicItems, itemGrade, worldItemIds, worldItems, worldGearTuning, type WorldItem } from '../game/campaign.ts';
 import { actionRadius, nearbyCoastDistance, distance, fogAt, harborReef, landAt, originalRaftPoint, reefAt, regions, segmentFraction, segmentsTouch, sight, village } from './atlas.ts';
 import { harborReefOpen } from './passage-gear.ts';
@@ -296,7 +297,7 @@ export function advancePassage(w:World,r:Region,from:Point,dt=0) {
       if(event.net?.hit)s.message='网绳已割开，船可以重新加速了。';
       continue;
     }
-    if(gap<=sight)noteSighting(w,event.kind);
+    if(gap<=sight&&visiblePassage(w,event))noteSighting(w,event.kind);
     if(event.net){
       if(event.net.hit||!touchesNet(event,from,s.point,gap))continue;
       const rules=netRules(r.id);
@@ -348,7 +349,7 @@ export function advancePassage(w:World,r:Region,from:Point,dt=0) {
     if(local.length)event.fragment=pick(state,local);
   }
   if(event.kind==='cargo'||event.kind==='fisher')offsetFind(event,s,r,dx,dy,state);
-  noteSighting(w,event.kind);
+  if(visiblePassage(w,event))noteSighting(w,event.kind);
   state.active.push(event);
   state.remaining=210+roll(state)*120;
 }
@@ -361,13 +362,18 @@ function findRefill(w:World,event:PassageEvent):number|undefined {
   if(space>0)return Math.min(passageCatalog.supplyBarrel.supplies,space);
 }
 
+function visiblePassage(w:World,event:PassageEvent){
+  // Never shorten the warning distance for a net or a moving driftwood pair.
+  return passageCatalog[event.kind].family==='hazard'||canSeeAtSea(w,event.point);
+}
+
 export function passageCue(w:World) {
   const s=w.ship;
   if(s.phase!=='sailing')return;
   let best:{event:PassageEvent;gap:number;ready:boolean;refill:number}|undefined;
   for(const event of s.voyage.passage?.active??[]){
     const gap=passageDistance(event,s.point,s.voyage.ms);
-    if(gap>(event.net?.lookout??sight) || event.expiresAt<=s.voyage.ms)continue;
+    if(gap>(event.net?.lookout??sight) || event.expiresAt<=s.voyage.ms||!visiblePassage(w,event))continue;
     const refill=findRefill(w,event),ready=refill!==undefined && gap<=findRadius;
     const urgent=netApproachSeconds(s,event)!==undefined;
     const otherUrgent=best&&netApproachSeconds(s,best.event)!==undefined;
@@ -432,7 +438,7 @@ export function grappleTarget(w:World) {
   for(const event of v.passage?.active??[]){
     if(event.expiresAt<=v.ms||event.kind!=='mailbag'&&event.kind!=='cargo'&&event.kind!=='supplyBarrel')continue;
     const gap=distance(s.point,event.point);
-    if(gap>grappleRange||best&&gap>=best.gap)continue;
+    if(gap>grappleRange||best&&gap>=best.gap||!visiblePassage(w,event))continue;
     const refill=findRefill(w,event);
     if(refill!==undefined&&ropeReaches(regions[s.region],s.point,event.point))best={event,gap,refill};
   }
@@ -444,7 +450,8 @@ export function useGrapple(w:World):boolean {
   if(s.phase!=='sailing')return false;
   const best=grappleTarget(w);
   if(!state||!best){
-    s.message=grappleRange+' 单位内没有钩绳能直达的可打捞物。';
+    s.message=daylight(w).radius<sight?'视野内没有能直达的打捞物。用船灯照向目标再抛钩。':
+      grappleRange+' 单位内没有钩绳能直达的可打捞物。';
     return false;
   }
   collectFind(w,state,best.event,best.refill);

@@ -1,7 +1,11 @@
 import { regions } from '../world/atlas.ts';
+import { inletSignal, markRadius } from '../world/inlet-rescue.ts';
+import { trialTarget } from '../world/wave-trial.ts';
+import { drawTrialPin, trialCaption } from './wave-trial.ts';
 import { cellSize, chartShowsPlace, destinationRoute } from '../world/survey.ts';
 import type { Point, World } from '../world/types.ts';
 import { chartPlaceName, drawShip, paintWater, placeGlyph } from './chart-ink.ts';
+import { drawInletPin } from './inlet-rescue.ts';
 
 // North-up local inset. Only visit the survey cells overlapping this crop, even
 // when the full ocean contains several thousand explored cells.
@@ -54,6 +58,11 @@ export function createMiniChart(canvas: HTMLCanvasElement, button: HTMLButtonEle
       ctx.fillStyle = place.kind === 'beacon' && progress.lights[place.id] ? '#92521e' : '#174247';
       ctx.fillText(glyph, px, gy);
     }
+    const trial=trialTarget(world);
+    if(trial){
+      drawTrialPin(ctx,trial,project(trial.point),[width/2,height/2],true);
+      names.push(trialCaption(trial));
+    }
     const navigation = destinationRoute(progress, ship), marker = navigation?.marker;
     const target = navigation?.direction ?? (marker?.region === ship.region ? marker.point : null);
     if (target && marker) {
@@ -65,6 +74,12 @@ export function createMiniChart(canvas: HTMLCanvasElement, button: HTMLButtonEle
       ctx.fillStyle = '#90481f';
       ctx.strokeText('⚑', px, py - 4);ctx.fillText('⚑', px, py - 4);
       names.push('目的地 ' + marker.label);
+    }
+    const signal=inletSignal(world);
+    if(signal){
+      const survivor=signal.kind==='survivor';
+      drawInletPin(ctx,project(signal.point),survivor?0:markRadius*scale,survivor);
+      names.push(signal.label);
     }
     ctx.save();
     ctx.translate(width / 2, height / 2);

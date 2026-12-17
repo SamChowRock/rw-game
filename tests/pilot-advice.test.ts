@@ -69,3 +69,25 @@ test('探索回答仅使用已发现地点和当前可见事件，询问不会�
   w.ship.voyage.ms=10001;
   assert.doesNotMatch(pilotAnswer(w,3),/漂流邮袋/);
 });
+
+test('猫引航员按当前搜救线索、夜视范围与海怪出没给提示，隔岸不报遇险者位置',()=>{
+  const w=newWorld('normal'),s=w.ship;
+  w.progress.tutorial=true;
+  w.progress.sunMs=290000;
+  w.progress.visited.push('潮门湾');
+  depart(w);
+  Object.assign(s,{point:[1300,1781],region:'潮门湾'});
+  assert.match(pilotAnswer(w,3),/两面来风.*J/);
+  s.inlet={id:'潮门湾',trail:1};
+  assert.match(pilotAnswer(w,3),/断绳.*往南/);
+  assert.doesNotMatch(pilotAnswer(w,3),/补帆匠/);
+  s.point=[1390,1855];s.heading=Math.atan2(80,-90);
+  assert.match(pilotAnswer(w,3),/补帆匠.*45.*E/);
+  w.progress.lampOff=true;
+  assert.doesNotMatch(pilotAnswer(w,3),/补帆匠/);
+  s.voyage.seaMonster={kind:'whale',phase:'wake',point:[1480,1855],until:8000,initialRouteDistance:310};
+  assert.match(pilotAnswer(w,3),/星灯鲸.*L.*2 秒/);
+  delete s.voyage.seaMonster;
+  delete s.inlet;w.progress.inletRescues=['潮门湾'];
+  assert.match(pilotAnswer(w,3),/夜.*按 L/);
+});

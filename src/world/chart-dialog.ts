@@ -1,6 +1,10 @@
 import { chartPlaceName, drawShip, paintWater, placeGlyph } from '../render/chart-ink.ts';
+import { drawInletPin } from '../render/inlet-rescue.ts';
+import { drawTrialPin, trialCaption } from '../render/wave-trial.ts';
+import { trialTarget } from './wave-trial.ts';
 import { distance, landAt, regions } from './atlas.ts';
 import { button, choices, el, select, write } from './dom.ts';
+import { activeReport, inletSignal, markRadius } from './inlet-rescue.ts';
 import { lampHints } from './lighthouse.ts';
 import { counts, placeName, routeProjection, sailingTime } from './labels.ts';
 import { hostileShore, patrolDispersed } from './pirates.ts';
@@ -131,12 +135,16 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
   function collectCharts(progress: Progress, ship: Ship) {
     const visible = [...new Set([ship.region, ...progress.visited])].filter(id => regions[id]);
     charts = new Map(visible.map(id => [id, chartFor(regions[id], progress,ship.voyage.cleared)]));
-    const cue=requestCue(getWorld());
-    if(cue?.point&&cue.radius){
-      const [x,y]=cue.point,r=cue.radius,b=charts.get(ship.region)!.bounds;
+    const cue=requestCue(getWorld()),signal=inletSignal(getWorld());
+    function include([x,y]:Point,r:number){
+      const b=charts.get(ship.region)!.bounds;
       b[0]=Math.min(b[0],x-r);b[1]=Math.min(b[1],y-r);
       b[2]=Math.max(b[2],x+r);b[3]=Math.max(b[3],y+r);
     }
+    if(cue?.point&&cue.radius)include(cue.point,cue.radius);
+    if(signal)include(signal.point,markRadius);
+    const trial=trialTarget(getWorld());
+    if(trial)include(trial.point,64);
     worldBounds = [Infinity, Infinity, -Infinity, -Infinity];
     for (const chart of charts.values()) {
       const [left, top, right, bottom] = chart.bounds;
@@ -204,6 +212,14 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
     const { progress, ship } = world;
     const chart = charts.get(chartId)!;
     paintWater(context, chart, view.origin, view.scale, progress, true,ship.voyage.cleared);
+    const occupied: Bounds[] = [];
+    const trial=ship.region===chartId?trialTarget(world):undefined;
+    if(trial){
+      const [sx,sy]=view.project(ship.point);
+      const title=drawTrialPin(context,trial,view.project(trial.point),[sx,sy]);
+      if(title)occupied.push([title[0]-52,title[1]-12,title[0]+52,title[1]+12]);
+      occupied.push([sx-10,sy-10,sx+10,sy+10]);
+    }
     context.textBaseline = 'middle';
     context.textAlign = 'center';
     const positions = chart.places.map(place => ({ place, point: view.project(place.point) }));
@@ -218,7 +234,6 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
       context.fillText(symbol, ...point);
     }
     const [width, height] = size();
-    const occupied: Bounds[] = [];
     context.textAlign = 'left';
     for (const { place, point: [x, y] } of positions) {
       if (!['port', 'island', 'exit', 'beacon', 'seamark'].includes(place.kind) || x < 0 || x > width || y < 0 || y > height) continue;
@@ -226,10 +241,13 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
       context.font = '500 12px system-ui, "PingFang SC", sans-serif';
       const textWidth = context.measureText(label).width;
       const left = x + textWidth + 13 < width ? x + 11 : x - textWidth - 11;
-      const box: Bounds = [left, y - 6, left + textWidth, y + 6];
-      if (occupied.some(([a, b, c, d]) => box[0] < c && box[1] < d && box[2] > a && box[3] > b)) continue;
-      occupied.push(box);
-      chartText(context, label, [left, y]);
+      for(const row of trial?[y,y-18,y+18]:[y]){
+        const box: Bounds = [left, row - 6, left + textWidth, row + 6];
+        if (occupied.some(([a, b, c, d]) => box[0] < c && box[1] < d && box[2] > a && box[3] > b)) continue;
+        occupied.push(box);
+        chartText(context, label, [left, row]);
+        break;
+      }
     }
     for (const marker of progress.markers) {
       if (marker.region !== chartId) continue;
@@ -266,6 +284,16 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
         context.beginPath();context.moveTo(x-5,y-5);context.lineTo(x+5,y+5);
         context.moveTo(x+5,y-5);context.lineTo(x-5,y+5);context.stroke();
         chartText(context,cue.title,[x+8,y-r-4]);
+        context.restore();
+      }
+      const signal=inletSignal(world);
+      if(signal){
+        const [x,y]=view.project(signal.point),survivor=signal.kind==='survivor';
+        const radius=survivor?0:markRadius*view.scale;
+        drawInletPin(context,[x,y],radius,survivor);
+        context.save();context.textAlign='center';
+        const offset=radius>48?16:radius+16;
+        chartText(context,signal.label,[x,y<offset+8?y+offset:y-offset],true);
         context.restore();
       }
       drawShip(context, view.project(ship.point), ship.heading);
@@ -310,6 +338,12 @@ export function createChartDialog(getWorld: () => World, onEdit: () => void, onC
     if(!message&&!selection&&!overview&&chartId===ship.region){
       const cue=requestCue(getWorld());
       if(cue?.stage==='search'||cue?.stage==='target')detail=cue.title+' · '+cue.detail;
+      const signal=inletSignal(world),job=ship.inlet;
+      const clue=job?.id===ship.region&&!job.aboard?activeReport(world)?.marks[(job.trail??0)-1]?.clue:undefined;
+      const search=signal?.label??clue;
+      if(search)detail='岛后搜救 · '+search+(detail!==prompt?'　'+detail:'');
+      const trial=trialTarget(world);
+      if(trial)detail=trialCaption(trial)+(detail!==prompt?'　'+detail:'');
     }
     const berth = overview ? undefined : selection?.place;
     const active = !!marker && marker.id === progress.destination;

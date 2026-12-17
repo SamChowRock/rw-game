@@ -10,13 +10,18 @@ import { gateTide, linkedTrunks, litTideGate, moonWidth } from '../world/lightho
 import { equippedSail, festivals } from '../world/shipping.ts';
 import { passingShips } from '../world/traffic.ts';
 import { drawSeaOrders } from './sea-orders.ts';
+import { drawInletRescue } from './inlet-rescue.ts';
+import { trialTarget } from '../world/wave-trial.ts';
+import { drawTrialGuide, drawWaveLine } from './wave-trial.ts';
+import { daylight, canSeeAtSea, lightReach } from '../world/daylight.ts';
+import { drawBowLight, drawLighthouse, drawNightWater, navigationLight, visibleWater } from './night-sea.ts';
 import { drawWildlife } from './wildlife.ts';
 import { shipLimit } from '../world/ship-upgrades.ts';
 import { missingChartQuest } from '../world/quests.ts';
 import { reefBeacon } from '../world/passage-gear.ts';
 import { enemyRange, lookoutRules, batteryShot, shellRadius } from '../world/encounters.ts';
 import { hostileShore, pirateFire, pirateHp, pirateMaxHp } from '../world/pirates.ts';
-import { activeSeaMonster } from '../world/sea-monster.ts';
+import { drawSeaMonster } from './sea-monster.ts';
 import { findPage, hazardRadius, netRadius, passageCatalog, passageDistance, trappedNet, type DepartingFisher, type PassageEvent, type PassageKind } from '../world/passage-events.ts';
 import { driftwoodPositions, woodRadius } from '../world/driftwood.ts';
 import { sightedHarborReef } from '../world/passage-gear.ts';
@@ -30,6 +35,7 @@ import type { Place, Point, Region, Ship, World } from '../world/types.ts';
 type Pen = CanvasRenderingContext2D;
 type View = {x:number; y:number; width:number; height:number};
 type Weather = ReturnType<typeof windFor>;
+type Sky = ReturnType<typeof daylight>;
 const tau = Math.PI * 2;
 const waters:Record<string,string> = {
   '西湾':'#286665','内湾诸港':'#236660','北岸峡湾':'#355f68','东部外海':'#255162','南部群岛':'#287870',
@@ -112,7 +118,7 @@ function regionGeometry(r:Region){
   if(!data){data=coastData(r);geometries.set(r,data);}
   return data;
 }
-function coastline(c:Pen,r:Region,v:View,w:World){
+function coastline(c:Pen,r:Region,v:View,w:World,sky:Sky){
   const data=regionGeometry(r);
   for(const land of data.land){
     if(!intersects(v,land.left-16,land.top-16,land.right+16,land.bottom+16))continue;
@@ -136,6 +142,11 @@ function coastline(c:Pen,r:Region,v:View,w:World){
     c.strokeStyle='#3c66534f';c.lineWidth=1;c.stroke();
     for(const p of land.details){
       if(intersects(v,p[0]-18,p[1]-18,p[0]+18,p[1]+18))drawHeadland(c,r.group,p);
+    }
+    if(sky.darkness){
+      c.globalAlpha=sky.darkness*.63;
+      c.fillStyle='#101737';c.fill(land.path);
+      c.strokeStyle='#adecff';c.lineWidth=2;c.stroke(land.path);
     }
     c.restore();
   }
@@ -167,7 +178,7 @@ function routes(v:View,r:Region){
   }
   return path;
 }
-function knownWater(w:World,r:Region,v:View){
+function knownWater(w:World,r:Region,v:View,view:Path2D){
   const path=new Path2D(),cells=w.progress.charts[r.id]?.cells;
   if(cells){
     const lastX=Math.floor(Math.min(r.width-.001,v.x+v.width)/cellSize);
@@ -177,7 +188,7 @@ function knownWater(w:World,r:Region,v:View){
         if(cells[x+','+y])path.rect(x*cellSize,y*cellSize,cellSize,cellSize);
     }
   }
-  path.moveTo(w.ship.point[0]+sight,w.ship.point[1]);path.arc(...w.ship.point,sight,0,tau);
+  path.addPath(view);
   return path;
 }
 
@@ -205,7 +216,7 @@ function lantern(c:Pen,x:number,y:number){
   c.fillStyle='#344d49';c.fillRect(-3.5,-22,7,5);c.fillStyle='#f9dd87';c.fillRect(-2,-21,4,3);
   polygon(c,[[-5,-22],[0,-26],[5,-22]],'#a85f46');c.restore();
 }
-function quay(c:Pen,r:Region,place:Place,festival?:string){
+function quay(c:Pen,r:Region,place:Place,darkness:number,festival?:string){
   const coast=r.land.find(l=>l.id===place.id)?.polygon;
   if(!coast)return;
   // The first edge follows the actual quay, including west/east facing ports.
@@ -221,6 +232,12 @@ function quay(c:Pen,r:Region,place:Place,festival?:string){
   cottage(c,cx-9,cy+2,1.05);cottage(c,cx+9,cy-7,.8);
   if(place.kind==='port'||place.address==='tower')lantern(c,cx*.56+6,cy*.56+3);
   if(place.kind==='port')cottage(c,cx+4,cy+11,.65);
+  if(darkness&&(place.kind==='port'||place.kind==='island')){
+    navigationLight(c,cx-13,cy+3,darkness);
+    navigationLight(c,cx+6,cy-7,darkness);
+    if(place.kind==='port'||place.address==='tower')navigationLight(c,cx*.56+6,cy*.56-16.5,darkness,'#ffcf68',1.8);
+    if(place.kind==='port')navigationLight(c,cx+1,cy+11,darkness);
+  }
   if(festival){
     // Suspend the regatta flags above the cottages, away from the berth.
     const y=cy-22;
@@ -239,14 +256,14 @@ function label(c:Pen,text:string,x:number,y:number,scale:number){
   c.fillStyle='#143d42e8';c.beginPath();c.roundRect(-half,-9,half*2,18,3);c.fill();
   c.fillStyle='#f1edd4';c.fillText(text,0,0);c.restore();
 }
-function site(c:Pen,w:World,r:Region,p:Place,scale:number,rescueTarget:Place|undefined,keeper:Place|undefined){
+function site(c:Pen,w:World,r:Region,p:Place,scale:number,rescueTarget:Place|undefined,keeper:Place|undefined,darkness:number){
   const s=w.ship;
   c.save();c.translate(...p.point);
   let offset=19,caption=placeName(p,r,w.progress);
   switch(p.kind){
     case 'island':case 'port':case 'pirate':case 'fort':{
       const festival=p.kind==='port'?festivals(w.progress).find(f=>f.group===r.group&&f.open):undefined;
-      quay(c,r,p,festival?.color);
+      quay(c,r,p,darkness,festival?.color);
       if(p.kind==='island')flag(c,'友');
       if(p.kind==='pirate'||p.kind==='fort'){
         if(hostileShore(w,p)){
@@ -279,6 +296,7 @@ function site(c:Pen,w:World,r:Region,p:Place,scale:number,rescueTarget:Place|und
       if(lit){ring(c,0,0,15,'#ffe6a126',1,true);c.fillStyle=col;c.fill(diamond);}
       else{c.fillStyle='#204e59';c.fill(diamond);}
       c.lineWidth=2;c.strokeStyle=col;c.stroke(diamond);
+      if(lit)navigationLight(c,0,0,darkness,'#ffca68',2.5);
       if(p===westBayLamp&&s.voyage.keeper?.stage==='atLamp'){
         const seconds=(s.voyage.ms-s.voyage.keeper.since)/1000;
         if(seconds>=0&&seconds<2){
@@ -333,7 +351,7 @@ function gatePost(c:Pen,p:Point,cap:string) {
   line(c,[[0,-2],[0,-4]],'#ffeaca',2.8);
   polygon(c,[[-3,-8],[0,-13],[3,-8]],cap);c.restore();
 }
-function drawLinkedLights(c:Pen,w:World,r:Region,seconds:number){
+function drawLinkedLights(c:Pen,w:World,r:Region,seconds:number,sky:Sky){
   const trunks=linkedTrunks(r,w.progress.lights);
   for(const [index,trunk] of trunks.entries()){
     const lamp=r.places.find(p=>p.kind==='beacon'&&p.id===trunk.id);
@@ -346,10 +364,11 @@ function drawLinkedLights(c:Pen,w:World,r:Region,seconds:number){
       for(let d=32+Math.ceil((travelled-32)/64)*64;d<travelled+length;d+=64){
         const t=(d-travelled)/length;
         const point:Point=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
-        if(distance(w.ship.point,point)>sight)continue;
+        if(!canSeeAtSea(w,point,sky))continue;
         const bright=Math.cos(seconds*3-d/64)>0;
         ring(c,...point,bright?7:4,bright?'#ffe4a54d':'#a4dfc336',1,true);
         ring(c,...point,2.4,bright?'#ffedb4':'#9ac9b6',1,true);
+        navigationLight(c,...point,sky.darkness,bright?'#ffcf7e':'#8de9db',bright?1.35:1);
       }
       travelled+=length;
     }
@@ -364,13 +383,13 @@ function lampBeam(c:Pen,origin:Point,target:Point,seconds:number,color:string){
   glow.addColorStop(0,color+'80');glow.addColorStop(.7,color+'32');glow.addColorStop(1,color+'00');
   c.fillStyle=glow;c.beginPath();c.moveTo(0,0);c.arc(0,0,reach,-.095,.095);c.closePath();c.fill();c.restore();
 }
-function drawLampWaters(c:Pen,w:World,r:Region,scale:number,seconds:number){
+function drawLampWaters(c:Pen,w:World,r:Region,scale:number,seconds:number,view:Path2D){
   const {ship:s,progress:p}=w,gate=litTideGate(r,p.lights),stars=r.starFix,moon=r.moonStream;
   const showGate=gate&&withinLane(s.point,gate.lane,sight+50);
   const showStars=stars&&p.lights['望星灯']&&[...stars.buoys,stars.boat].some(b=>distance(s.point,b.point)<sight+50);
   const showMoon=moon&&p.lights['月轮灯']&&moon.lane.some(q=>distance(s.point,q)<sight+50);
   if(!showGate&&!showStars&&!showMoon)return;
-  c.save();c.beginPath();c.arc(...s.point,sight,0,tau);c.clip();
+  c.save();c.clip(view);
   // Keep labels fully inside sight. The surrounding water and light can fade at the edge.
   const canLabel=(p:Point)=>distance(s.point,p)<sight-45/scale;
   if(showGate){
@@ -445,8 +464,9 @@ function drawLampWaters(c:Pen,w:World,r:Region,scale:number,seconds:number){
   c.restore();
 }
 
-function drawShipping(c:Pen,w:World,seconds:number){
+function drawShipping(c:Pen,w:World,seconds:number,sky:Sky){
   for(const {kind,point,heading,opacity} of passingShips(w,seconds)){
+    if(!canSeeAtSea(w,point,sky))continue;
     const mail=kind==='mail';
     c.save();c.translate(...point);c.rotate(heading);c.globalAlpha*=opacity*.9;
     if(mail)c.scale(.82,.82);
@@ -468,6 +488,7 @@ function drawShipping(c:Pen,w:World,seconds:number){
       polygon(c,[[3,-8],[10,0],[3,4]],'#df9764');
       line(c,[[3,-5],[7,-3]],'#ffe5ac',1.2);
     }
+    navigationLight(c,7,0,sky.darkness);
     c.restore();
   }
 }
@@ -652,39 +673,6 @@ function passageSite(c:Pen,kind:PassageKind,point:Point,scale:number,seconds:num
   label(c,page?page+' · 图页':info.name,0,info.family==='hazard'?hazardRadius+12/scale:14+10/scale,scale);
   c.restore();
 }
-function drawSeaMonster(c:Pen,s:Ship,scale:number,seconds:number){
-  const monster=activeSeaMonster(s);
-  if(!monster)return;
-  const [x,y]=monster.point,chasing=monster.phase==='chase';
-  const swing=3*Math.sin(seconds*(chasing?7:4));
-  const angle=Math.atan2(s.point[1]-y,s.point[0]-x);
-  c.save();c.translate(x,y);c.rotate(angle);
-  c.fillStyle='#102e39a8';c.beginPath();c.ellipse(-10,0,19,6,0,0,tau);c.fill();
-  for(const side of [-1,1]){
-    const spread=side*(chasing?13:10);
-    line(c,[[3,side*2],[-6,side*5],[-18,spread],[-32,spread+swing]],'#a6ded5',2);
-    line(c,[[-10,side*8],[-20,spread+side*4],[-26,spread+side*5]],'#e4f2db',1.3);
-  }
-  if(chasing){
-    // The snout is the contact point. The swimming body trails away from the ship.
-    c.beginPath();c.moveTo(3,0);
-    c.bezierCurveTo(1,-7,-8,-8,-14,-4);
-    c.bezierCurveTo(-20,1+swing,-24,2+swing,-32,swing-2);
-    c.bezierCurveTo(-23,9+swing,-15,4,-11,4);
-    c.bezierCurveTo(-5,8,1,6,3,0);c.closePath();
-    c.fillStyle='#263e46';c.fill();c.strokeStyle='#8caea2';c.lineWidth=1;c.stroke();
-    for(const [at,size] of [[-8,6],[-14,5],[-20,3]]){
-      polygon(c,[[at+3,-2],[at-4,-2-size],[at-3,0]],'#d9ab70');
-    }
-    for(const side of [-1,1])ring(c,-1,side*2.4,1.3,'#ffe29a',1,true);
-  }else{
-    ring(c,-12,swing*.4,3.4,'#bedcd3',1);
-    ring(c,-23,swing,1.8,'#f2d8a1',1);
-  }
-  c.restore();
-  const belowWake=13+Math.max(0,-Math.sin(angle))*32;
-  label(c,chasing?'追击海怪':'逼近的水迹',x,y+belowWake+10/scale,scale);
-}
 function drawSplash(c:Pen,[x,y]:Point,radius:number,spread:number){
   c.save();c.globalAlpha*=1-spread;
   ring(c,x,y,radius*(.55+spread*1.3),'#e6f7eb',2);
@@ -763,7 +751,7 @@ function drawTackGuides(c:Pen,s:Ship,wind:Weather){
   }
   c.restore();
 }
-function actionEffects(c:Pen,w:World,wind:Weather){
+function actionEffects(c:Pen,w:World,wind:Weather,sky:Sky){
   const s=w.ship,[x,y]=s.point,now=s.voyage.ms,contact=s.contact;
   drawTackGuides(c,s,wind);
   if(contact){
@@ -842,6 +830,13 @@ function actionEffects(c:Pen,w:World,wind:Weather){
   if(s.shield||s.charge||(s.phase==='sailing'&&s.anchorUntil>now))ring(c,0,0,20,s.charge?'#fbd47c':'#abe6d4',1.6);
   if(s.escort)polygon(c,[[-14,13],[-18,17],[-24,16],[-19,13],[-20,11]],'#8fcacb');
   c.restore();hull(c,x,y,s.heading,false,equippedSail(w.progress));
+  if(sky.darkness){
+    c.save();c.translate(x,y);c.rotate(s.heading);
+    navigationLight(c,-9,-4,sky.darkness,'#fd7153',.76);
+    navigationLight(c,-9,4,sky.darkness,'#53ffee',.76);
+    if(sky.lamp)navigationLight(c,14,0,sky.darkness,'#ffca5c',1.55);
+    c.restore();
+  }
   drawPirateShells(c,s);
 }
 
@@ -975,6 +970,7 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
     if(chart.height!==Math.round(height*dpr))chart.height=Math.round(height*dpr);
     const scale=Math.min(width/360,height/400,2.2);
     const s=w.ship,r=regions[s.region],wind=windFor(w);
+    const sky=daylight(w),view=visibleWater(s,sky);
     const now=(s.voyage.ms+s.berthMs)/1000,seconds=reduced.matches?0:now;
     if(s.voyage!==lastVoyage||now<waveTime){
       swellOrigin[0]=swellOrigin[1]=0;
@@ -1005,18 +1001,25 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
     const vignette=c.createRadialGradient(...s.point,60,...s.point,Math.max(v.width,v.height)*.65);
     vignette.addColorStop(0,'#d7eabe06');vignette.addColorStop(1,'#06272d66');
     c.fillStyle=vignette;c.fillRect(v.x,v.y,v.width,v.height);
+    drawNightWater(c,v,sky,wind,seconds);
+    const trial=trialTarget(w);
+    if(trial?.kind==='line')drawWaveLine(c,trial,s.point,seconds,sky.darkness);
+    const mapped=knownWater(w,r,v,view);
     c.save();c.beginPath();c.rect(0,0,r.width,r.height);c.clip();
     const guided=!missingChartQuest(w.progress,r.id),path=guided?routes(v,r):null;
+    c.globalAlpha=1-sky.darkness*.25;
     if(path){c.lineWidth=1.3;c.strokeStyle='#bdcdb393';c.setLineDash([5,7]);c.stroke(path);c.setLineDash([]);}
-    c.save();c.clip(knownWater(w,r,v));
+    c.save();c.clip(mapped);
     if(path){c.lineWidth=1.8;c.strokeStyle='#b9dec6';c.stroke(path);}
-    coastline(c,r,v,w);
+    c.globalAlpha=1;
+    coastline(c,r,v,w,sky);
     paintReefWaters(c,r,w.progress,s.voyage.cleared,scale,true);
     c.restore();
+    c.globalAlpha=1;
     drawSounding(c,s,r,scale);
     c.restore();
     // Keep the actual outer bank distinct from the open navigable passages.
-    c.save();c.clip(knownWater(w,r,v));
+    c.save();c.clip(mapped);
     const gate=litTideGate(r,w.progress.lights),mouths=gate?[...r.exits,gate.mouth]:r.exits;
     for(const [cx,cy,angle,span] of [[0,0,0,r.width],[r.width,0,Math.PI/2,r.height],
       [r.width,r.height,Math.PI,r.width],[0,r.height,-Math.PI/2,r.height]]){
@@ -1033,38 +1036,56 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
       c.fillStyle=grasses[r.group]??'#8e9875';c.fillRect(0,-sight-48,span,sight+48);
       c.fillStyle='#b7b58f';c.fillRect(0,-7,span,7);
       c.fillStyle='#e0cca1';c.fillRect(0,-2,span,2);
-      c.fillStyle='#a0d5b738';c.fillRect(0,0,span,6);c.restore();
+      c.fillStyle='#a0d5b738';c.fillRect(0,0,span,6);
+      if(sky.darkness){
+        c.globalAlpha=.62*sky.darkness;c.fillStyle='#101737';c.fillRect(0,-sight-48,span,sight+48);
+      }
+      c.restore();
     }
     c.restore();
-    drawLinkedLights(c,w,r,seconds);
-    drawShipping(c,w,seconds);
-    drawLampWaters(c,w,r,scale,seconds);
-    c.setLineDash([2,6]);ring(c,...s.point,sight,'#d9ead78f',.9);c.setLineDash([]);
+    const known=w.progress.charts[r.id]?.places??[];
+    if(sky.darkness)for(const p of r.places){
+      if(p.kind!=='beacon'||!w.progress.lights[p.id])continue;
+      const [x,y]=p.point;
+      if(intersects(v,x-lightReach,y-lightReach,x+lightReach,y+lightReach)&&(known.includes(p.id)||canSeeAtSea(w,p.point,sky)))
+        drawLighthouse(c,x,y,sky.darkness,seconds);
+    }
+    drawBowLight(c,s,sky,view);
+    if(trial)drawTrialGuide(c,trial,s.point,scale,seconds);
+    drawLinkedLights(c,w,r,seconds,sky);
+    drawShipping(c,w,seconds,sky);
+    drawLampWaters(c,w,r,scale,seconds,view);
     if(sightedHarborReef(w)!==undefined)label(c,'封港礁',...harborReef.point,scale);
-    const known=w.progress.charts[r.id]?.places??[],rescueTarget=nearbyRaft(w),keeper=keeperRaft(w);
+    const rescueTarget=nearbyRaft(w),keeper=keeperRaft(w);
     for(const p of r.places){
       if(p.kind==='reef'||p.kind==='seamark'||isRescuedRaft(w.progress,p))continue;
       const [x,y]=p.point;
-      const remembered=known.includes(p.id)&&(guided||p.kind!=='beacon');
-      const margin=p.kind==='pirate'||p.kind==='fort'?enemyRange(p.id):100;
-      if(intersects(v,x-margin,y-margin,x+margin,y+margin)&&(remembered||distance(s.point,p.point)<=sight))site(c,w,r,p,scale,rescueTarget,keeper);
+      const remembered=known.includes(p.id)&&(guided||p.kind!=='beacon'||sky.darkness&&w.progress.lights[p.id]);
+      const enemy=p.kind==='pirate'||p.kind==='fort',margin=enemy?enemyRange(p.id):100;
+      if(!intersects(v,x-margin,y-margin,x+margin,y+margin))continue;
+      const visible=canSeeAtSea(w,p.point,sky);
+      if(!remembered&&!visible&&!(enemy&&distance(s.point,p.point)<=sight))continue;
+      if(sky.darkness&&p.kind==='raft'&&!visible)ring(c,x,y,5,'#ffe6bd85',1);
+      else site(c,w,r,p,scale,rescueTarget,keeper,sky.darkness);
     }
     for(const event of s.voyage.passage?.active??[]){
       if(passageDistance(event,s.point,s.voyage.ms)>(event.net?.lookout??sight))continue;
+      if(passageCatalog[event.kind].family!=='hazard'&&!canSeeAtSea(w,event.point,sky))continue;
       if(event.kind==='net'&&event.net)drawFishingNet(c,s,event,scale,seconds);
       else if(event.drift)drawDriftwood(c,s,event,scale,seconds);
       else passageSite(c,event.kind,event.point,scale,seconds,undefined,findPage(w,event));
     }
     for(const boat of s.voyage.passage?.departingFishers??[]){
       const gap=distance(s.point,boat.point);
-      if(gap>=sight)continue;
+      if(gap>=sight||!canSeeAtSea(w,boat.point,sky))continue;
       c.save();c.globalAlpha*=Math.min(1,(sight-gap)/20);
       passageSite(c,'fisher',boat.point,scale,seconds,boat.direction);
       c.restore();
     }
     drawSeaOrders(c,w,scale,seconds);
+    drawInletRescue(c,w,scale,seconds);
     drawSeaMonster(c,s,scale,seconds);
-    guidance(c,w,scale);actionEffects(c,w,wind);drawGrapple(c,s);
+    guidance(c,w,scale);actionEffects(c,w,wind,sky);drawGrapple(c,s);
   }
   return draw;
 }

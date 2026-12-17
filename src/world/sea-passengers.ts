@@ -1,5 +1,6 @@
 import { distance, fogAt, harborReef, isShipwright, openWater, reefAt, regions, routeDistance, village } from './atlas.ts';
 import { hostileShore } from './pirates.ts';
+import { inletBonus } from './inlet-rescue.ts';
 import { enemyRange } from './encounters.ts';
 import { bearingDegrees, compassName } from './labels.ts';
 import { harborReefOpen } from './passage-gear.ts';
@@ -176,7 +177,7 @@ export function passengerPayment(w:World,count:number,destination?:string){
   const paid=Math.max(0,count-(data?.ferry??0));
   const merchants=destination?data?.riders?.filter(person=>person.port===destination).length??0:0;
   const keeper=data?.job?.kind==='keeper'&&data.job.lamp===destination;
-  return {paid,bonus:3*(merchants+Number(keeper))};
+  return {paid,bonus:3*(merchants+Number(keeper))+inletBonus(w)};
 }
 
 export function clearPassengers(s:Ship){

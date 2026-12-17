@@ -5,7 +5,7 @@ import { cruisingSpeed, towingSpeed } from './ship-upgrades.ts';
 import type { Ship, World } from './types.ts';
 
 type Band=NonNullable<ReturnType<typeof headSea>>;
-const provisionRate=(s:Ship,offCourse=false)=>{
+export const provisionRate=(s:Ship,offCourse=false)=>{
   const crew=s.phase==='port'?s.voyage.requests?.ferry??0:s.aboard+Number(!!s.voyage.towedSurvivor);
   return supplyRate(crew,offCourse)/10;
 };

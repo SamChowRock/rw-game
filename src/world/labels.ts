@@ -29,7 +29,7 @@ export const gearEffects:Record<Gear,string>={
   breaker:'清除前方一片已点灯测绘或刚探出的暗礁，本航次有效。可永久清开浪齿埠入口的封港礁。',
   sailfish:'每槽最多装三面，每次消耗一面。发动后 '+fastSail.duration/1000+' 秒内，推进速度上限升为本船常速的 '+fastSail.multiplier+' 倍。持续掌舵或保持巡航会逐渐加速，从静止约需 2 秒加满。手动航行时松舵会减速。',
   turtle:'展开护板，抵挡下一次岸炮、海盗炮击或触礁的伤害。双帆灯首次校灯时要靠它护住船底。',
-  dolphin:'见到遇险者后可扩大下一次救援的范围。按 E 接起视野内最近的一人。',
+  dolphin:'看到橙色救生圈后吹哨，再按 E 接起视野内最近的一人。岛后搜救需要靠近接人。',
   ray:'下一盏暗灯的发信绿区两侧各加 '+worldGearTuning.signalWindowBonus/1000+' 秒，点亮时额外获得 150 分。帆羽灯首次点亮需要蓄能。',
   windlass:'抵消风力 '+worldGearTuning.windlassDuration/1000+' 秒。海流和惯性仍会带动船，掌舵可转向和加速。',
   flyingfish:'沿船头发射鱼群，每轮三尾，每次命中削减海盗船一点耐久。一舱共三轮，轮间装填 8 秒。',

@@ -1,0 +1,30 @@
+#sun-watch{--sky:#ffdc8c;display:flex;align-items:center;gap:7px;color:var(--sky);font-size:12px;line-height:1.2;white-space:nowrap}
+#sun-watch i{display:block;position:relative;width:14px;height:14px;border-radius:50%;background:currentColor;box-shadow:0 0 9px #ffdc8c66}
+#sun-watch span{font-size:11px;font-variant-numeric:tabular-nums;color:#deeade}
+[data-period=dusk] #sun-watch,[data-period=dawn] #sun-watch{--sky:#ffbc88}
+:is([data-period=dusk],[data-period=dawn]) #sun-watch i{height:8px;margin-bottom:2px;border-radius:12px 12px 0 0}
+:is([data-period=dusk],[data-period=dawn]) #sun-watch i::after{content:'';position:absolute;left:-2px;bottom:-3px;width:18px;height:1px;background:currentColor}
+[data-period=night] #sun-watch{--sky:#c9e6ff}
+[data-period=night] #sun-watch i{background:none;box-shadow:inset 5px -2px currentColor;transform:rotate(-20deg)}
+.map[data-period=night] .stage-header,.map[data-period=night] .scene-bar{background:#0c2538f7;border-color:#58738a}
+.map[data-period=night] #wind-compass,.map[data-period=night] #departure-weather{background:linear-gradient(145deg,#142f44f7,#102a3ef2);border-color:#6e8f9f}
+.map[data-period=night] .postcard{background-color:#193763;background-blend-mode:normal,luminosity;filter:brightness(.77) saturate(1.15)}
+.map[data-period=night] .postcard::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,#0f204bd4,#12295240 40%,#0b253899),radial-gradient(ellipse at 31% 69%,#ffc56452,transparent 28%)}
+.map:is([data-period=dusk],[data-period=dawn]) .postcard::after{content:'';position:absolute;inset:0;background:linear-gradient(0deg,#10274e99,transparent 38%,#ffad5e59 65%,#553e6f8c)}
+#watch-berth{display:flex;align-items:center;gap:6px;border-top:1px solid #badaa536;margin-top:8px;padding-top:8px;font-size:12px;color:#d5ece9}
+#wait-light,#bow-lamp{padding:5px 9px;background:#173547;color:#ffdf9c;border-color:#bea678;white-space:nowrap;font-size:12px}
+#wait-light{margin-left:auto}
+#wait-light:hover,#bow-lamp:hover{background:#235368}
+#night-pilot{display:grid;justify-items:center;gap:3px;width:100%;padding-top:6px;margin-top:4px;border-top:1px solid #badaa54f;color:#d5eaff}
+#night-bearing{color:#ffe3ab}#night-bearing:empty{display:none}
+#bow-lamp{margin-top:2px;min-width:78px;min-height:30px}
+#bow-lamp[aria-pressed=true]{background:#ffda8e;color:#253740}
+#bow-lamp[aria-pressed=true]:hover{background:#ffe6b4}
+@media(max-width:1180px){
+  #sun-watch{display:grid;grid-template-columns:auto auto;gap:2px 5px;justify-content:center}
+  #watch-countdown{grid-column:1/-1}
+  #sun-watch i{justify-self:end}
+}
+@media(max-width:1020px){
+  #watch-countdown{display:none}
+}

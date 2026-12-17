@@ -1,0 +1,13 @@
+#inlet-cue{
+  max-width:min(27em,32vw);line-height:1.55;text-align:left;white-space:pre-line;
+  border-color:#7fc8d3;background:#133c47f5;color:#c5f5ff
+}
+#inlet-cue::before{content:'◈';margin-right:6px;color:#8cdeef}
+#inlet-cue:hover{background:#1c5161}
+#inlet-cue.ready{border-color:#ffdc92;background:#f8c46a;color:#203836;font-weight:700}
+#inlet-cue.ready::before{color:#ab481c}
+#inlet-cue.ready:hover{background:#ffda92}
+#inlet-desk{background:#e6f2f1;border-color:#a6c6c6;border-left:4px solid #2c8797}
+#inlet-desk .rescue-count{float:right;font-size:12px;color:#246572;line-height:24px}
+#inlet-desk .inlet-terms{font-size:12px;color:#365b56}
+#inlet-action{margin-top:7px}

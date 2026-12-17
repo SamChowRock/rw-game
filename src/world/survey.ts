@@ -2,6 +2,8 @@ import { entryInset, hasSailed, headSeaCost, headSeaDepth, headSeaProgress, unit
 import {actionRadius,bearing,distance,dockRadius,harborReef,landAt,regions,routeRadius,segmentFraction,sight,village} from './atlas.ts';
 import {harborReefOpen} from './passage-gear.ts';
 import {isInletCoast} from './inlets.ts';
+import {canSeeAtSea, daylight} from './daylight.ts';
+import type { World } from './types.ts';
 import {cruisingSpeed,towingSpeed} from './ship-upgrades.ts';
 import type {Exit,Marker,Place,Point,Progress,Region,Ship,Survey} from './types.ts';
 
@@ -61,7 +63,14 @@ export function surveyTile(progress:Progress,r:Region,column:number,row:number,c
   if(added)routeCache.delete(progress);
   return added;
 }
-export function observe(progress:Progress,id:string,p:Point,radius=sight){
+// A lookout, purchased tile or chart reward still maps its full stated area.
+// Only passive observations follow the night horizon and the bow lamp.
+export function observeAtSea(w:World){
+  const light=daylight(w),s=w.ship;
+  if(light.radius===sight||!light.lamp)return observe(w.progress,s.region,s.point,light.radius);
+  observe(w.progress,s.region,s.point,sight,point=>canSeeAtSea(w,point,light));
+}
+export function observe(progress:Progress,id:string,p:Point,radius=sight,contains=(point:Point)=>distance(point,p)<=radius){
   const r=regions[id];
   if(!r||!progress.visited.includes(id)||!inside(r,p)||!Number.isFinite(radius)||radius<0)return;
   const chart=progress.charts[id]??={cells:{},places:[]};
@@ -73,11 +82,11 @@ export function observe(progress:Progress,id:string,p:Point,radius=sight){
     const key=x+','+y;
     if(chart.cells[key])continue;
     const center:Point=[(x*cellSize+Math.min((x+1)*cellSize,r.width))/2,(y*cellSize+Math.min((y+1)*cellSize,r.height))/2];
-    if(distance(center,p)<=radius){chart.cells[key]=1;changed=true;}
+    if(contains(center)){chart.cells[key]=1;changed=true;}
   }
   chart.cells[here]=1;
   const known=chart.places.length;
-  surveyPlaces(progress,r,chart,point=>distance(point,p)<=radius);
+  surveyPlaces(progress,r,chart,contains);
   if(progress.destination&&(changed||known!==chart.places.length))routeCache.delete(progress);
 }
 function markerSiteName(progress:Progress,region:string,p:Point,existing=false):string|null{
