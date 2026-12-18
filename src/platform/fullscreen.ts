@@ -1,4 +1,28 @@
+declare global {
+  interface Window {
+    harborApp?: {
+      toggleFullscreen(): void;
+      onFullscreen(notify: (active: boolean) => void): void;
+    };
+  }
+}
+
 export function enableFullscreen(scene: HTMLElement, button: HTMLButtonElement, status: HTMLElement) {
+  function display(active: boolean) {
+    button.textContent = active ? '退出全屏' : '全屏游玩';
+    button.setAttribute('aria-pressed', String(active));
+  }
+  const desktop = window.harborApp;
+  if (desktop) {
+    button.hidden = false;
+    display(false);
+    desktop.onFullscreen(display);
+    button.addEventListener('click', () => {
+      desktop.toggleFullscreen();
+      button.blur();
+    });
+    return () => {};
+  }
   if (!document.fullscreenEnabled) return () => {};
 
   const keyboard = (navigator as Navigator & {
@@ -26,9 +50,7 @@ export function enableFullscreen(scene: HTMLElement, button: HTMLButtonElement, 
   }
 
   function sync() {
-    const active = Boolean(document.fullscreenElement);
-    button.textContent = active ? '退出全屏' : '全屏游玩';
-    button.setAttribute('aria-pressed', String(active));
+    display(Boolean(document.fullscreenElement));
     syncKeyboard();
   }
 

@@ -79,7 +79,7 @@ function record(q:QuestEntry){
     const progress=document.createElement('strong'),goal=document.createElement('p'),next=document.createElement('p');
     const terms=document.createElement('p');
     progress.textContent=stateLabel[q.state]+' · '+q.progress;
-    goal.textContent=q.goal;
+    goal.textContent=q.goal+(q.preparation?.text??'');
     next.textContent='下一步　'+q.hint;
     terms.textContent='奖励　'+payout(q)+'　·　领奖地点　'+q.location;
     body.append(progress,goal,next,terms);
@@ -150,6 +150,12 @@ export function createQuestJournal(
       write('quest-state',choosingPost?q.progress:stateLabel[q.state]);
       write('quest-title',choosingPost?'为首封信选一条邮路':q.title);
       write('quest-goal',choosingPost?'先比较取信、点灯和交信的地点。选中邮路后，再确认本局的路线。':q.goal);
+      const prep=q.preparation;
+      el('quest-preparation').hidden=!prep;
+      el('quest-preparation').toggleAttribute('data-ready',!!prep?.ready);
+      write('quest-preparation-text',prep?.text??'');
+      button('quest-outfit').hidden=!prep?.action;
+      write('quest-outfit',prep?.action??'');
       write('quest-progress',q.progress);
       el('quest-progress').hidden=choosingPost;
       write('quest-hint',q.nextStop?'下一站　'+q.nextStop+'。'+q.hint:'下一步　'+q.hint);
@@ -168,7 +174,7 @@ export function createQuestJournal(
     localList.replaceChildren(...local.map(q=>{
       const row=document.createElement('div'),detail=document.createElement('details');
       const label=document.createElement('summary'),terms=document.createElement('p'),take=document.createElement('button');
-      label.textContent=q.title;terms.textContent=q.goal+' 奖励　'+payout(q);
+      label.textContent=q.title;terms.textContent=q.goal+(q.preparation?.text??'')+' 奖励　'+payout(q);
       detail.append(label,terms);
       take.type='button';take.textContent=actionLabel(q);take.onclick=()=>submit(q,take);
       row.append(detail,take);

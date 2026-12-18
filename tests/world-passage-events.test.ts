@@ -341,6 +341,10 @@ test('watching wildlife is passive, and a marked hazard only takes effect on con
   const w=openWater('whale'),s=w.ship;
   assert.equal(usePassageFind(w),false);
   s.point=[865,500];step(w,100);
+  assert.equal(passageCue(w)?.ready,false);
+  assert.deepEqual(w.progress.sightings,[{kind:'whale',region:village}]);
+  s.point=[960,500];step(w,100);
+  assert.deepEqual(w.progress.sightings,[{kind:'whale',region:village}]);
   assert.deepEqual([s.hp,s.coins,s.voyage.score],[12,0,0]);
   for(const kind of ['net','logs'] as const){
     const w=openWater(kind),s=w.ship;

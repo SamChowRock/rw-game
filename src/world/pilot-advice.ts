@@ -141,7 +141,8 @@ export function pilotAnswer(w:World,index:number){
   if(index===3)return [explorationTip(w),nearby(w)].filter(Boolean).join('\n');
   const q=featuredQuest(questJournal(w),w.ship);
   if(!q)return '本局的任务都已经交付。打开航海笔记可以回看沿途见闻。';
-  if(q.canAccept)return '「'+q.title+'」现在可以领取。打开任务卡接单。'+q.goal;
-  return '「'+q.title+'」'+q.progress+'。'+(q.canClaim?'在这里点「交付并领奖」。':q.hint)+(q.id==='main-first'&&!w.progress.tutorial?'首章只需驶入引航港。':'')+
+  const prep=q.preparation?.text??'';
+  if(q.canAccept)return '「'+q.title+'」现在可以领取。打开任务卡接单。'+q.goal+prep;
+  return '「'+q.title+'」'+q.progress+'。'+prep+(q.canClaim?'在这里点「交付并领奖」。':q.hint)+(q.id==='main-first'&&!w.progress.tutorial?'首章只需驶入引航港。':'')+
     (q.outposts?'\n'+q.outposts.briefing+q.outposts.advice:'');
 }

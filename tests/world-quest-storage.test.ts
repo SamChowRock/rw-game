@@ -461,11 +461,35 @@ test('the notebook survives an older island checkpoint, cargo rewinds and the fi
   assert.equal(fresh.progress.quests[quest],undefined);
 });
 
+test('跨海域再次目击才记入当地，存档保留初见地，支线仍只算一种',()=>{
+  const store=memory(),w=loadWorld(store),s=w.ship;
+  assert.ok(startGame(w,'normal'));assert.ok(depart(w));
+  function see(region:string,gap:number){
+    s.region=region;s.point=[820,500];
+    s.voyage.passage={random:42,remaining:100,bag:[],recent:[],active:[
+      {kind:'shoal',point:[820+gap,500],expiresAt:45000},
+    ]};
+    advancePassage(w,regions[region],s.point);
+  }
+  see(village,0);
+  see('潮门湾',180);
+  assert.deepEqual(w.progress.sightings,[{kind:'shoal',region:village}]);
+  see('潮门湾',0);
+  see('北汊水道',0);
+  see(village,0);
+  dockAtPilotHarbor(w);
+  assert.ok(acceptQuest(w,'side-wildlife'));
+  assert.ok(saveWorld(store,w));
+  const saved=loadWorld(store);
+  assert.deepEqual(saved.progress.sightings,[{kind:'shoal',region:village,otherSeas:['内湾诸港']}]);
+  assert.match(questJournal(saved).find(q=>q.id==='side-wildlife')!.progress,/1\/8/);
+});
+
 test('notebook migration keeps the original first sea and skips invalid entries independently',()=>{
   const store=memory(),world=newWorld('normal');
   const raw=JSON.parse(JSON.stringify(world));
-  raw.progress.sightings=[{kind:'terns',region:village},null,{kind:'terns',region:'潮门湾'},
-    {kind:'unknown',region:village},{kind:'seals',region:'未知海区'},{kind:'fisher',region:'潮门湾'}];
+  raw.progress.sightings=[{kind:'terns',region:village,otherSeas:['西湾','未知','东部外海',null]},null,{kind:'terns',region:'潮门湾'},
+    {kind:'unknown',region:village},{kind:'seals',region:'未知海区'},{kind:'fisher',region:'潮门湾',otherSeas:['西湾']}];
   store.setItem(autoKey,JSON.stringify(raw));
   const loaded=loadWorld(store);
   assert.equal(loaded.id,world.id);

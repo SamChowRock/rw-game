@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadWorld,saveWorld,hasCheckpoint,loadCheckpoint,saveCheckpoint,resetWorld,stageWorldOnExit } from '../src/world/storage.ts';
+import { loadWorld,saveWorld,hasCheckpoint,loadCheckpoint,saveCheckpoint,resetWorld,stageWorldOnExit,exportWorld,previewWorld,importWorld,saveClock } from '../src/world/storage.ts';
 import { arrive, board, castOff, depart, goAshore, handoverAtIsland, lose, mail, newWorld, recover, startGame, upgrade } from '../src/world/harbor.ts';
 import { setDestination } from '../src/world/survey.ts';
 import { cruisingSpeed } from '../src/world/ship-upgrades.ts';
@@ -23,6 +23,79 @@ function ashore(w:World) {
   const port=regions['潮门湾'].places.find(p=>p.id==='青帆集')!;
   Object.assign(w.ship,{region:'潮门湾',phase:'ashore',berth:port.id,point:[...port.point]});
 }
+
+test('存档文件带走友岛进度与计时，导入后独立于原来的时钟、备份和旧窗口',()=>{
+  const from=memory(),source=loadWorld(from);
+  startGame(source,'hard');ashore(source);source.ship.coins=29;
+  assert.ok(saveWorld(from,source));
+  source.progress.playtime!.totalMs=54000;
+  assert.ok(saveClock(from,source));
+  const file=exportWorld(loadWorld(from))!;
+  const preview=previewWorld(file)!;
+  assert.equal(preview.ship.berth,'青帆集');
+  assert.equal(preview.ship.difficulty,'hard');
+  assert.equal(preview.progress.playtime!.totalMs,54000);
+
+  // A player can re-import their own older file after spending more time on the island.
+  assert.ok(saveCheckpoint(from,source));
+  source.progress.playtime!.totalMs=90000;
+  assert.ok(saveClock(from,source));
+  const imported=importWorld(from,source,file)!;
+  assert.notEqual(imported.id,source.id);
+  assert.equal(hasCheckpoint(from,imported),false);
+  assert.equal(from.getItem('fog-harbor-world-backup-v1'),from.getItem(auto));
+  assert.equal(saveWorld(from,source),false);
+  assert.equal(loadWorld(from).progress.playtime!.totalMs,54000);
+  imported.ship.coins++;
+  assert.ok(saveWorld(from,imported));
+  assert.equal(loadWorld(from).ship.coins,30);
+  const to=memory();
+  assert.ok(importWorld(to,loadWorld(to),file));
+  assert.equal(loadWorld(to).ship.coins,29);
+});
+
+test('无效、未开始及海上航程不能覆盖存档，多窗口冲突或写入失败保留原档',()=>{
+  const store=memory(),current=loadWorld(store),other=loadWorld(store);
+  assert.equal(exportWorld(current),null);
+  const offshore=newWorld('easy');
+  depart(offshore);
+  assert.equal(exportWorld(offshore),null);
+  const before=store.getItem(auto);
+  for(const bad of ['{','{}',JSON.stringify(current),JSON.stringify(offshore),JSON.stringify({...newWorld('hard'),version:2})]){
+    assert.equal(previewWorld(bad),null);
+    assert.equal(importWorld(store,current,bad),null);
+    assert.equal(store.getItem(auto),before);
+  }
+  const file=exportWorld(newWorld('hard'))!;
+  startGame(other,'normal');
+  assert.ok(saveWorld(store,other));
+  const saved=store.getItem(auto);
+  assert.equal(importWorld(store,current,file),null);
+  assert.equal(store.getItem(auto),saved);
+  store.setItem=()=>{throw Error('full');};
+  assert.equal(importWorld(store,other,file),null);
+  assert.equal(store.getItem(auto),saved);
+});
+
+test('导入前拒绝嵌套异常、伪造字段和越界船位，不改本地存档与备份',()=>{
+  const store=memory(),current=loadWorld(store),w=newWorld('easy');
+  const before=store.getItem(auto);
+  const nested=JSON.parse('['.repeat(100)+'0'+']'.repeat(100));
+  for(const ship of [
+    {...w.ship,region:[w.ship.region]},
+    {...w.ship,point:[Number.MAX_SAFE_INTEGER,0]},
+    {...w.ship,loadout:[['turtle'],null]},
+    {...w.ship,voyage:{...w.ship.voyage,extra:nested}},
+    {...w.ship,inventory:{...w.ship.inventory,['__proto__']:{coins:99}}},
+    {...w.ship,voyage:{...w.ship.voyage,constructor:{prototype:{value:1}}}},
+  ]){
+    const file=JSON.stringify({...w,ship});
+    assert.equal(previewWorld(file),null);
+    assert.equal(importWorld(store,current,file),null);
+    assert.equal(store.getItem(auto),before);
+    assert.equal(store.getItem('fog-harbor-world-backup-v1'),before);
+  }
+});
 
 test('首港实操能续接缺少教学记录的存档，忽略无效或已完成的步骤',()=>{
   const store=memory(),w=newWorld('normal');

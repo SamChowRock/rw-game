@@ -55,10 +55,10 @@ function suggest(w:World,target:Point|undefined,storm:boolean,wind:ReturnType<ty
   if(!p.lights[chargedBeacon]&&!s.charge&&(p.quests['main-return-lamps']==='active'||
     p.quests['main-thunder']==='claimed'&&(r.id==='月牙环礁'||r.id==='回风海')))
     return pair('帆羽灯首次发信需要蓄能。','ray','seaBrake');
+  if(p.quests['main-first']==='claimed'&&!p.lights[reefBeacon]&&p.quests['main-inner']!=='claimed')
+    return pair('双帆灯的浮台搁礁，须展开龟甲护板才能点灯。','turtle','cruise');
   if(s.region===village&&!p.lights['湾口灯'])
     return pair('哨岛航段可用护板挡下首轮。','turtle','sailfish');
-  if(p.quests['main-first']==='claimed'&&!p.lights[reefBeacon]&&p.quests['main-inner']!=='claimed')
-    return pair('双帆灯需要展开护板贴礁校灯。','turtle','cruise');
   if(storm&&s.voyage.headSea)return pair('逆浪中无法集雨。返航过峡前可压舱减伤。','ballast','windlass');
   if(storm)return pair('峡口暴雨，入峡前集雨补给，过峡时压舱减伤。','ballast','waterBag');
   if(target&&wind.speed>=18&&Math.cos(wind.bearing-bearing(s.point,target))<-.5)

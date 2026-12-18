@@ -17,7 +17,19 @@ test('the field guide has no slots, pages or commission before the first animal 
   assert.equal(questJournal(world).some(q=>q.id==='side-wildlife'),false);
 });
 
-test('one sighting appears across its habitats, and a repeat neither moves it nor changes its first location',()=>{
+test('西湾初见银鳞鱼群不会点亮内湾，反向初见湾口燕鸥也只点亮内湾',()=>{
+  const records=guideRecords(wildlifeCatalog,wildlifeBySea,[
+    {kind:'blueCrab',region:'西湾新手村'},{kind:'shoal',region:'西湾新手村'},{kind:'mullet',region:'西湾新手村'},
+  ]);
+  assert.equal(fieldGuidePage(records,'',1).total,3);
+  assert.equal(fieldGuidePage(records,'西湾',1).total,3);
+  assert.equal(fieldGuidePage(records,'内湾诸港',1).total,0);
+  const inner=guideRecords(wildlifeCatalog,wildlifeBySea,[{kind:'terns',region:'潮门湾'}]);
+  assert.equal(fieldGuidePage(inner,'西湾',1).total,0);
+  assert.equal(fieldGuidePage(inner,'内湾诸港',1).total,1);
+});
+
+test('only actual sightings in both seas enable both entries, without changing first location or order',()=>{
   const records=guideRecords(wildlifeCatalog,wildlifeBySea,[
     {kind:'terns',region:'西湾新手村'},{kind:'seals',region:'冰镜湾'},{kind:'terns',region:'潮门湾'},
   ]);
@@ -37,8 +49,8 @@ test('one sighting appears across its habitats, and a repeat neither moves it no
 test('the newest ten sightings fill page one and only observed species can add another page',()=>{
   const kinds=Array.from({length:50},(_,i)=>'species-'+(i+1));
   const catalog=Object.fromEntries(kinds.map(kind=>[kind,{name:kind,detail:'习性'}]));
-  const habitats={'西湾':kinds.slice(0,30),'东海':kinds.slice(30)};
-  const sightings=[...kinds.slice(0,10),kinds[35]].map(kind=>({kind,region:'旧航次'}));
+  const habitats={'西湾':kinds.slice(0,30),'东部外海':kinds.slice(30)};
+  const sightings=[...kinds.slice(0,10),kinds[35]].map(kind=>({kind,region:kind===kinds[35]?'远星洋':'西湾新手村'}));
   const records=guideRecords(catalog,habitats,sightings);
   const first=fieldGuidePage(records,'',1);
   assert.equal(first.pages,2);

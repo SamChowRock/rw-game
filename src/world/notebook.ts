@@ -2,10 +2,11 @@ import { drawPassagePortrait } from '../render/world-scene.ts';
 import { monsterPortrait } from '../render/sea-monster.ts';
 import { regions } from './atlas.ts';
 import { button, choices, el, select, write } from './dom.ts';
-import { fieldGuidePage, guideRecords, type GuideRecord } from './notebook-index.ts';
+import { fieldGuidePage, guideRecords, recordsInSea, type GuideRecord } from './notebook-index.ts';
 import { isWildlife, passageCatalog, wildlifeBySea, wildlifeCatalog, type Sighting, type Species } from './passage-events.ts';
 import { claimQuest, questJournal, wildlifeCommission } from './quests.ts';
 import { monsterSpecies, type MonsterNote } from './sea-monster.ts';
+import { wildlifeTimeLabel } from './wildlife.ts';
 import type { World } from './types.ts';
 
 const fieldTips:Record<string,string>={
@@ -68,8 +69,9 @@ export function notebookControls(act:(command:(w:World)=>unknown)=>void,receiveQ
 
   function showEntry(record:GuideRecord<Species>) {
     drawPassagePortrait(el<HTMLCanvasElement>('notebook-portrait'),record.kind,3);
-    const route=wildlifeCatalog[record.kind].offRouteOnly?' · 偏航发现':'';
-    write('notebook-entry-status',record.habitats.join('、')+route);
+    const route=wildlifeCatalog[record.kind].offRouteOnly?'偏航发现':'';
+    const period=wildlifeTimeLabel(record.kind);
+    write('notebook-entry-status',[record.seenIn.join('、'),route,period].filter(Boolean).join(' · '));
     write('notebook-name',record.title);
     write('notebook-location','初见于'+record.firstSeen);
     write('notebook-detail',record.detail);
@@ -78,7 +80,8 @@ export function notebookControls(act:(command:(w:World)=>unknown)=>void,receiveQ
     const area=chosenArea??shipArea,result=fieldGuidePage(records,area,page);
     page=result.page;
     for(const item of areaTabs)item.tab.setAttribute('aria-pressed',String(item.area===area));
-    write('notebook-tip',fieldTips[area]??'驶离熟悉的航线，去岛屿背后的开阔水面转转。');
+    const timeTip=area==='西湾'?'':'外海有昼夜限定的生物，试试在港口等到入夜或天亮。';
+    write('notebook-tip',(fieldTips[area]??'驶离熟悉的航线，去岛屿背后的开阔水面转转。')+timeTip);
     el('notebook-spread').hidden=!result.total;
     el('notebook-empty').hidden=!!result.total;
     el('notebook-pages').hidden=result.pages<=1;
@@ -88,6 +91,8 @@ export function notebookControls(act:(command:(w:World)=>unknown)=>void,receiveQ
       const li=document.createElement('li'),label=document.createElement('label');
       const radio=document.createElement('input'),name=document.createElement('span');
       radio.type='radio';radio.name='notebook-species-choice';radio.value=record.kind;
+      const period=wildlifeTimeLabel(record.kind);
+      if(period)radio.setAttribute('aria-label',record.title+'，'+period);
       radio.checked=i===0;radio.setAttribute('aria-controls','notebook-entry');
       radio.onchange=()=>showEntry(record);
       const thumbnail=document.createElement('canvas');
@@ -134,12 +139,12 @@ export function notebookControls(act:(command:(w:World)=>unknown)=>void,receiveQ
     entries.replaceChildren(...monstersSeen.map(monsterEntry));
     const nextRecords=guideRecords(wildlifeCatalog,wildlifeBySea,sightings.filter(isWildlife));
     // Return from a different sea to the new discovery, keeping an explicit all-seas view.
-    if(chosenArea&&(moved||nextRecords.length>records.length))chosenArea=null;
+    if(chosenArea&&(moved||recordsInSea(nextRecords,area).length>recordsInSea(records,area).length))chosenArea=null;
     records=nextRecords;
     el('notebook-total').hidden=!records.length;
     write('notebook-count',records.length?records.length+' 种':'');
     for(const {area,tab,count} of areaTabs){
-      const seen=area?records.filter(record=>record.habitats.includes(area)).length:records.length;
+      const seen=recordsInSea(records,area).length;
       count.hidden=!seen;
       count.textContent=seen?String(seen):'';
       tab.setAttribute('aria-label',(area||'全部海域')+(seen?'，已发现 '+seen+' 种':''));

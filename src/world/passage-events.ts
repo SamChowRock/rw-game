@@ -1,5 +1,5 @@
 import { damageHull } from './hull-damage.ts';
-import { canSeeAtSea, daylight } from './daylight.ts';
+import { canSeeAtSea, daylight, type Period } from './daylight.ts';
 import { basicItems, itemGrade, worldItemIds, worldItems, worldGearTuning, type WorldItem } from '../game/campaign.ts';
 import { actionRadius, nearbyCoastDistance, distance, fogAt, harborReef, landAt, originalRaftPoint, reefAt, regions, segmentFraction, segmentsTouch, sight, village } from './atlas.ts';
 import { harborReefOpen } from './passage-gear.ts';
@@ -12,7 +12,7 @@ import { rewardPickup } from './turnabout.ts';
 import { blueprints, collectFragment, hasPage, localBlueprints, shipLimit, type Blueprint } from './ship-upgrades.ts';
 import type { Point, Region, Ship, World } from './types.ts';
 import { offRoute } from './lighthouse.ts';
-import { wildlifeBySea, wildlifeCatalog, type Species } from './wildlife.ts';
+import { matchesWildlifeTime, wildlifeBySea, wildlifeCatalog, wildlifeTimeLabel, type Species } from './wildlife.ts';
 export { wildlifeBySea, wildlifeCatalog, type Species } from './wildlife.ts';
 
 const mailbagScore=40;
@@ -27,8 +27,13 @@ export const passageCatalog = {
 } as const;
 
 export type PassageKind = keyof typeof passageCatalog;
-export interface Sighting {kind:PassageKind; region:string}
-export function isWildlife(entry:Sighting):entry is Sighting & {kind:Species} { return passageCatalog[entry.kind].family==='wildlife'; }
+// One entry per species. Older saves only recorded the first region.
+export interface Sighting {kind:PassageKind; region:string; otherSeas?:string[]}
+export function isWildlife<T extends {kind:PassageKind}>(entry:T):entry is T & {kind:Species} { return passageCatalog[entry.kind].family==='wildlife'; }
+export function recordAdditionalSea(entry:Sighting,sea:string) {
+  if(sea===regions[entry.region].group||entry.otherSeas?.includes(sea)||!isWildlife(entry))return;
+  if(Object.hasOwn(wildlifeBySea,sea)&&wildlifeBySea[sea].includes(entry.kind))(entry.otherSeas??=[]).push(sea);
+}
 type Family = (typeof passageCatalog)[PassageKind]['family'];
 export interface PassageEvent {
   kind:PassageKind; point:Point; expiresAt:number; cargoItem?:WorldItem; fragment?:Blueprint;
@@ -140,25 +145,31 @@ export function stockCargo(state:PassageState,event:PassageEvent):WorldItem {
   return event.cargoItem??=pick(state,roll(state)<.95?basicItems:advancedItems);
 }
 function noteSighting(w:World,kind:PassageKind) {
-  if(w.progress.sightings.some(entry=>entry.kind===kind))return;
-  w.progress.sightings.push({kind,region:w.ship.region});
-  w.ship.message='航海笔记新增「'+passageCatalog[kind].name+'」 · 初见于'+w.ship.region+'。';
+  const existing=w.progress.sightings.find(entry=>entry.kind===kind);
+  if(existing){
+    recordAdditionalSea(existing,regions[w.ship.region].group);
+    return;
+  }
+  const entry={kind,region:w.ship.region};
+  w.progress.sightings.push(entry);
+  const period=isWildlife(entry)&&wildlifeTimeLabel(entry.kind);
+  w.ship.message='航海笔记新增「'+passageCatalog[kind].name+'」'+(period?' · '+period:'')+' · 初见于'+w.ship.region+'。';
 }
-function localWildlife(w:World,r:Region) {
-  const pool=wildlifeBySea[r.group];
+function localWildlife(w:World,r:Region,period:Period) {
+  const pool=wildlifeBySea[r.group].filter(kind=>matchesWildlifeTime(kind,period));
   if(!offRoute(r,w.ship.point,w.progress.lights))return pool.filter(kind=>!wildlifeCatalog[kind].offRouteOnly);
   // A short detour may only get one draw before a sea monster appears.
   const discoveries=pool.filter(kind=>wildlifeCatalog[kind].offRouteOnly&&!w.progress.sightings.some(s=>s.kind===kind));
   return discoveries.length?discoveries:pool;
 }
-function drawKind(state:PassageState,r:Region,w:World):PassageKind {
+function drawKind(state:PassageState,r:Region,w:World,period:Period):PassageKind {
   if(!state.bag.length)state.bag=[...passageFamilies];
   const last=state.recent.at(-1);
   const families=state.bag.filter(f=>!last || f!==passageCatalog[last].family);
   const family=pick(state,families.length?families:state.bag);
   state.bag.splice(state.bag.indexOf(family),1);
 
-  const options:readonly PassageKind[]=family==='wildlife'?localWildlife(w,r):
+  const options:readonly PassageKind[]=family==='wildlife'?localWildlife(w,r,period):
     family==='find'?finds:r.id===village?['net']:['net','logs'];
   const previous=state.recent.find(kind=>passageCatalog[kind].family===family);
   const lastChoice=previous==='supplyBarrel'?'mailbag':previous;
@@ -289,15 +300,17 @@ function rowFishers(boats:DepartingFisher[],r:Region,ship:Point,dt:number) {
 export function advancePassage(w:World,r:Region,from:Point,dt=0) {
   const s=w.ship,v=s.voyage,state=v.passage??=newPassage(s.seed);
   if(state.departingFishers)rowFishers(state.departingFishers,r,s.point,dt);
+  const sky=daylight(w);
   for(let i=state.active.length-1;i>=0;i--){
     const event=state.active[i],gap=passageDistance(event,s.point,v.ms);
     const struckWood=event.drift&&driftwoodHit(event.point,event.drift,from,s.point,v.ms-dt,v.ms);
-    if(!struckWood&&(event.expiresAt<=v.ms || gap>Math.max(sight+75,event.net?.lookout??0))){
+    if(!struckWood&&(event.expiresAt<=v.ms || gap>Math.max(sight+75,event.net?.lookout??0) ||
+      !matchesWildlifeTime(event.kind,sky.period))){
       state.active.splice(i,1);
       if(event.net?.hit)s.message='网绳已割开，船可以重新加速了。';
       continue;
     }
-    if(gap<=sight&&visiblePassage(w,event))noteSighting(w,event.kind);
+    if(gap<=sight&&visiblePassage(w,event,sky))noteSighting(w,event.kind);
     if(event.net){
       if(event.net.hit||!touchesNet(event,from,s.point,gap))continue;
       const rules=netRules(r.id);
@@ -333,7 +346,7 @@ export function advancePassage(w:World,r:Region,from:Point,dt=0) {
   if(!point)return;
   // A deferred net must not use up the one hazard in this group of three.
   const draw={...state,bag:[...state.bag]};
-  const event:PassageEvent={kind:drawKind(draw,r,w),point,expiresAt:v.ms+passageLifetimeMs};
+  const event:PassageEvent={kind:drawKind(draw,r,w,sky.period),point,expiresAt:v.ms+passageLifetimeMs};
   if(event.kind==='net'&&!placeNet(event,s,r,Math.atan2(dy,dx),draw))return;
   if(event.kind==='logs'){
     const drift=planDriftwood(r,s,point,Math.atan2(dy,dx));
@@ -349,7 +362,7 @@ export function advancePassage(w:World,r:Region,from:Point,dt=0) {
     if(local.length)event.fragment=pick(state,local);
   }
   if(event.kind==='cargo'||event.kind==='fisher')offsetFind(event,s,r,dx,dy,state);
-  if(visiblePassage(w,event))noteSighting(w,event.kind);
+  if(visiblePassage(w,event,sky))noteSighting(w,event.kind);
   state.active.push(event);
   state.remaining=210+roll(state)*120;
 }
@@ -362,9 +375,9 @@ function findRefill(w:World,event:PassageEvent):number|undefined {
   if(space>0)return Math.min(passageCatalog.supplyBarrel.supplies,space);
 }
 
-function visiblePassage(w:World,event:PassageEvent){
+export function visiblePassage(w:World,event:PassageEvent,sky=daylight(w)){
   // Never shorten the warning distance for a net or a moving driftwood pair.
-  return passageCatalog[event.kind].family==='hazard'||canSeeAtSea(w,event.point);
+  return passageCatalog[event.kind].family==='hazard'||matchesWildlifeTime(event.kind,sky.period)&&canSeeAtSea(w,event.point,sky);
 }
 
 export function passageCue(w:World) {

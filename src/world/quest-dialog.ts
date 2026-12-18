@@ -79,7 +79,7 @@ export function showQuestDialog(q:QuestEntry,finishLabel:string,finish:()=>void)
     q.kind==='main'&&q.state==='ready'?'「'+q.title+'」的航海记录已经齐了。':q.id===firstPostChapter.id?
     '这趟咱们要把首封信送到外港。路上记得点亮入口的航标，到了收件港再把信交给港务所。':q.goal;
   showDialogue(q.kind,[
-    {title:q.title,speech:'船长，'+goal+(q.outposts?.briefing??'')},
+    {title:q.title,speech:'船长，'+(q.preparation?.text??'')+goal+(q.outposts?.briefing??'')},
     {title:q.title,speech:directions(q)+(q.outposts?.advice??'')},
   ],finishLabel,finish);
 }

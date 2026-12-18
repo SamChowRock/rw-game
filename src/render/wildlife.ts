@@ -1,4 +1,5 @@
-import type { Species } from '../world/passage-events.ts';
+import type { PassageEvent, Species } from '../world/passage-events.ts';
+import type { Point, Ship } from '../world/types.ts';
 
 type Pen=CanvasRenderingContext2D;
 const ink='#203643',ivory='#fff3d4',pearl='#d2eddf',gold='#f8c55e',coral='#f47c50';
@@ -92,6 +93,82 @@ function whiskers(c:Pen){
 }
 
 const animals:Record<Species,(c:Pen,wave:number,seconds:number)=>void>={
+  kingfisher(c,w){
+    c.save();c.rotate(w*.12);
+    fill(c,'M-5 0Q-4-10 7-14L5-10L9-12L6-7L9-8L3 1','#267baf');
+    line(c,'M-3-3Q-1-9 5-12M0-3L5-8','#51d9d4',1.1);c.restore();
+    fill(c,'M-8-3L-20-6L-17-2L-19-1L-8 1','#38bfea');
+    fill(c,'M-14-3Q-6-6 3-3C12-6 14 6 7 7Q-5 9-14-3','#0a91ad');
+    fill(c,'M-12-1Q-5 1 2 0L8 6Q-3 10-12-1','#ff9236');
+    fill(c,'M-1 1L2-3L6 2L10 5Q7 9 3 6Z',ivory);
+    c.save();c.translate(-2,1);c.rotate(.09*w);
+    fill(c,'M2 1Q1-10-16-14L-12-9L-17-11L-12-6L-16-7Q-8 1 2 1','#154777');
+    fill(c,'M2 1Q1-9-14-13L-6-6L-11-7Q-6-1 2 1','#1eb6c7');
+    line(c,'M-2-2L-7-4M-3-5L-9-10M-6-2L-11-4','#8ff4e7',.95);c.restore();
+    fill(c,'M0-3C3-8 13-4 12 4L9 6L3 3Z','#136788');
+    fill(c,'M3 0Q8 1 10 5L5 4Z',coral);
+    line(c,'M2-3L5-4M7-3.5L9-2.5','#5be5ee',1.3);
+    fill(c,'M10 2L21 13L8 6Z',ink);
+    line(c,'M9 6L19 11.7','#fbb165',.9);eye(c,8,1);
+  },
+  fireflySquid(c,w,t){
+    c.rotate(.26+w*.06);
+    const fins='M-18 0Q-14-3-8-10Q-4-8-6 0Q-4 8-8 10Q-14 3-18 0';
+    const mantle='M-18 0Q-4-10 5-4V4Q-4 10-18 0';
+    line(c,mantle,'#4acaff30',9);
+    fill(c,fins,'#6675d5');line(c,fins,'#83edff',.9);
+    for(const side of [-1,1]){
+      c.save();c.translate(6,0);c.scale(1,side);c.rotate(.12*Math.sin(2*t+side));
+      line(c,'M0 1C4 2 8 0 12 2M0 3C5 3 5 8 10 6','#afafff',1.25);
+      line(c,'M1 2C6 2 9 7 15 4','#6ff8ff',.95);
+      oval(c,15,4,1.1,.7,'#c6ffff');c.restore();
+    }
+    fill(c,mantle,'#303177');line(c,mantle,'#62ceff',1.1);
+    fill(c,'M-15 0Q-4-5 3-3Q-1 1-15 0','#6161be');
+    oval(c,5,0,4.2,4.8,'#7271c7');
+    for(const side of [-1,1]){
+      oval(c,6,side*2.7,2.45,2.45,'#58edff');eye(c,6,side*2.7,'#d8ffff');
+      for(let i=0;i<5;i++){
+        const x=i*3-12,y=side*(1+Math.sin(i*.62)*2),pulse=Math.sin(3*t-i);
+        oval(c,x,y,2+pulse*.4,1.8,'#15defc55');
+        oval(c,x,y,.84+pulse*.18,.75,'#bbffff');
+      }
+    }
+  },
+  harpSeal(c,w){
+    c.save();c.translate(-12,3);c.rotate(w*.23);
+    fill(c,'M3 0Q-5-6-10-3Q-9 0-5 1Q-9 4-8 8Q-1 7 3 0','#92acc4');
+    line(c,'M-8-2L-3 0M-6 6L-2 2',pearl,.9);c.restore();
+    fill(c,'M-14 3C-5-8 3-3 9-8Q16-14 19-5Q20 1 10 3Q-1 11-14 5Z','#b5cbd7');
+    fill(c,'M-12 5Q0 6 9 0L18-4Q20 1 10 3Q-1 11-12 5',ivory);
+    fill(c,'M-13 4Q-5-4 6-5Q-3-1-5 2Q-2 4 4 2Q-2 7-13 4','#273647');
+    line(c,'M-8 0Q-3-5 6-5','#e2faff',1.2);
+    c.save();c.translate(6,2);c.rotate(w*.19);
+    fill(c,'M1 0Q1 7-8 10Q-6 4-3 1','#7292ab');
+    line(c,'M-6 8L-2 4','#d5e7ef',.8);c.restore();
+    fill(c,'M9-5Q11-12 17-8Q22-3 15 0Q11 0 9-5','#37485e');
+    eye(c,13,-5.5);oval(c,17,-2.5,3.5,2.2,'#e2e5db');oval(c,19,-4,1.45,1,ink);
+    line(c,'M16-3L11-2M16-2L12 0M17-2L15 1',ivory,.6);
+  },
+  polarJelly(c,w,t){
+    c.rotate(.13+.05*w);
+    for(let i=-2;i<=2;i++){
+      c.save();c.translate(i*4,-1);c.rotate(.19*Math.sin(2*t+i)-i*.08);
+      const ribbon=i%2?'M0 0C5 5-5 9 0 14':'M0 0C-5 5 5 7 0 12';
+      line(c,ribbon,i%2?'#bb8fff55':'#41ffcd40',3.6);
+      line(c,ribbon,i%2?'#d6abff':'#69fadb',i%2?1.7:.85);c.restore();
+    }
+    c.scale(1-.055*w,1+.075*w);
+    const bell='M-13-1C-12-16 12-16 13-1Q10 2 7 0Q4 3 0 0Q-4 3-7 0Q-10 2-13-1';
+    line(c,bell,'#58ffd72b',6);line(c,bell,'#74ffe240',3.2);
+    const veil=c.createLinearGradient(-11,-7,10,-3);
+    veil.addColorStop(0,'#3fefbcbf');veil.addColorStop(.48,'#4fcdf4da');veil.addColorStop(1,'#a485ffe6');
+    c.fillStyle=veil;c.fill(path(bell));
+    line(c,bell,'#a7ffe4',1);
+    line(c,'M-10-6Q-7-11 0-11M-7-2Q-6-9 0-11Q6-9 7-2','#dcfff4',1.05);
+    line(c,'M-12-1Q0-6 12-1','#636ac8',1.9);
+    for(let i=-4;i<=4;i++)oval(c,2.6*i,.12*i*i-3.4,.72+.2*Math.sin(3*t+i),.75,'#cdfff5');
+  },
   whale(c,w){
     line(c,'M-6 4C-24 5-17 13 0 12C17 13 24 5 6 4',pearl,1.3);
     c.rotate(.08*w);
@@ -444,8 +521,142 @@ const animals:Record<Species,(c:Pen,wave:number,seconds:number)=>void>={
   },
   lionJelly(c,w){jelly(c,w,true);},
   jellyfish(c,w){jelly(c,w,false);},
+  sailfish(c,w){
+    c.save();c.translate(-13,4);c.rotate(.21*w);
+    fill(c,'M2 0Q-2-6-9-9Q-4-3-4 0Q-4 3-7 8Q-1 5 2 0','#27558e');
+    line(c,'M-8-8Q-2-5 1 0Q-1 5-6 7',gold,1.3);c.restore();
+    // The tall sail flexes along its base, independently of the forked tail.
+    c.save();c.scale(1,1+.06*w);
+    const sail='M-12 3L-14-4Q-12-4-12-7Q-9-6-9-10Q-6-9-5-12Q-2-10 0-13Q4-10 5 0Z';
+    fill(c,sail,'#2466ac');line(c,sail,gold,1.2);
+    fill(c,'M-12-6L-7 2L-9 2ZM-9-9L-3 1H-5ZM-5-11L0 0H-2ZM0-12L3 0H1Z',gold);
+    c.restore();
+    fill(c,'M-15 4Q-2-5 10 0L22-2L11 1Q6 9-15 5Z','#58b9da');
+    fill(c,'M-14 5Q-6 3 10 1Q5 8-14 5','#e1f4ef');
+    line(c,'M-13 4Q-2-4 10 0L22-2','#9eddf6',.85);
+    line(c,'M-8 3L-9 2M-5 2L-6 1M-2 1L-3 0M6 0Q4 2 6 4','#225085',1);
+    fill(c,'M4 2Q-1 3-7 10Q0 8 4 2M-6 5L-11 8L-9 5','#27558e');
+    line(c,'M3 3L-5 9',gold,.85);eye(c,7.7,.7,gold);
+  },
+  hatchetfish(c,w,t){
+    c.save();c.translate(-12,-1);c.rotate(.19*w);
+    fill(c,'M1 0L-7-6L-6 0L-8 6Q-2 5 1 0','#7cabdb');
+    line(c,'M-7-6L0 0L-7 5','#aaeaf3');c.restore();
+    fill(c,'M-7-3L-10-11L-5-8L-4-11L1-4M-10 1L-10 6L-3 4','#85b4de');
+    fill(c,'M-14-2L1-7Q9-10 16-7L14 2Q10 11-2 10L-5 2L-14 0Z','#abbfe1');
+    fill(c,'M-13-1L0-5L-3 0L7-4L3 4L13 0Q10 7-1 8L-3 1Z','#e5f4f4');
+    fill(c,'M-9-2L2-8L10-9L5-5M6 0L-4 4L1 0Z','#5275ac');
+    line(c,'M13-4L16-7M7-1Q5 1 7 4','#345577',1.2);
+    oval(c,9,-5,4.1,4.7,ink);oval(c,9,-5.5,3.3,3.4,'#8bf5ed');
+    oval(c,9.2,-6.4,2.5,2.3,'#132e50');oval(c,10,-7.2,.86,.86,'white');
+    line(c,'M-3 8Q7 11 13 3','#315382',3.3);
+    for(const [x,y] of [[-2,8.3],[1,8.6],[4,8.4],[7,7.6],[9.7,6.2],[12,4.1]]){
+      const pulse=Math.sin(t*3-x*.5);
+      oval(c,x,y,2.1+.5*pulse,2.5+.6*pulse,'#52fcff54');
+      oval(c,x,y,1+.17*pulse,1.1+.17*pulse,'#ecfffa');
+    }
+  },
+  seaKite(c,w){
+    c.save();c.translate(0,5);c.rotate(.12*w);
+    line(c,'M0-2C0 10 10 9 16 4','#b0e8fa',.95);c.restore();
+    mirror(c,()=>{
+      c.save();c.rotate(.1*w);c.scale(1+.05*w,1);
+      fill(c,'M0-10Q7-10 21-3Q16-2 11 3L2 7L0 5Z','#2962a1');
+      fill(c,'M1-10Q7-10 21-3Q10-6 3-6Z','#5dbed9');
+      line(c,'M2 7L11 3Q16-2 21-3','#a6f1ed',1.25);
+      for(const [x,y,r] of [[4,-5,.9],[7,-6,.65],[10,-5,1],[14,-4,.7],[6,-2,1.1],[9,-1,.7],[12,-2,.85],[5,2,.8],[8,3,.6]])
+        oval(c,x,y,r,r,'#fffceb');
+      c.restore();
+    });
+    fill(c,'M0-13Q4-13 4-8L2 4L0 8L-2 4L-4-8Q-4-13 0-13','#376da5');
+    line(c,'M-3-11Q0-14 3-11M0-6V3','#77cfdd',1.4);
+    mirror(c,()=>{eye(c,3,-8,'#a8f4f5');oval(c,2,-3,.7,.7,ivory);});
+  },
+  starShrimp(c,w,t){
+    c.save();c.translate(9,-4);c.rotate(w*.12);
+    line(c,'M0 0C10-2 17-12 3-9M0 1Q14 0 11 10','#ffe8a2',.85);c.restore();
+    line(c,'M7-2L11 2L8 6M3-2L7 3L4 7M0-2L3 3L0 6M-4-1L-2 3L-5 5','#ffca74',1);
+    c.save();c.translate(-10,8);c.rotate(.2*w);
+    fill(c,'M-1 0Q2-2 8-1L5 2L8 5Q2 6-1 0','#ff8956');
+    line(c,'M0 0L6 2','#fff1a2');c.restore();
+    const shell='M15-7L10-3Q6 1-3-1Q-12 0-9 9Q-18 6-14-4Q-9-14 7-8L10-9L10-7Z';
+    line(c,shell,'#ff993f3d',3);fill(c,shell,'#ff8844c9');line(c,shell,'#ffc95f',1.1);
+    line(c,'M1-9Q-2-5 0-1M-5-10Q-7-5-4-1M-11-7Q-11-3-7 0M-14-3Q-13 0-9 2M-14 3L-9 5','#ffecaa',1.1);
+    eye(c,8,-4.8,gold);
+    for(const [x,y] of [[-12,2],[-8,-5],[-2,-6],[4,-4],[14,4],[-16,-9]]){
+      const r=1+.28*Math.sin(t*3+x);
+      oval(c,x,y,r*2.4,r*2.4,'#ffdc4d55');
+      c.save();c.translate(x,y);c.scale(r,r);
+      fill(c,'M0-2L.5-.5L1.8 0L.5 .5L0 2L-.5 .5L-1.8 0L-.5-.5Z','#ffffdc');c.restore();
+    }
+  },
 };
 
 export function drawWildlife(c:Pen,kind:Species,seconds:number,wave:number){
   animals[kind](c,wave,seconds);
+}
+
+// Keep the dive in the renderer. The notebook and lookout always use the
+// encounter's original coordinates, even when the boat passes right over it.
+export function createSwimmingWildlife(){
+  const diveStart=76,submerged=38,clearance=28;
+  const sides=new WeakMap<PassageEvent,Point>();
+  // Tint the whole animal at once so its eyes, fins and body stay opaque
+  // relative to each other. Reuse the same small surface for every species.
+  const layer=document.createElement('canvas');
+  layer.width=224;layer.height=160;
+  const sprite=layer.getContext('2d')!;
+  sprite.setTransform(4,0,0,4,112,80);
+  sprite.lineJoin=sprite.lineCap='round';
+  return function(c:Pen,event:PassageEvent & {kind:Species},s:Ship,gap:number,seconds:number):Point{
+    const {kind,point:[x,y]}=event,wave=Math.sin(seconds*2+x);
+    if(gap>=diveStart){
+      sides.delete(event);
+      c.save();c.translate(x,y+wave*1.3);drawWildlife(c,kind,seconds,wave);c.restore();
+      return event.point;
+    }
+    // Pick the nearer side of the course just once. Small helm corrections
+    // mustn't flip a submerged animal from port to starboard.
+    const dx=x-s.point[0],dy=y-s.point[1];
+    let side=sides.get(event);
+    if(!side){
+      const v=s.voyage.velocity;
+      const course=v&&Math.hypot(...v)>.1?Math.atan2(v[1],v[0]):s.heading;
+      const nx=-Math.sin(course),ny=Math.cos(course);
+      side=dx*nx+dy*ny<0?[-nx,-ny]:[nx,ny];
+      sides.set(event,side);
+    }
+    const t=Math.min(1,(diveStart-gap)/(diveStart-submerged)),depth=t*t*(3-2*t);
+    const lateral=dx*side[0]+dy*side[1];
+    // If the ship turns into the escape path, rotate that path just enough
+    // to keep the silhouette clear. Allow 6 units of drift at the center
+    // so a straight pass doesn't swing the animal around the bow.
+    const drift=6;
+    if(lateral < -drift){
+      const turn=dx*side[1]-dy*side[0]<0?-1:1;
+      const angle=Math.atan2(dy,dx)+turn*Math.acos(-drift/gap);
+      side=[Math.cos(angle),Math.sin(angle)];
+      sides.set(event,side);
+    }
+    const slip=depth*Math.max(0,clearance-Math.max(0,lateral));
+    const center:Point=[x+side[0]*slip,y+side[1]*slip];
+    sprite.clearRect(-28,-20,56,40);
+    sprite.save();drawWildlife(sprite,kind,seconds,wave);sprite.restore();
+    sprite.save();sprite.globalCompositeOperation='source-atop';
+    sprite.globalAlpha=.48*depth;sprite.fillStyle='#2695aa';sprite.fillRect(-28,-20,56,40);sprite.restore();
+    c.save();c.translate(...center);
+    c.save();c.translate(0,wave*(1.3-depth));
+    c.scale(1-.2*depth,1-.28*depth);
+    c.globalAlpha*=1-.32*depth;c.drawImage(layer,-28,-20,56,40);c.restore();
+    // Broken ripples cross the silhouette, with small bubbles on the surface.
+    c.globalAlpha*=depth;
+    const swell=Math.sin(seconds*3+x+y);
+    c.save();c.scale(1+.09*swell,1+.12*swell);
+    line(c,'M-20 0Q-17-6-4-6M11-5Q17-4 20-1M16 4Q7 8-8 6M-16 4L-19 2','#c6f5e9aa',.85);
+    c.restore();
+    line(c,'M-10 0Q-4-1 1 0T10 0','#b6efe481',.8);
+    oval(c,7,-8-wave,1,1,pearl);oval(c,10,-11-swell,.65,.65,pearl);
+    c.restore();
+    return center;
+  };
 }

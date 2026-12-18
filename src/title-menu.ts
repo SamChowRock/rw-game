@@ -1,11 +1,65 @@
 import { difficulties, isDifficulty, type Difficulty } from './game/game.ts';
 import { button, el, write } from './world/dom.ts';
 import { savePointName } from './world/harbor.ts';
-import { recoveryInfo, damagedSave } from './world/storage.ts';
+import { clockText } from './world/logbook.ts';
+import { recoveryInfo, damagedSave, exportWorld, previewWorld } from './world/storage.ts';
 import type { World } from './world/types.ts';
 
 export type MenuPage = 'title' | 'difficulty';
 export type Screen = MenuPage | 'game';
+
+function downloadFile(raw: string, name: string, type: string) {
+  const link = document.createElement('a');
+  const url = URL.createObjectURL(new Blob([raw], {type}));
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function summary(w: World) {
+  const time = w.progress.playtime;
+  return savePointName(w) + ' · ' + difficulties[w.ship.difficulty].name +
+    ' · ' + w.ship.coins + ' 金币' + (time ? ' · ' + clockText(time.totalMs) : '');
+}
+
+export function openSaveManager(point: World, writable: boolean, confirmImport: (raw: string, summary: string) => void) {
+  const dialog = el<HTMLDialogElement>('save-dialog');
+  const picker = el<HTMLInputElement>('save-file');
+  const canExport = !!savePointName(point);
+  write('save-summary', canExport ? summary(point) : recoveryInfo(point) ? '请先恢复存档再导出。' : '暂无航程记录');
+  write('save-feedback', writable ? '' : '本地存储不可用，暂时无法导入。');
+  button('export-save').disabled = !canExport;
+  button('export-save').onclick = () => {
+    const raw = exportWorld(point);
+    if (raw) downloadFile(raw, '雾港引航-存档.json', 'application/json');
+    else write('save-feedback', '无法导出当前存档。');
+  };
+  button('import-save').disabled = !writable;
+  button('import-save').onclick = () => {
+    picker.value = '';
+    picker.click();
+  };
+  picker.onchange = async () => {
+    const file = picker.files?.[0];
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      write('save-feedback', '文件过大，请选择游戏导出的 JSON 存档。');
+      return;
+    }
+    const raw = await file.text().catch(() => '');
+    if (!dialog.open || picker.files?.[0] !== file) return;
+    const preview = previewWorld(raw);
+    if (!preview) {
+      write('save-feedback', '无法读取此存档。请选择《雾港引航》导出的 JSON 文件。');
+      return;
+    }
+    dialog.close();
+    confirmImport(raw, summary(preview));
+  };
+  picker.value = '';
+  dialog.showModal();
+}
 
 export function createTitleMenu(navigate: (page: MenuPage) => void, resume: () => void, start: (difficulty: Difficulty) => void) {
   const root = el('start-screen');
@@ -13,6 +67,7 @@ export function createTitleMenu(navigate: (page: MenuPage) => void, resume: () =
   const form = el<HTMLFormElement>('start-form');
   const continueButton = button('continue-game');
   const newButton = button('choose-game');
+  const manager = button('save-manager');
   const recoveryPanel = el('save-recovery');
   const download = button('export-damaged');
   let displayed: Screen | undefined;
@@ -32,8 +87,10 @@ export function createTitleMenu(navigate: (page: MenuPage) => void, resume: () =
       navigate('title');
     } else if (displayed === 'title' && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
       event.preventDefault();
-      const next = continueButton.disabled || document.activeElement === continueButton ? newButton : continueButton;
-      next.focus();
+      const choices = [continueButton, newButton, manager].filter(item => !item.disabled);
+      const index = choices.findIndex(item => item === document.activeElement);
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      choices[(index + step + choices.length) % choices.length].focus();
     }
   });
 
@@ -45,6 +102,7 @@ export function createTitleMenu(navigate: (page: MenuPage) => void, resume: () =
 
     root.dataset.page = screen;
     menu.hidden = screen !== 'title';
+    manager.hidden = menu.hidden;
     form.hidden = screen !== 'difficulty';
     const recovery = recoveryInfo(world);
     recoveryPanel.hidden = menu.hidden || !recovery;
@@ -69,13 +127,7 @@ export function createTitleMenu(navigate: (page: MenuPage) => void, resume: () =
       const original = damagedSave(world);
       download.hidden = original === null;
       download.onclick = () => {
-        if (original === null) return;
-        const link = document.createElement('a');
-        const url = URL.createObjectURL(new Blob([original], {type:'application/octet-stream'}));
-        link.href = url;
-        link.download = '雾港引航-原始存档.txt';
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        if (original !== null) downloadFile(original, '雾港引航-原始存档.txt', 'application/octet-stream');
       };
     } else download.onclick = null;
     if (changed) (continueButton.disabled ? newButton : continueButton).focus({preventScroll: true});

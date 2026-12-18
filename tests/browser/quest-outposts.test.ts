@@ -26,6 +26,7 @@ async function resume(t:TestContext,w:World){
   await page.addInitScript(save=>localStorage.setItem('fog-harbor-world-v1',JSON.stringify(save)),w);
   await page.goto(new URL('../../dist/index.html',import.meta.url).href);
   await page.click('#continue-game:enabled');
+  await page.locator('#scene[data-phase="'+w.ship.phase+'"]').waitFor();
   return page;
 }
 
@@ -55,8 +56,47 @@ async function checkInnerOutposts(page:Page,lit:string[]){
 
 test('领取两路通邮时认识临时前哨和常驻敌岛，主线卡列出三片海的暗灯状态',async t=>{
   const page=await resume(t,harbor('引航港'));
-  await readBriefing(page,'两路通邮',[/前哨/,/常驻/],[/潮门湾/]);
+  const prep=page.locator('#quest-preparation');
+  assert.ok(await prep.isVisible());
+  assert.match(await prep.innerText(),/出航前.*按 B.*装配龟甲护板.*双帆灯.*展开/);
+  await readBriefing(page,'两路通邮',[/前哨/,/常驻/,/出航前.*按 B.*装配龟甲护板/],[/潮门湾/]);
   await checkInnerOutposts(page,[]);
+  assert.ok(await prep.isVisible());
+  await prep.getByRole('button',{name:'去装配'}).click();
+  await page.selectOption('#equip-1','turtle');
+  await page.click('#backpack-close');
+  assert.match(await prep.innerText(),/龟甲护板已装配.*双帆灯.*Shift\+2.*展开.*绿区.*空格/);
+  assert.ok(await prep.locator('button').isHidden());
+  assert.match(await page.innerText('#quest-hint'),/下一站.*潮门湾/);
+});
+
+test('从解缆提醒领取第二章时，未装的护板可以留港装配',async t=>{
+  const page=await resume(t,harbor('引航港'));
+  await page.click('#station-close');
+  await page.click('#action');
+  assert.match(await page.innerText('#departure-detail'),/按 B.*装配龟甲护板/);
+  assert.equal(await page.innerText('#depart-with-quest'),'领取并留港整备');
+  await page.click('#depart-with-quest');
+  await page.click('#quest-next');
+  await page.click('#quest-next');
+  await page.locator('#scene[data-phase=port] #quest-preparation').waitFor();
+  assert.ok(await page.locator('#quest-outfit').isVisible());
+});
+
+test('旧档在南帆港可从任务卡补领护板，领取和装配分开提示',async t=>{
+  const w=harbor('南帆港');
+  w.progress.quests['main-inner']='active';
+  w.ship.credited.push('quest/main-first');
+  w.ship.inventory.turtle=0;
+  const page=await resume(t,w);
+  const prep=page.locator('#quest-preparation');
+  assert.ok(await prep.isVisible());
+  assert.match(await prep.innerText(),/免费补领.*龟甲护板/);
+  await prep.getByRole('button',{name:'去补领'}).click();
+  await page.click('#take-passage-spare');
+  await page.click('#backpack-close');
+  assert.match(await prep.innerText(),/出航前.*装配龟甲护板/);
+  assert.equal(await page.innerText('#quest-outfit'),'去装配');
 });
 
 test('第二章续航时提示北风灯对两岸的作用，亲手点灯后主线卡同步更新，浮标群岛仍在警戒',async t=>{
@@ -106,6 +146,7 @@ test('先探索再补领第二章时，说明已有记录并引导直接交付',
   w.progress.visited.push('潮门湾','北汊水道','浮标群岛');
   Object.assign(w.progress.lights,{'北风灯':'lit','双帆灯':'perfect'});
   const page=await resume(t,w);
+  assert.ok(await page.locator('#quest-preparation').isHidden());
   await readBriefing(page,'两路通邮',[/记录已经齐了/,/常驻敌岛/],[/交付并领奖/]);
   await checkInnerOutposts(page,['潮门湾','北汊水道','浮标群岛']);
   await page.click('#quest-action');

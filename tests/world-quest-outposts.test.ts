@@ -7,7 +7,7 @@ import { pilotAnswer } from '../src/world/pilot-advice.ts';
 import { outpostsClearedBy, pirateMaxHp } from '../src/world/pirates.ts';
 import { chapterLampCue } from '../src/world/quest-outposts.ts';
 import { acceptQuest, claimQuest, questJournal } from '../src/world/quests.ts';
-import { flash } from '../src/world/sailing.ts';
+import { cast, flash } from '../src/world/sailing.ts';
 import type { World } from '../src/world/types.ts';
 
 function innerVoyage(){
@@ -29,6 +29,20 @@ function signal(w:World,id:string){
 function cue(w:World,id:string){
   return chapterLampCue(w,id,outpostsClearedBy(w.progress,id));
 }
+
+test('双帆灯的任务提醒跟随装备状态，先点双帆灯后也立刻收起',()=>{
+  const w=innerVoyage(),s=w.ship;
+  assert.match(pilotAnswer(w,1),/靠港.*友岛.*装配龟甲护板/);
+  s.inventory.turtle=0;
+  assert.match(pilotAnswer(w,1),/南帆港.*浮标站.*补领/);
+  s.inventory.turtle=1;s.loadout[0]='turtle';
+  assert.match(pilotAnswer(w,1),/Shift\+1.*展开/);
+  assert.ok(cast(w,0));
+  assert.match(pilotAnswer(w,1),/护板已展开.*绿区.*空格/);
+  assert.ok(signal(w,'双帆灯'));
+  assert.equal(chapter(w).state,'active');
+  assert.doesNotMatch(pilotAnswer(w,1),/护板|补领/);
+});
 
 test('第二章逆序点灯也只显示本次受益的海区，校灯失败不更新前哨',()=>{
   const w=innerVoyage();

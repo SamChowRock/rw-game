@@ -1,7 +1,10 @@
 {
   "name": "fog-harbor",
+  "productName": "雾港引航",
+  "description": "驾驶救援邮船，穿越风浪，点亮海峡航标。",
+  "main": "desktop/main.cjs",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.4",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -9,6 +12,9 @@
   "scripts": {
     "dev": "node scripts/build.mjs --serve",
     "build": "node scripts/build.mjs",
+    "dev:app": "npm run build && electron .",
+    "build:mac": "npm run build && install-electron && electron-builder --mac dmg --publish never",
+    "test:app": "npm run build && node --test tests/desktop/*.test.ts",
     "check": "tsc --noEmit",
     "test": "node --test tests/*.test.ts",
     "test:desktop": "npm run build && node --test --test-concurrency=2 \"tests/browser/!(vimium).test.ts\"",
@@ -19,9 +25,11 @@
     "rxjs": "7.8.2"
   },
   "devDependencies": {
-    "typescript": "5.9.3",
     "@types/node": "24.3.1",
+    "electron": "45.8.1",
+    "electron-builder": "26.18.0",
     "esbuild": "0.25.1",
-    "playwright-core": "1.62.1"
+    "playwright-core": "1.62.1",
+    "typescript": "5.9.3"
   }
 }

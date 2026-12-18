@@ -12,7 +12,7 @@ import { restoreWaveTrial, waveRecordCredit } from './wave-trial.ts';
 import { restoreInlet } from './inlet-rescue.ts';
 import { validDriftwood } from './driftwood.ts';
 import { creditAwards, fit, issueStarterGear, newWorld, passengerCount, returnToLastPort, savePointName, settlePortVoyage, slotCapacity, spareItemCount, stockFastSails } from './harbor.ts';
-import { grappleMarkerMs, netPoint, netRules, passageCatalog, passageFamilies, passageLifetimeMs, stockCargo, type PassageEvent, type PassageState, type Sighting } from './passage-events.ts';
+import { grappleMarkerMs, netPoint, netRules, passageCatalog, passageFamilies, passageLifetimeMs, recordAdditionalSea, stockCargo, type PassageEvent, type PassageState, type Sighting } from './passage-events.ts';
 import { creditQuestRewards, normalizeQuestLog } from './quests.ts';
 import { cleanPlaytime, restoreLogbook } from './logbook.ts';
 import { resupplySlot } from './resupply.ts';
@@ -40,7 +40,7 @@ const strings=(a:unknown):a is string[]=>Array.isArray(a)&&a.every(string);
 const point=(a:unknown)=>Array.isArray(a)&&a.length===2&&a.every(finite);
 const object=(v:unknown)=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const skills=(v:unknown)=>strings(v)&&v.every(id=>skillIds.includes(id as Skill))&&new Set(v).size===v.length;
-const region=(id:string)=>Object.hasOwn(regions,id);
+const region=(id:string)=>string(id)&&Object.hasOwn(regions,id);
 const read=(store:Storage,key:string)=>{try{return store.getItem(key)}catch{return null}};
 function write(store:Storage,key:string,value:string) {
   try {store.setItem(key,value);return true;} catch {return false;}
@@ -59,7 +59,7 @@ function validPassage(state:PassageState) {
 
 function validPassageEvent(event:PassageEvent,r:Region,ms:number) {
   if(!object(event)||!string(event.kind)||!Object.hasOwn(passageCatalog,event.kind)||!finite(event.expiresAt)||!pointInRegion(event.point,r)||
-    event.cargoItem!==undefined&&(event.kind!=='cargo'||!isConsumable(event.cargoItem))||
+    event.cargoItem!==undefined&&(event.kind!=='cargo'||!string(event.cargoItem)||!isConsumable(event.cargoItem))||
     event.fragment!==undefined&&(event.kind!=='cargo'&&event.kind!=='fisher'||!isBlueprint(event.fragment)))return false;
   if(event.drift!==undefined)return event.kind==='logs'&&event.net===undefined&&
     validDriftwood(event.drift,event.point,r,event.expiresAt)&&event.drift.startedAt<=ms&&ms<event.expiresAt;
@@ -103,7 +103,10 @@ function readSightings(raw:unknown):Sighting[] {
   const sightings:Sighting[]=[];
   if(Array.isArray(raw))for(const entry of raw){
     if(!entry||!string(entry.kind)||!Object.hasOwn(passageCatalog,entry.kind)||!string(entry.region)||!region(entry.region))continue;
-    if(!sightings.some(s=>s.kind===entry.kind))sightings.push({kind:entry.kind,region:entry.region});
+    if(sightings.some(s=>s.kind===entry.kind))continue;
+    const sight:Sighting={kind:entry.kind,region:entry.region};
+    if(Array.isArray(entry.otherSeas))for(const sea of entry.otherSeas)if(string(sea))recordAdditionalSea(sight,sea);
+    sightings.push(sight);
   }
   return sightings;
 }
@@ -266,7 +269,7 @@ function validShip(w:World) {
     !object(s.readyAt)||!Object.values(s.readyAt).every(finite)||!strings(s.credited)||
     !object(s.inventory)||!worldItemIds.every(id=>count(s.inventory[id]))||
     !Array.isArray(s.rounds)||s.rounds.length!==slots||!s.rounds.every(n=>count(n,2))||
-    !Array.isArray(s.loadout)||s.loadout.length!==slots||!s.loadout.every(id=>id===null||Object.hasOwn(gear,id)))return false;
+    !Array.isArray(s.loadout)||s.loadout.length!==slots||!s.loadout.every(id=>id===null||string(id)&&Object.hasOwn(gear,id)))return false;
   if(!Array.isArray(s.shots)||!s.shots.every(v=>point(v.origin)&&point(v.direction)&&finite(v.at))||
     s.contact!==null&&(!['warning','impact'].includes(s.contact.phase)||!point(s.contact.position)||!point(s.contact.target)||!finite(s.contact.since))||
     !Array.isArray(s.pirates)||s.pirates.length>4||!s.pirates.every(p=>object(p)&&count(p.patrolIndex,1)&&
@@ -291,7 +294,7 @@ function validShip(w:World) {
   return a===null||(portIds.has(a.port)&&skills(a.fresh)&&[a.health,a.score,a.lights,a.supplies,a.delivered].every(n=>count(n))&&
     (a.pendingItems===undefined||skills(a.pendingItems)&&a.pendingItems.every(id=>a.fresh.includes(id)))&&
     (a.hullLimit===undefined||upgradeTracks.hull.limits.some(limit=>limit===a.hullLimit))&&
-    (a.freshAids===undefined||Array.isArray(a.freshAids)&&a.freshAids.every(id=>Object.hasOwn(aids,id))));
+    (a.freshAids===undefined||strings(a.freshAids)&&a.freshAids.every(id=>Object.hasOwn(aids,id))));
 }
 function restoreWorldVictory(w:World){
   const p=w.progress,log=p.quests;
@@ -306,10 +309,11 @@ function restoreWorldVictory(w:World){
   p.won=complete;
 }
 const rebuiltLogs=new WeakSet<World>();
-function parseWorld(raw:string|null):World|null {
+function parseWorld(raw:string|null,fromFile=false):World|null {
   if(!raw)return null;
   try {
     const w=JSON.parse(raw) as World,p=w.progress;
+    if(fromFile&&!safeFileData(w))return null;
     if(w.version!==1||!string(w.id)||!w.id||!w.ship||!p||
       typeof p.tutorial!=='boolean'||typeof p.won!=='boolean'||!strings(p.visited)||!p.visited.every(region)||
       !strings(p.ports)||!p.ports.every(id=>portIds.has(id))||!strings(p.crossings)||!object(p.lights)||
@@ -317,7 +321,7 @@ function parseWorld(raw:string|null):World|null {
       !Object.entries(p.seals).every(([id,seals])=>portIds.has(id)&&skills(seals))||
       !object(p.best)||!Object.entries(p.best).every(([id,v])=>portIds.has(id)&&count(v))||
       !object(p.charts)||!Object.entries(p.charts).every(([id,ch])=>region(id)&&strings(ch.places)&&object(ch.cells)&&Object.values(ch.cells).every(n=>n===1))||
-      !Array.isArray(p.aids)||!p.aids.every(id=>Object.hasOwn(aids,id))||
+      !strings(p.aids)||!p.aids.every(id=>Object.hasOwn(aids,id))||
       !count(p.practice.calm)||!count(p.practice.swift))return null;
     p.blueprints=Array.isArray(p.blueprints)?[...new Set(p.blueprints.filter(isBlueprint))]:[];
     p.aids=[...new Set(p.aids)];
@@ -598,7 +602,7 @@ export function recoverWorld(store:Storage,current:World):World|null {
 // conditional write for the next locked reader/writer, without touching the save.
 const handoffPrefix='fog-harbor-world-exit/';
 const clockHandoff=handoffPrefix+'clock/';
-const exitId=()=>globalThis.crypto?.randomUUID?.()??Date.now()+'-'+Math.random();
+const recordId=()=>globalThis.crypto?.randomUUID?.()??Date.now()+'-'+Math.random();
 const staged=new WeakMap<World,{key:string;raw:string;clock:Timers}>();
 export function stageClockOnExit(store:Storage,w:World){
   const base=baselines.get(w),prior=savedTimers.get(w);
@@ -609,7 +613,7 @@ export function stageClockOnExit(store:Storage,w:World){
   if(!sameBerth(prior,current)||!validClock(current))return false;
   if(current.berthMs===prior.berthMs&&current.playtime?.totalMs===prior.playtime?.totalMs)return true;
   const raw=JSON.stringify(current);
-  return raw===latest||write(store,clockHandoff+exitId(),raw);
+  return raw===latest||write(store,clockHandoff+recordId(),raw);
 }
 export function stageWorldOnExit(store:Storage,w:World) {
   if(recoveries.has(w)||!canStoreWorld(w))return false;
@@ -619,7 +623,7 @@ export function stageWorldOnExit(store:Storage,w:World) {
   const raw=encodeWorld(w);
   if(!raw)return false;
   if(base.auto===raw)return true;
-  const key=staged.get(w)?.key??handoffPrefix+exitId();
+  const key=staged.get(w)?.key??handoffPrefix+recordId();
   if(!write(store,key,JSON.stringify({base,raw})))return false;
   staged.set(w,{key,raw,clock:timers(w)});return true;
 }
@@ -766,20 +770,51 @@ export function loadCheckpoint(store:Storage,current:World,live?:World):World|nu
   savedTimers.set(w,timers(w));
   return w;
 }
-export function resetWorld(store:Storage):World;
-export function resetWorld(store:Storage,current:World,difficulty?:Difficulty):World|null;
-export function resetWorld(store:Storage,current?:World,difficulty?:Difficulty):World|null {
+// Transfer only the active save point. Device preferences and legacy slots stay local.
+export function exportWorld(point:World){
+  return savePointName(point)?encodeWorld(point):null;
+}
+// Check even unknown fields before migrating a file. Saves are cloned and merged
+// during play, so avoid deep object graphs and keys that shadow built-in methods.
+function safeFileData(value:unknown,depth=0):boolean {
+  if(depth>32)return false;
+  if(typeof value==='number')return Math.abs(value)<=Number.MAX_SAFE_INTEGER;
+  if(!value||typeof value!=='object')return true;
+  if(Array.isArray(value))return value.every(item=>safeFileData(item,depth+1));
+  return Object.entries(value).every(([key,item])=>
+    key!=='prototype'&&!Object.hasOwn(Object.prototype,key)&&safeFileData(item,depth+1));
+}
+export function previewWorld(raw:string):World|null {
+  const w=parseWorld(raw,true);
+  if(!w||!savePointName(w)||!pointInRegion(w.ship.point,regions[w.ship.region]))return null;
+  restorePassage(w);
+  w.ship.helm=null;
+  return w;
+}
+export function importWorld(store:Storage,current:World,raw:string):World|null {
+  const w=previewWorld(raw);
+  if(!w)return null;
+  // Even a file from this device must not inherit the old clock or island snapshot.
+  w.id=recordId();
+  return replaceWorld(store,current,w);
+}
+function replaceWorld(store:Storage,current:World|undefined,w:World):World|null {
   if(current&&!isCurrentWorld(store,current))return null;
-  const w=newWorld(difficulty);
   const base=snapshots(store);
   if(current&&recoveries.has(current)&&!archiveDamaged(store,base))return null;
-  if(!current&&base.auto!==null&&!parseWorld(base.auto))return w;
+  if(!current&&base.auto!==null&&!parseWorld(base.auto))return null;
   baselines.set(w,base);
-  if(!saveWorld(store,w))return current?null:w;
+  if(!saveWorld(store,w))return null;
   write(store,migratedKey,'1');
   try {store.removeItem(islandKey);}catch{/* A checkpoint from another world is ignored. */}
   baselines.set(w,snapshots(store));
   return w;
+}
+export function resetWorld(store:Storage):World;
+export function resetWorld(store:Storage,current:World,difficulty?:Difficulty):World|null;
+export function resetWorld(store:Storage,current?:World,difficulty?:Difficulty):World|null {
+  const w=newWorld(difficulty);
+  return replaceWorld(store,current,w)??(current?null:w);
 }
 
 // The comparison and both localStorage writes must run inside one origin-wide

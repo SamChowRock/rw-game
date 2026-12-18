@@ -10,7 +10,7 @@ import { createHullDamage } from './render/hull-damage.ts';
 import { createSupplyWarning } from './render/supply-warning.ts';
 import { createWhaleSong } from './render/whale-song.ts';
 import { createWorldScene } from './render/world-scene.ts';
-import { createTitleMenu, type MenuPage, type Screen } from './title-menu.ts';
+import { createTitleMenu, openSaveManager, type MenuPage, type Screen } from './title-menu.ts';
 import { actionRadius, distance, harborReef, isShipwright, regions, startPort, village, waterLamp } from './world/atlas.ts';
 import { createAchievementFeed, victoryRecord } from './world/achievement-feed.ts';
 import { atFirstHandIn, createArrivalLessons } from './world/arrival-lessons.ts';
@@ -54,7 +54,7 @@ import { createStationPanel } from './world/station-panel.ts';
 import { createVoyageUI } from './world/voyage-ui.ts';
 import { handleRequest, passengerPreview } from './world/sea-requests.ts';
 import { accelerationSeconds, beaconOffset, beaconWindow, bearingReadout, cancelPassage, cast, confirmPassage, discoveredBeacons, flash, gearCooldownSeconds, gearMotionBlock, keeperRaft, moor, nearbyBeacon, nearbyRaft, nearbyShore, needsBeaconCharge, offRoute, pendingPassage, reefImpactTitle, reefInstructions, rescue, shipwrightRepair, steer, step, supplyRate, toggleTack, turnAround, visibleRaft, waterBagGain } from './world/sailing.ts';
-import { hasCheckpoint, isCurrentWorld, loadCheckpoint, loadWorld, recoveryInfo, recoverWorld, resetWorld, saveClock, saveWorld, stageClockOnExit, stageWorldOnExit, syncSavedClock, withSaveLock } from './world/storage.ts';
+import { hasCheckpoint, importWorld, isCurrentWorld, loadCheckpoint, loadWorld, recoveryInfo, recoverWorld, resetWorld, saveClock, saveWorld, stageClockOnExit, stageWorldOnExit, syncSavedClock, withSaveLock } from './world/storage.ts';
 import type { Phase, Place, Point, World } from './world/types.ts';
 import { showGear } from './world/gear-hud.ts';
 import { seaBrakeActive, tackAngle, tackProgress, windFor, windMotion } from './world/wind.ts';
@@ -173,7 +173,7 @@ function startSession(savePoint:World,checkpoint=false){
       write(id,text);
     }
   }
-  const saveFailure='浏览器未能写入存档点，本页仍可从最近的港口或友岛继续。';
+  const saveFailure='未能写入本地存档，关闭前仍可从最近的港口或友岛继续。';
   function useSavePoint(point:World,hasManual:boolean){
     coach.close();
     hullDamage.clear();
@@ -386,6 +386,28 @@ function startSession(savePoint:World,checkpoint=false){
     screen='game';
     resetClock();
   }
+  button('save-manager').onclick=()=>{
+    function open(){
+      if(screen==='title'&&!document.querySelector('dialog[open]'))openSaveManager(savePoint,!!storage,confirmImport);
+    }
+    if(storage)saveAction(open);
+    else open();
+  };
+  function confirmImport(raw:string,summary:string){
+    const warning=recoveryInfo(savePoint)?'将保留损坏的原始记录，并替换本地备份和旧友岛档。':
+      savePointName(savePoint)?'将替换本地存档、备份和旧友岛档。若要保留原进度，请先取消并导出存档。':'导入后可在主界面继续游戏。';
+    confirmAction('导入存档？',summary+'。'+warning,()=>{
+      saveAction(store=>{
+        if(screen!=='title')return;
+        const imported=importWorld(store,savePoint,raw);
+        if(!imported){saveStatus('导入失败，原存档未被替换。请检查本地存储空间。');return;}
+        useSavePoint(imported,false);
+        saveStatus('已导入「'+savePointName(imported)+'」的存档。');
+        refresh();
+        button('continue-game').focus({preventScroll:true});
+      });
+    },'确认导入');
+  }
   function continueGame(){
     const recovery=recoveryInfo(savePoint);
     if(recovery){
@@ -395,7 +417,7 @@ function startSession(savePoint:World,checkpoint=false){
         saveAction(store=>{
           if(screen!=='title')return;
           const restored=recoverWorld(store,savePoint);
-          if(!restored){saveStatus('恢复失败，原始存档仍已保留。请检查浏览器存储空间。');return;}
+          if(!restored){saveStatus('恢复失败，原始存档仍已保留。请检查本地存储空间。');return;}
           useSavePoint(restored,hasCheckpoint(store,restored));
           saveStatus('');enterGame();
         });
@@ -427,7 +449,7 @@ function startSession(savePoint:World,checkpoint=false){
       saveAction(store=>{
         if(screen!=='difficulty')return;
         const fresh=resetWorld(store,savePoint,difficulty);
-        if(!fresh){saveStatus(recovery?'未能开始新游戏，原始存档仍已保留。请检查浏览器存储空间。':'浏览器未能写入新游戏，当前进度仍可继续。');return;}
+        if(!fresh){saveStatus(recovery?'未能开始新游戏，原始存档仍已保留。请检查本地存储空间。':'未能保存新游戏，当前进度仍可继续。');return;}
         useSavePoint(fresh,false);
         saveStatus('');enterGame();
       });
@@ -512,7 +534,7 @@ function startSession(savePoint:World,checkpoint=false){
         return '沿航线寻找港池和航口。靠近浮标可发信，靠近友岛可以停泊。';
       case 'ashore': return '登岛会自动存档。在这里可以交接乘客、投递邮务或补给。';
       case 'moored': return currentIsland()?'按 E 登上友岛即可存档，也可以留在船上等风。':'船已系稳，可以在这里等风。';
-      case 'paused':case 'away': return '在本页继续可回到原船位。返回主界面将回到上次存档点。';
+      case 'paused':case 'away': return '继续游戏可回到原船位。返回主界面将回到上次存档点。';
       case 'lost': return '救援船会送你返回上次停靠的正式港，免费修复船体并补满本级补给。';
     }
   }
@@ -781,7 +803,6 @@ function startSession(savePoint:World,checkpoint=false){
     const recalibrate=practice&&seaBrakeActive(s);
     const chargeRequired=!!lamp&&needsBeaconCharge(world,lamp.id),ray=readyShortcut('ray');
     const reefLanding=lamp?.id===reefBeacon&&!already;
-    const plate=readyShortcut('turtle');
     const affected=lamp&&!already?outpostsClearedBy(world.progress,lamp.id):[];
     const lesson=lamp&&!already?chapterLampCue(world,lamp.id,affected):'';
     const waterCue=lesson||(practice?(recalibrate?'绿区按空格复校，仅计入稳船点灯挑战。':'发动定点抛锚，可复校此灯完成稳船点灯挑战。'):'')||
@@ -836,7 +857,13 @@ function startSession(savePoint:World,checkpoint=false){
     if(coach.id==='bay-lamp')primary.hidden=true;
     if(lamp&&(!already||recalibrate)){
       write('target',lamp.name+(recalibrate?' · 复校':s.charge?' · 已蓄能':''));
-      write('signal-timing',reefLanding&&!s.shield?(plate?'先用'+plate:'先装配龟甲护板'):chargeRequired?(ray?'先用'+ray:'先装配电鳐蓄能灯'):'绿区按空格');
+      let timing='绿区按空格';
+      if(reefLanding&&!s.shield){
+        const wait=gearCooldownSeconds(s,'turtle');
+        timing=!s.loadout.includes('turtle')?'先装配龟甲护板':
+          wait?'龟甲护板冷却 '+wait+' 秒':'先用'+readyShortcut('turtle');
+      }else if(chargeRequired)timing=ray?'先用'+ray:'先装配电鳐蓄能灯';
+      write('signal-timing',timing);
       el('zone').style.width=rules.window/20+'%';el('center').style.width=rules.perfect/20+'%';
       showNeedle();
     }
@@ -915,6 +942,7 @@ function startSession(savePoint:World,checkpoint=false){
       if(id==='main-first'&&equipmentLessons.afterQuest(world,departAfter)){showHud();return;}
       if(choosePost)openStation(button('station-toggle'),true);
       else if(departAfter)act(startOrResume);
+      else if(quest.preparation?.action)openStation(button('station-toggle'),true);
       else focusGameKeys();
       showHud();
     });
@@ -959,6 +987,7 @@ function startSession(savePoint:World,checkpoint=false){
     if(!chapter||(!remindCharts&&!remindPost&&!needsRoute&&!handIn&&(!chapter.canAccept||underway))){act(startOrResume);return;}
     const fitBreaker=chapter.id==='main-breakers'&&!harborReefOpen(world.progress)&&
       (world.ship.inventory.breaker>0?!world.ship.loadout.includes('breaker'):passageSpare(world)==='breaker');
+    const stayForGear=fitBreaker||!!chapter.preparation?.action;
     const expected=world;
     if(remindCharts){
       write('departure-title','还有绘图委托可领');
@@ -977,8 +1006,8 @@ function startSession(savePoint:World,checkpoint=false){
       write('departure-quest',chapter.title);
       write('departure-detail',handIn?'引航港已登记抵港。现在可以在任务卡交付「湾口试航」，领到潮门湾小地图再出海。':needsRoute?
         '选好邮路才能取首封信。现在出航，主线会停在第三章，探索和点灯照常记录。你可以在任一正式港补选。':
-        (firstLetter||chapter.goal)+(chartsAvailable?'「分区绘图」也已开放，可返回任务卡三选一，或下次靠港再领。':''));
-      write('depart-with-quest',handIn?(chapter.canClaim?'返回交付并领奖':'补领并留港交付'):needsRoute?'返回选邮路':chapter.id===firstPostChapter.id?'领取并选择邮路':fitBreaker?'领取并留港整备':'领取主线并出航');
+        (firstLetter||chapter.goal)+(chapter.preparation?.text??'')+(chartsAvailable?'「分区绘图」也已开放，可返回任务卡三选一，或下次靠港再领。':''));
+      write('depart-with-quest',handIn?(chapter.canClaim?'返回交付并领奖':'补领并留港交付'):needsRoute?'返回选邮路':chapter.id===firstPostChapter.id?'领取并选择邮路':stayForGear?'领取并留港整备':'领取主线并出航');
       write('depart-skip',handIn?'稍后交付，先出航':needsRoute?'先探索，直接出航':'本次不领，直接出航');
     }
     button('depart-back').hidden=needsRoute||remindCharts;
@@ -992,7 +1021,7 @@ function startSession(savePoint:World,checkpoint=false){
       });
       else if(remindCharts)openChartCommissions();
       else if(handIn&&chapter.canClaim)openStation(button('action'),true);
-      else if(departure.returnValue==='accept'&&!needsRoute)receiveQuest(chapter.id,!fitBreaker);
+      else if(departure.returnValue==='accept'&&!needsRoute)receiveQuest(chapter.id,!stayForGear);
       else openStation(button('action'),true);
     },{once:true});
     departure.showModal();
@@ -1011,6 +1040,7 @@ function startSession(savePoint:World,checkpoint=false){
   button('quest-track').onclick=()=>openStation(button('quest-track'),true);
   button('alert-open').onclick=()=>openStation(button('alert-open'));
   button('open-outfit').onclick=toggleBackpack;
+  button('quest-outfit').onclick=toggleBackpack;
   button('forecast-outfit').onclick=toggleBackpack;
   button('shipping-badge').onclick=()=>{
     if(!station.isOpen())openStation(button('shipping-badge'));
@@ -1166,6 +1196,9 @@ function startSession(savePoint:World,checkpoint=false){
   dragControl(el('helm'),true);dragControl(canvas,false);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend();else foreground();});
   window.addEventListener('blur',suspend);window.addEventListener('focus',foreground);
+  if(window.harborApp)window.addEventListener('beforeunload',event=>{
+    if(screen==='game'&&!savePointName(world))event.preventDefault();
+  });
   window.addEventListener('pagehide',()=>{
     suspend();
     if(storage&&pendingSave===savePoint)stageWorldOnExit(storage,savePoint);

@@ -1,5 +1,6 @@
 import { distance, regions, sight, village } from './atlas.ts';
 import { onLinkedLane } from './lighthouse.ts';
+import { matchesWildlifeTime } from './wildlife.ts';
 import type { Point, Progress, World } from './types.ts';
 
 const dusk=210000,night=255000,dawn=435000,cycle=480000;
@@ -54,6 +55,9 @@ export function waitForLight(w:World){
   if(s.region===village||s.phase!=='port'&&s.phase!=='ashore')return false;
   const towardsNight=daylight(w).period==='day';
   p.sunMs=towardsNight?night:0;
+  // Waiting on an island changes the light without advancing the voyage.
+  const passage=s.voyage.passage;
+  if(passage)passage.active=passage.active.filter(event=>matchesWildlifeTime(event.kind,towardsNight?'night':'day'));
   s.message=towardsNight?'夜幕降临。出航后按 L 开关船头灯。':'天已放亮，海面视野恢复。';
   return true;
 }

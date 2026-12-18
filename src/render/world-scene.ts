@@ -15,14 +15,14 @@ import { trialTarget } from '../world/wave-trial.ts';
 import { drawTrialGuide, drawWaveLine } from './wave-trial.ts';
 import { daylight, canSeeAtSea, lightReach } from '../world/daylight.ts';
 import { drawBowLight, drawLighthouse, drawNightWater, navigationLight, visibleWater } from './night-sea.ts';
-import { drawWildlife } from './wildlife.ts';
+import { createSwimmingWildlife, drawWildlife } from './wildlife.ts';
 import { shipLimit } from '../world/ship-upgrades.ts';
 import { missingChartQuest } from '../world/quests.ts';
 import { reefBeacon } from '../world/passage-gear.ts';
 import { enemyRange, lookoutRules, batteryShot, shellRadius } from '../world/encounters.ts';
 import { hostileShore, pirateFire, pirateHp, pirateMaxHp } from '../world/pirates.ts';
 import { drawSeaMonster } from './sea-monster.ts';
-import { findPage, hazardRadius, netRadius, passageCatalog, passageDistance, trappedNet, type DepartingFisher, type PassageEvent, type PassageKind } from '../world/passage-events.ts';
+import { findPage, hazardRadius, isWildlife, netRadius, passageCatalog, passageDistance, trappedNet, visiblePassage, type DepartingFisher, type PassageEvent, type PassageKind } from '../world/passage-events.ts';
 import { driftwoodPositions, woodRadius } from '../world/driftwood.ts';
 import { sightedHarborReef } from '../world/passage-gear.ts';
 import { activeSounding, soundingHalfAngle, soundingInView, soundingRadius } from '../world/sounding.ts';
@@ -573,14 +573,33 @@ export function drawPassagePortrait(canvas:HTMLCanvasElement,kind:PassageKind,sc
   canvas.width=152*scale;canvas.height=100*scale;
   const c=canvas.getContext('2d');
   if(!c)return;
+  const info=passageCatalog[kind],period=info.family==='wildlife'?info.period:undefined;
+  const water=period==='night'?'#193950':period==='day'?'#397577':'#386568';
+  const ripple=period==='night'?'#416579':'#65928b';
+  canvas.style.backgroundColor=water;
   c.scale(scale,scale);
   c.save();c.translate(76,51);c.scale(3,3);c.lineCap='round';c.lineJoin='round';
-  line(c,[[-28,9],[-15,8],[-7,9]],'#65928b',.7);
-  line(c,[[7,-10],[16,-11],[25,-10]],'#65928b',.7);
+  line(c,[[-28,9],[-15,8],[-7,9]],ripple,.7);
+  line(c,[[7,-10],[16,-11],[25,-10]],ripple,.7);
+  if(period){
+    c.save();c.translate(-20.25,-12);c.scale(.82,.82);
+    if(period==='night'){
+      c.fillStyle='#ffe6a2';c.beginPath();c.arc(0,0,3,.5,4.44);
+      c.bezierCurveTo(-1,0,0,2,2.63,1.44);c.fill();
+    }else{
+      ring(c,0,0,1.9,'#ffdd86',1,true);
+      for(let i=0;i<8;i++){
+        const x=Math.cos(i*tau/8),y=Math.sin(i*tau/8);
+        line(c,[[2.8*x,2.8*y],[3.6*x,3.6*y]],'#ffdd86',.65);
+      }
+    }
+    c.restore();
+    c.translate(1.5,.25);c.scale(.93,.93);
+  }
   passageIcon(c,kind,0,0);
   c.restore();
   c.globalCompositeOperation='destination-over';
-  c.fillStyle='#386568';c.fillRect(0,0,152,100);
+  c.fillStyle=water;c.fillRect(0,0,152,100);
   c.globalCompositeOperation='source-over';
 }
 function drawFishingNet(c:Pen,s:Ship,event:PassageEvent,scale:number,seconds:number){
@@ -952,6 +971,7 @@ function fallback(c:Pen,v:View,wind:Weather,sea:string,origin:Point){
 export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement):(w:World)=>void{
   const c=chart.getContext('2d');
   if(!c)throw Error('无法创建航行画布');
+  const drawSwimmingWildlife=createSwimmingWildlife();
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
   const swellOrigin:Point=[0,0];
   let waveTime=0,lastVoyage:Ship['voyage']|undefined;
@@ -1069,9 +1089,18 @@ export function createWorldScene(ocean:HTMLCanvasElement,chart:HTMLCanvasElement
       else site(c,w,r,p,scale,rescueTarget,keeper,sky.darkness);
     }
     for(const event of s.voyage.passage?.active??[]){
-      if(passageDistance(event,s.point,s.voyage.ms)>(event.net?.lookout??sight))continue;
-      if(passageCatalog[event.kind].family!=='hazard'&&!canSeeAtSea(w,event.point,sky))continue;
-      if(event.kind==='net'&&event.net)drawFishingNet(c,s,event,scale,seconds);
+      const gap=passageDistance(event,s.point,s.voyage.ms);
+      if(gap>(event.net?.lookout??sight))continue;
+      if(!visiblePassage(w,event,sky))continue;
+      if(isWildlife(event)){
+        const [x,y]=drawSwimmingWildlife(c,event,s,gap,seconds);
+        const captionY=y+14+10/scale;
+        c.save();
+        c.globalAlpha*=Math.min(1,Math.max(0,(Math.hypot(x-s.point[0],captionY-s.point[1])-16)/16));
+        label(c,passageCatalog[event.kind].name,x,captionY,scale);
+        c.restore();
+      }
+      else if(event.kind==='net'&&event.net)drawFishingNet(c,s,event,scale,seconds);
       else if(event.drift)drawDriftwood(c,s,event,scale,seconds);
       else passageSite(c,event.kind,event.point,scale,seconds,undefined,findPage(w,event));
     }

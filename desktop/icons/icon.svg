@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>雾港引航 · 湾口灯</title>
+  <defs>
+    <path id="tile" d="M386 100H638C738 100 788 103 830 130Q869 155 894 194C921 236 924 286 924 386V638C924 738 921 788 894 830Q869 869 830 894C788 921 738 924 638 924H386C286 924 236 921 194 894Q155 869 130 830C103 788 100 738 100 638V386C100 286 103 236 130 194Q155 155 194 130C236 103 286 100 386 100Z"/>
+    <clipPath id="frame"><use xlink:href="#tile"/></clipPath>
+    <filter id="shadow" x="-12%" y="-12%" width="124%" height="130%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#09233f"/>
+      <stop offset=".45" stop-color="#086483"/>
+      <stop offset=".75" stop-color="#5ec4bd"/>
+      <stop offset="1" stop-color="#fff0b1"/>
+    </linearGradient>
+    <radialGradient id="dusk" cx=".17" cy="1" r=".64">
+      <stop stop-color="#fffbd1"/>
+      <stop offset=".32" stop-color="#ffb561" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#ffc188" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#fffbcc"/>
+      <stop offset=".34" stop-color="#ffbf3d" stop-opacity=".96"/>
+      <stop offset=".61" stop-color="#ffa42d" stop-opacity=".5"/>
+      <stop offset="1" stop-color="#ffbb43" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="beam">
+      <stop stop-color="#fdd779" stop-opacity=".14"/>
+      <stop offset=".6" stop-color="#ffd36a" stop-opacity=".73"/>
+      <stop offset="1" stop-color="#fff6ba"/>
+    </linearGradient>
+    <linearGradient id="glass">
+      <stop stop-color="#ec7211"/>
+      <stop offset=".28" stop-color="#ffde41"/>
+      <stop offset=".5" stop-color="#fff"/>
+      <stop offset=".72" stop-color="#ffdf3d"/>
+      <stop offset="1" stop-color="#ed7615"/>
+    </linearGradient>
+    <linearGradient id="roof">
+      <stop stop-color="#ffdc82"/>
+      <stop offset=".12" stop-color="#c48444"/>
+      <stop offset=".35" stop-color="#497a82"/>
+      <stop offset=".63" stop-color="#173d56"/>
+      <stop offset="1" stop-color="#061931"/>
+    </linearGradient>
+    <linearGradient id="wall">
+      <stop stop-color="#ffe594"/>
+      <stop offset=".16" stop-color="#fff7cf"/>
+      <stop offset=".38" stop-color="#fffce6"/>
+      <stop offset=".7" stop-color="#e0e8db"/>
+      <stop offset=".71" stop-color="#aec7ca"/>
+      <stop offset=".99" stop-color="#6598a9"/>
+      <stop offset="1" stop-color="#ffe383"/>
+    </linearGradient>
+    <linearGradient id="red">
+      <stop stop-color="#ffaf46"/>
+      <stop offset=".29" stop-color="#ff5731"/>
+      <stop offset=".68" stop-color="#e53323"/>
+      <stop offset=".69" stop-color="#a02e30"/>
+      <stop offset="1" stop-color="#5f2338"/>
+    </linearGradient>
+    <linearGradient id="sea" x2=".1" y2="1">
+      <stop stop-color="#67e0ce"/>
+      <stop offset=".33" stop-color="#078b9e"/>
+      <stop offset="1" stop-color="#063352"/>
+    </linearGradient>
+    <linearGradient id="swell" x1=".8" y1=".05" x2=".95" y2=".8">
+      <stop stop-color="#139d9f"/>
+      <stop offset=".6" stop-color="#065674"/>
+      <stop offset="1" stop-color="#082c4d"/>
+    </linearGradient>
+    <linearGradient id="foam">
+      <stop stop-color="#46cace"/>
+      <stop offset=".38" stop-color="#e4fff1"/>
+      <stop offset=".52" stop-color="#fff8c8"/>
+      <stop offset="1" stop-color="#4bc2c8"/>
+    </linearGradient>
+    <path id="ray" d="M512 310L80 140V382L512 342Z" fill="url(#beam)"/>
+    <path id="spark" d="M0-32C4-6 6-5 24 0C6 4 4 6 0 32C-4 6-6 4-24 0C-6-5-4-6 0-32" fill="#fff5c5"/>
+    <g id="window">
+      <path d="M-17 32V0a17 17 0 0 1 34 0v32" fill="#be8b52"/>
+      <path d="M-13 30V1a13 13 0 0 1 26 0v29" fill="#102e42"/>
+      <path d="M-17 33h34" stroke="#fff6ca" stroke-width="4"/>
+    </g>
+  </defs>
+  <use xlink:href="#tile" y="13" fill="#061525" opacity=".34" filter="url(#shadow)"/>
+  <g clip-path="url(#frame)">
+    <!-- Dusk over the strait -->
+    <path fill="url(#sky)" d="M90 90h844v560H90z"/>
+    <path fill="url(#dusk)" d="M90 90h844v560H90z"/>
+    <use xlink:href="#ray"/>
+    <use xlink:href="#ray" transform="translate(1024) scale(-1 1)"/>
+    <circle cx="512" cy="321" r="222" fill="url(#glow)"/>
+    <use xlink:href="#spark" transform="translate(721 433)"/>
+    <use xlink:href="#spark" transform="translate(796 491) scale(.45)"/>
+    <use xlink:href="#spark" transform="translate(335 178) scale(.59)"/>
+    <g fill="#fff3bd">
+      <circle cx="655" cy="196" r="4"/><circle cx="762" cy="165" r="3"/>
+      <circle cx="220" cy="411" r="4"/><circle cx="855" cy="414" r="5"/>
+      <path d="M175 489Q220 471 248 503Q261 462 310 461Q270 476 251 533Q219 492 175 489Z"/>
+      <path d="M290 426Q317 414 341 437Q352 411 380 410Q358 421 343 456Q320 433 290 426Z"/>
+    </g>
+    <path fill="#337593" opacity=".52" d="M100 627L157 602L188 609L244 579L270 579L314 563L366 585L404 581L501 624L629 587L671 590L728 552L748 557L793 541L917 608V660H100Z"/>
+    <path fill="#194762" d="M90 541L177 569L216 609L254 611L325 647H614L731 611L772 613L805 591L872 567L934 514V686H90Z"/>
+    <path fill="url(#sea)" d="M90 645H934V945H90Z"/>
+    <path fill="#ffea9b" d="M105 653L325 646L400 651L287 656L340 665L133 676L207 663Z"/>
+    <!-- Rubble and the whitewashed, red-banded tower -->
+    <path fill="#092c43" d="M202 745L260 698L316 685L352 659L395 662L631 665L664 672L686 696L754 734V785H202Z"/>
+    <path fill="url(#wall)" d="M425 400H599L653 707Q510 733 371 707Z"/>
+    <path fill="url(#red)" d="M403 525Q512 509 621 525L637 615Q512 603 387 615Z"/>
+    <path fill="#0a2c45" opacity=".34" d="M425 400H599L610 463L449 420L413 469Z"/>
+    <use xlink:href="#window" transform="translate(480 463)"/>
+    <use xlink:href="#window" transform="translate(480 555)"/>
+    <path fill="#733e2f" d="M443 716V665a35 35 0 0 1 70 0v51"/>
+    <path fill="#0c2e44" d="M450 716V665a28 28 0 0 1 56 0v51"/>
+    <path fill="#ffc251" d="M461 683V663a15 15 0 0 1 30 0v20"/>
+    <path stroke="#183342" stroke-width="5" d="M476 646v40m-17-21h33"/>
+    <!-- Lantern, cap and gallery -->
+    <path fill="url(#glass)" stroke="#452838" stroke-width="14" d="M424 267H600V379H424Z"/>
+    <path fill="#ffffdc" d="M475 277H549V377H475Z"/>
+    <path stroke="#945029" stroke-width="8" d="M465 276V379M559 276V379"/>
+    <circle cx="512" cy="327" r="88" fill="url(#glow)"/>
+    <circle cx="512" cy="327" r="38" fill="#fffef2"/>
+    <path stroke="#0b253b" stroke-width="13" d="M512 240V172"/>
+    <circle cx="512" cy="179" r="14" fill="#ffc977"/>
+    <path fill="url(#roof)" stroke="#0b273f" stroke-width="10" d="M401 269Q464 244 491 211H533Q560 244 623 269Z"/>
+    <path stroke="#081f34" stroke-linecap="round" stroke-width="20" d="M402 272H622"/>
+    <path stroke="#ffc765" stroke-linecap="round" stroke-width="5" d="M399 281H625"/>
+    <g stroke="#122e40" stroke-width="8" fill="none">
+      <path d="M383 386V353Q512 336 641 353V386M424 350V381M600 350V381M470 346V380M554 346V380"/>
+    </g>
+    <path fill="url(#roof)" stroke="#092537" stroke-width="9" d="M387 389Q512 377 637 389L599 419Q512 409 425 419Z"/>
+    <path stroke="#071c2f" stroke-width="23" stroke-linecap="round" fill="none" d="M377 388Q512 370 647 388"/>
+    <path stroke="#ffe299" stroke-width="5" stroke-linecap="round" fill="none" d="M376 377Q505 360 648 377"/>
+    <!-- Cross seas and foam at the foot of the light -->
+    <path fill="url(#swell)" d="M92 765C170 720 213 679 314 696C523 737 613 754 761 686Q851 646 944 663V940H92Z"/>
+    <path fill="url(#foam)" d="M166 720Q245 652 325 675C507 728 632 759 820 668C701 755 570 781 410 734C305 703 231 677 166 720Z"/>
+    <path fill="#042d50" d="M91 699C258 691 374 873 625 800C775 758 787 701 944 713V949H91Z"/>
+    <path fill="url(#sea)" d="M91 709C258 701 374 883 625 810C775 768 787 711 944 723V949H91Z"/>
+    <path fill="url(#foam)" d="M81 688C276 664 371 875 637 786C462 881 331 795 211 754L247 776Q149 731 81 744Z"/>
+    <path fill="#0a334d" d="M190 932C497 811 660 859 945 741L939 952Z"/>
+    <path fill="#8de5d4" d="M457 881C588 862 689 832 741 793Q813 745 919 759Q835 767 782 797Q816 787 840 792C762 801 681 889 457 881Z"/>
+    <path fill="#7aded7" d="M153 814Q226 767 347 847Q212 795 153 814Z"/>
+    <use xlink:href="#tile" stroke="#fff" stroke-opacity=".22" stroke-width="8" fill="none"/>
+  </g>
+</svg>

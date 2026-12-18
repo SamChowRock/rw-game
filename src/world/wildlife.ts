@@ -1,6 +1,8 @@
+import type { Period } from './daylight.ts';
+
 // These keys are also the permanent ids in the captain's notebook.
-function animal(name:string,detail:string,offRouteOnly=false){
-  return {family:'wildlife',name,detail,offRouteOnly} as const;
+function animal(name:string,detail:string,offRouteOnly=false,period?:'day'|'night'){
+  return {family:'wildlife',name,detail,offRouteOnly,period} as const;
 }
 
 const shared={
@@ -20,6 +22,8 @@ const west={
   seahorse:animal('藻叶海马','浪把海草梳向一边，一匹小海马仍直着身子，卷尾牢牢勾住草茎。',true),
 };
 const inner={
+  kingfisher:animal('蓝背翠鸟','一道蓝光从浮标上直扎进水里。等它飞回原处，长嘴里已经多了一条银色的小鱼。',false,'day'),
+  fireflySquid:animal('萤火鱿','几粒蓝光在船舷边一明一灭。小鱿把腕足一收，那几粒光就一起滑向了水底。',false,'night'),
   mackerel:animal('波纹鲭','鱼背的深色波纹和水纹接在一起。直到它翻身，才看见一道雪白的肚皮。'),
   cormorant:animal('晒翅鸬鹚','刚潜过水的鸬鹚爬上浮木，迎风张开黑翅，好半天也没起飞。'),
   cuttlefish:animal('墨云乌贼','一道深纹从头跑到尾。留在原地的墨团还没散，乌贼早已倒着游远了。'),
@@ -32,6 +36,8 @@ const inner={
   horseshoe:animal('蓝血鲎','一顶圆盔在沙底缓缓挪动。长尾划过细沙，留下笔直的一道浅沟。',true),
 };
 const north={
+  harpSeal:animal('琴纹海豹','它翻身晒背，两道深色的弧纹恰好合成一把竖琴。浪一来，冰沿上只剩下一串水珠。',false,'day'),
+  polarJelly:animal('极光水母','伞沿泛着冷绿的光，几缕紫色的触手在下面舒展开来。水面一晃，像一小片极光。',false,'night'),
   seals:animal('峡湾海豹','几颗圆脑袋探出冷水，朝邮船张望。'),
   puffins:animal('北岸海鹦','橘喙海鹦扑打着短翅，从浪面一跃而起。'),
   cod:animal('雪颏鳕鱼','鳕鱼贴着浅底逆流游动，下巴上一根浅色短须不时扫过石缝。'),
@@ -46,6 +52,8 @@ const north={
   seaAngel:animal('冰海天使','透明的小翅膀上下拍动，托着一点橘红，在冷水里慢慢升起。',true),
 };
 const east={
+  sailfish:animal('金帆旗鱼','船边忽然又升起一面金边的蓝帆。旗鱼收起背鳍，长喙划开浪头，一下便超过了船首。',false,'day'),
+  hatchetfish:animal('银斧鱼','一排小灯在水下缓缓上升。它侧过身，露出银斧般的肚子，一双大眼睛直望着水面。',false,'night'),
   whale:animal('外海鲸尾','鲸尾露出水面，潜下时留下一圈平滑的水纹。'),
   flyingFish:animal('飞鱼掠浪','几条飞鱼展开胸鳍，滑过两道浪脊。'),
   albatross:animal('长翼信天翁','信天翁贴着浪谷滑下去，再借风爬回浪尖。绕船一圈，长翅几乎没动。'),
@@ -60,6 +68,8 @@ const east={
   lanternfish:animal('星点灯笼鱼','船影遮住亮光，鱼腹下两排小灯才显出来。鱼群一转，星点也跟着拐了弯。',true),
 };
 const south={
+  seaKite:animal('斑翼鹰魟','浅滩上掠过一道菱形的影子。两翼轻轻一扇，背上的白斑就像撒在蓝布上的贝壳。',false,'day'),
+  starShrimp:animal('星砂虾','两根细长的须先探出礁缝。小虾弓起腰，尾边几颗金色的光点便挤到了一起。',false,'night'),
   turtles:animal('南岛海龟','海龟伸出头换气，又划动前鳍潜入碧水。'),
   egrets:animal('红树白鹭','白鹭舒开长翼，掠过浅滩去找下一处落脚点。'),
   clownfish:animal('橘环小丑鱼','海葵的触手随浪分开，一条橘白相间的小鱼钻出来，又折回原来的缝里。'),
@@ -76,6 +86,16 @@ const south={
 
 export const wildlifeCatalog={...shared,...west,...inner,...north,...east,...south};
 export type Species=keyof typeof wildlifeCatalog;
+function isSpecies(kind:string):kind is Species {return Object.hasOwn(wildlifeCatalog,kind);}
+// Finds, hazards and all-day species remain when the watch changes.
+export function matchesWildlifeTime(kind:string,period:Period){
+  const only=isSpecies(kind)?wildlifeCatalog[kind].period:undefined;
+  return !only||only===period;
+}
+export function wildlifeTimeLabel(kind:Species){
+  const period=wildlifeCatalog[kind].period;
+  return period==='day'?'白天限定':period==='night'?'夜间限定':'';
+}
 const kinds=(animals:Partial<typeof wildlifeCatalog>)=>Object.keys(animals) as Species[];
 export const wildlifeBySea:Record<string,readonly Species[]>={
   西湾:kinds({...shared,...west}),内湾诸港:kinds({...shared,...inner}),

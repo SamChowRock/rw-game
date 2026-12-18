@@ -9,9 +9,9 @@ import type { Point } from '../src/world/types.ts';
 import { steerAlong } from './world-pilot.ts';
 
 // Keep the real site and species rolls, but make the next encounter a wildlife draw.
-function observations(region:string,point:Point,light?:string){
+function observations(region:string,point:Point,light?:string,sunMs=0){
   const w=newWorld('normal'),s=w.ship;
-  depart(w);s.point=point;s.region=region;
+  depart(w);s.point=point;s.region=region;s.heading=0;w.progress.sunMs=sunMs;
   if(light)w.progress.lights[light]='lit';
   const r=regions[region];
   const kinds=new Set<Species>();
@@ -39,9 +39,11 @@ test('every sea has new local wildlife and detours uncover species no amount of 
   ] as const){
     const along=observations(region,[x,320]),away=observations(region,[offX,319]);
     const local=new Set([...along,...away]);
-    assert.equal(local.size,12,region);
-    assert.equal(along.length,9,region);
-    assert.deepEqual(new Set(wildlifeBySea[regions[region].group]),local);
+    assert.equal(local.size,region===village?12:13,region);
+    assert.equal(along.length,region===village?9:10,region);
+    const night=observations(region,[x,320],undefined,300000);
+    assert.deepEqual(new Set(wildlifeBySea[regions[region].group]),new Set([...local,...night]));
+    for(const kind of night)all.add(wildlifeCatalog[kind].name);
     for(const kind of local){
       assert.equal(wildlifeCatalog[kind].offRouteOnly,!along.includes(kind),kind);
       all.add(wildlifeCatalog[kind].name);
@@ -49,8 +51,26 @@ test('every sea has new local wildlife and detours uncover species no amount of 
     // Brief detours must be rewarding even in waters where a monster may interrupt.
     assert.ok(away.slice(0,3).every(kind=>!along.includes(kind)),region);
   }
-  assert.equal(all.size,58); // Only the original terns and shoal share two habitats.
+  assert.equal(all.size,66); // Only the original terns and shoal share two habitats.
   assert.ok(Object.values(regions).every(r=>wildlifeBySea[r.group]));
+});
+
+test('四片外海各有白天和夜间限定生物，黄昏与黎明只遇见全天种，偏航也遵守时段',()=>{
+  for(const [region,x,offX,day,night] of [
+    ['潮门湾',900,400,'kingfisher','fireflySquid'],
+    ['冰镜湾',900,600,'harpSeal','polarJelly'],
+    ['远星洋',2100,400,'sailfish','hatchetfish'],
+    ['珍珠浅湾',900,400,'seaKite','starShrimp'],
+  ] as const){
+    for(const time of [0,210000,255000,435000]){
+      for(const point of [[x,320],[offX,319]] as Point[]){
+        const seen=observations(region,point,undefined,time);
+        assert.equal(seen.includes(day),time===0,region+' '+time+' '+day);
+        assert.equal(seen.includes(night),time===255000,region+' '+time+' '+night);
+      }
+    }
+  }
+  assert.deepEqual(observations(village,[400,320],undefined,300000),observations(village,[400,320]));
 });
 
 test('a captain can actually sail out from the starting port and discover wildlife beyond the channel',()=>{

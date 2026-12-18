@@ -1,0 +1,28 @@
+appId: com.samchowrock.fogharbor
+directories:
+  output: release
+files:
+  - desktop/*.cjs
+  - dist/index.html
+  - dist/game.js
+  - dist/style.css
+  - dist/*.{png,jpg}
+  - "!node_modules/**"
+# The game and its dependencies are already bundled by esbuild.
+npmRebuild: false
+publish: null
+electronDist: node_modules/electron/dist
+artifactName: "${productName}-${version}-${arch}.${ext}"
+mac:
+  icon: desktop/icons/icon.icns
+  category: public.app-category.adventure-games
+  # Local builds use an ad-hoc signature, never a developer's keychain identity.
+  identity: "-"
+  hardenedRuntime: false
+  notarize: false
+dmg:
+  title: 雾港引航
+  writeUpdateInfo: false
+  contents:
+    - { x: 145, y: 170 }
+    - { x: 395, y: 170, type: link, path: /Applications }

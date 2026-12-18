@@ -78,6 +78,18 @@ button{cursor:pointer;font-weight:600;touch-action:manipulation}button:hover:ena
 .title-keys span{display:inline-flex;gap:4px;align-items:center}
 .title-keys kbd{min-width:21px;padding:1px 5px;border:1px solid #d9dbcb91;border-radius:3px;text-align:center;opacity:1}
 .title-keys kbd:last-of-type{margin-right:3px}
+#save-manager{
+  position:absolute;right:var(--edge);bottom:clamp(19px,4vh,56px);display:flex;align-items:center;gap:8px;
+  padding:7px 14px;font-size:14px;font-weight:500;letter-spacing:.08em;color:var(--ivory);
+  border:1px solid #ecd49f80;background:#0c2b36ab;border-radius:4px;
+}
+#save-manager:is(:hover,:focus){border-color:var(--gold);background:#244b50}
+#save-dialog{width:430px}
+#save-dialog h2{font-size:25px}
+#save-summary{display:block;margin:16px 0 6px;font-variant-numeric:tabular-nums}
+#save-dialog .toolbar{margin-top:20px}
+#save-dialog .toolbar button{flex:1}
+#save-feedback:not(:empty){margin-top:12px;color:#833b23}
 .start-screen[data-page=difficulty] .title-stage{padding-block:32px}
 .start-screen[data-page=difficulty] .title-bearing{display:none}
 .start-screen[data-page=difficulty] h1{font-size:clamp(30px,3vw,49px)}
@@ -397,6 +409,15 @@ body:has(dialog[open],#pilot-coach:not([hidden])) .context-tip-target{box-shadow
 #quest-local button{flex:none;max-width:60%;padding:6px 10px;font-size:13px;color:var(--teal)}
 #quest-title{font-size:22px;line-height:1.3}
 #quest-goal,#quest-hint{color:var(--ink);font-size:13px}
+#quest-preparation{
+  display:flex;align-items:center;gap:9px;padding:6px 9px;border-left:3px solid #be7627;
+  background:#ffe7b2;color:#603a15;font-size:13px;font-weight:650;line-height:1.5;
+}
+#quest-preparation[data-ready]{border-color:#447869;background:#e5eddf;color:#214f46}
+#quest-preparation .gear-art{position:static;flex:none;width:36px;background-position:66.6667% 0}
+#quest-preparation-text{flex:1;color:inherit;text-wrap:balance}
+#quest-outfit{flex:none;font-size:13px;padding:5px 10px;color:#fff9e9;background:var(--teal);border-color:var(--teal)}
+#quest-outfit:hover{background:#104944}
 #quest-outposts{border-block:1px solid #daca9f;padding:6px 0;font-size:12px}
 #quest-outposts>div{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;color:#6c512b}
 #quest-outposts #outpost-states{display:flex;gap:6px;margin-top:4px}

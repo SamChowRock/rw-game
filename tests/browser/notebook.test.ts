@@ -56,14 +56,45 @@ test('出发前翻过别的海域，实航中发现生物后重新打开会看�
   assert.equal(await pane.locator('#notebook-location').innerText(),'初见于西湾新手村');
 });
 
+test('只在西湾目击三种生物的旧档，内湾不显示数字、插图或读屏计数',async t=>{
+  const pane=await openNotebook(t,[
+    {kind:'blueCrab',region:village},{kind:'shoal',region:village},{kind:'mullet',region:village},
+  ]);
+  assert.equal(await pane.getByRole('radio').count(),3);
+  assert.equal(await pane.locator('#notebook-count').innerText(),'3 种');
+  await pane.getByText('银鳞鱼群',{exact:true}).click();
+  assert.equal(await pane.locator('#notebook-entry-status').innerText(),'西湾');
+  const inner=pane.locator('#notebook-habitats button').filter({hasText:'内湾诸港'});
+  assert.equal(await inner.innerText(),'内湾诸港');
+  assert.equal(await inner.getAttribute('aria-label'),'内湾诸港');
+  await inner.click();
+  assert.equal(await pane.getByRole('radio').count(),0);
+  assert.ok(await pane.locator('#notebook-empty').isVisible());
+});
+
+test('新旧图鉴记录可混读，昼夜限定标在已发现的物种上，切换条目时同步更新',async t=>{
+  const pane=await openNotebook(t,[
+    {kind:'shoal',region:'潮门湾'},{kind:'kingfisher',region:'潮门湾'},{kind:'fireflySquid',region:'潮门湾'},
+  ]);
+  await pane.getByRole('button',{name:/内湾诸港/}).click();
+  assert.equal(await pane.locator('#notebook-count').innerText(),'3 种');
+  const status=pane.locator('#notebook-entry-status');
+  assert.match(await status.innerText(),/内湾诸港.*夜间限定/);
+  await pane.locator('#notebook-species label').filter({hasText:'蓝背翠鸟'}).click();
+  assert.match(await status.innerText(),/内湾诸港.*白天限定/);
+  await pane.locator('#notebook-species label').filter({hasText:'银鳞鱼群'}).click();
+  assert.equal(await status.innerText(),'内湾诸港');
+  assert.doesNotMatch(await pane.ariaSnapshot(),/极光水母|金帆旗鱼|星砂虾/);
+});
+
 test('图鉴只展示亲眼所见，切换海域和键盘翻看时保留初见地和沿途见闻',async t=>{
   const pane=await openNotebook(t,[
-    {kind:'terns',region:village},{kind:'fisher',region:village},{kind:'shoal',region:'潮门湾'},
+    {kind:'terns',region:village},{kind:'fisher',region:village},{kind:'shoal',region:'潮门湾',otherSeas:['西湾']},
     {kind:'seals',region:'冰镜湾'},
   ]);
   assert.equal(await pane.locator('#notebook-count').innerText(),'3 种');
   const tabs=await pane.locator('#notebook-habitats button').allInnerTexts();
-  assert.deepEqual(tabs.map(text=>text.replace(/\s/g,'')),['全部海域3','西湾2','内湾诸港2','北岸峡湾1','东部外海','南部群岛']);
+  assert.deepEqual(tabs.map(text=>text.replace(/\s/g,'')),['全部海域3','西湾2','内湾诸港1','北岸峡湾1','东部外海','南部群岛']);
   assert.doesNotMatch(await pane.ariaSnapshot(),/待发现|剪影|共\s*\d+|\d+\s*[/／]\s*\d+/);
   const names=pane.getByRole('radio');
   assert.equal(await names.count(),2);
@@ -92,6 +123,6 @@ test('记录第十一种生物时出现下一页，切换到记录较少的海�
   assert.equal(await pane.getByRole('radio').count(),1);
   assert.equal(await pane.locator('#notebook-name').innerText(),'湾口燕鸥');
   await pane.getByRole('button',{name:/内湾诸港/}).click();
-  assert.equal(await pane.getByRole('radio').count(),2);
+  assert.equal(await pane.getByRole('radio').count(),0);
   assert.ok(await pane.locator('#notebook-pages').isHidden());
 });

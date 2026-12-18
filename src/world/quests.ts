@@ -1,10 +1,12 @@
 import { outpostLesson } from './quest-outposts.ts';
 import { gear } from '../game/campaign.ts';
+import { atShipyard } from './harbor.ts';
 import { finaleLead } from './itineraries.ts';
 import { islandQuestHint, islandQuests } from './island-quests.ts';
 import { hazardousEntryDamage } from './hazardous-seas.ts';
 import { collectDispatch, outerChapters, outerCourse, outerGoal, outerObjectives, seaPermitForHandIn } from './outer-chapters.ts';
 import { isWildlife } from './passage-events.ts';
+import { passageSpare, reefBeacon } from './passage-gear.ts';
 import { firstLetterOffer, firstPostChapter, firstPostCourse, postRoutes, replyPost, selectedPostRoute } from './post.ts';
 import { blueprints, claimedQuestReward, creditQuestPages, hasCalledAtSea, hasPage, holdShortfall, pagesForQuest, shipLimit } from './ship-upgrades.ts';
 import { oceanLights, oceanRegions, worldCoverage } from './survey.ts';
@@ -31,6 +33,19 @@ interface Chapter extends QuestDefinition {
   charts?:string[];
 }
 
+function reefPreparation(w:World){
+  const s=w.ship,slot=s.loadout.indexOf('turtle');
+  if(w.progress.lights[reefBeacon])return;
+  if(s.shield)return {ready:true,text:'龟甲护板已展开。在双帆灯旁等指针进入绿区，按空格校灯。'};
+  if(slot>=0)return {ready:true,text:'龟甲护板已装配。到双帆灯旁按 Shift+'+(slot+1)+' 展开，等指针进绿区按空格。'};
+  if(!s.inventory.turtle)return passageSpare(w)==='turtle'
+    ?{ready:false,text:'按 B 免费补领并装配龟甲护板，靠近双帆灯再展开。',action:'去补领'}
+    :{ready:false,text:'双帆灯需要龟甲护板。可到南帆港或浮标站免费补领，再按 B 装配。'};
+  return atShipyard(w)
+    ?{ready:false,text:'出航前按 B 装配龟甲护板。到双帆灯旁，展开护板才能点灯。',action:'去装配'}
+    :{ready:false,text:'靠港或登上友岛后按 B 装配龟甲护板，靠近双帆灯再展开。'};
+}
+
 function innerBayCourse({progress:p,ship:s}:World){
   const known=p.charts['潮门湾']?.places??[];
   if(!p.visited.includes('潮门湾'))
@@ -46,10 +61,10 @@ function innerBayCourse({progress:p,ship:s}:World){
   if(s.region==='北汊水道')
     return {nextStop:'白桩水道',hint:'从本区南侧的北风灯湾循白桩候潮，可直达双帆灯所在的潮门湾东航道。也可从原航口折返。'};
   if(p.lights['双帆灯'])return {nextStop:'浮标群岛',hint:'从潮门湾的东航口穿过双帆灯海峡。'};
-  if(s.region==='浮标群岛')return {nextStop:'双帆灯',hint:'在浮标站装好龟甲护板，再向西进双帆灯湾，展开护板贴礁校灯。'};
+  if(s.region==='浮标群岛')return {nextStop:'双帆灯',hint:'从浮标站向西进双帆灯湾，贴礁校灯。'};
   if(s.region==='潮门湾'&&(s.lastPort==='南帆港'||known.includes('双帆灯')||known.includes('白桩水道')))
-    return {nextStop:'双帆灯',hint:'先在南帆港装好龟甲，东航口雾前向北进双帆灯湾，展开护板校灯后向东穿峡。'};
-  return {nextStop:'南帆港',hint:'从潮门湾向东南到南帆港装龟甲护板，用尽可补领。再沿东航道去双帆灯。'};
+    return {nextStop:'双帆灯',hint:'在东航口雾前向北进双帆灯湾，贴礁校灯后向东穿峡。'};
+  return {nextStop:'南帆港',hint:'从潮门湾向东南到南帆港，再沿东航道去双帆灯。'};
 }
 
 const finaleReward={coins:8,item:'sailfish'} as const;
@@ -64,7 +79,7 @@ const chapters:(Chapter|typeof firstPostChapter)[]=[
     hint:westBayHint,
   },
   {
-    id:'main-inner',title:'两路通邮',goal:'驶入北汊水道和浮标群岛，点亮北风灯，展开龟甲护板贴礁校正双帆灯。',reward:{coins:3,aid:'survey'},
+    id:'main-inner',title:'两路通邮',goal:'驶入北汊水道和浮标群岛，点亮北风灯和双帆灯。',reward:{coins:3,aid:'survey'},
     charts:[...innerSeas,'暮色浅滩'],
     objectives:p=>[
       {label:'内湾支线海区',value:innerSeas.filter(id=>p.visited.includes(id)).length,target:2},
@@ -137,6 +152,7 @@ export interface QuestEntry {
   id:string;title:string;kind:'main'|'route'|'side'|'archive';location:string;goal:string;hint:string;nextStop?:string;progress:string;reward:string;charts:string[];
   state:QuestStatus|'available'|'locked';canAccept:boolean;canClaim:boolean;canClaimOnAccept?:boolean;
   alreadyAwarded?:boolean;chapterLabel?:string;
+  preparation?:ReturnType<typeof reefPreparation>;
   outposts?:ReturnType<typeof outpostLesson>;
 }
 type Details=Pick<QuestEntry,'location'|'state'|'progress'|'hint'|'nextStop'>;
@@ -218,6 +234,7 @@ export function questJournal(w:World):QuestEntry[] {
     const row=entry(w,q,kind,{location,state,hint,nextStop,
       progress:goals.map(g=>g.label+' '+g.value+'/'+g.target).join(' · ')},q.charts,anyPort);
     if(kind==='main'){
+      if(q.id==='main-inner'&&state!=='claimed')row.preparation=reefPreparation(w);
       row.canClaimOnAccept=row.canAccept&&ready&&atDesk(w,location);
       if(state!=='claimed'&&q.hazardousSea&&w.ship.region!==q.hazardousSea&&(!ready||q.desk))
         row.hint+=holdShortfall(w,q.hazardousSea);

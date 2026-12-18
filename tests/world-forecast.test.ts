@@ -147,6 +147,15 @@ test('追踪的已知航口优先，配装按风向、暗礁、长航段和待�
   }
 });
 
+test('已经交付首章但湾口灯仍暗时，出港预报优先提醒双帆灯用的护板',()=>{
+  const w=dock('引航港');
+  delete w.progress.lights['湾口灯'];
+  w.progress.quests['main-inner']='active';
+  assert.match(sailingForecast(w).advice,/双帆灯.*龟甲护板/);
+  w.progress.lights['双帆灯']='lit';
+  assert.doesNotMatch(sailingForecast(w).advice,/双帆灯/);
+});
+
 test('第十六章出港前优先推荐破礁锤，缺货提示补领，已装显示槽位，清礁后不再提示',()=>{
   for(const port of ['珊瑚港','鹰嘴渡']){
     const w=dock(port);

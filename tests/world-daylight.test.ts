@@ -70,6 +70,37 @@ test('夜里船头灯随航向照亮前方，关灯后只测绘近处，救生�
   assert.ok(w.progress.charts[s.region].places.includes('潮门湾/raft/2'));
 });
 
+test('夜间限定生物只在看清后入册，天亮后离场，已记录的习性保留',()=>{
+  const w=crossing(),s=w.ship,p=w.progress;
+  p.sunMs=434850;p.lampOff=true;
+  s.voyage.passage={random:17,bag:[],recent:[],remaining:900,
+    active:[{kind:'fireflySquid',point:[1110,1000],expiresAt:10000}]};
+  step(w,50);
+  assert.equal(passageCue(w),undefined);
+  assert.deepEqual(p.sightings,[]);
+  assert.ok(toggleBowLamp(w));
+  step(w,50);
+  assert.equal(passageCue(w)?.event.kind,'fireflySquid');
+  step(w,50);
+  assert.equal(daylight(w).period,'dawn');
+  assert.equal(passageCue(w),undefined);
+  assert.deepEqual(s.voyage.passage.active,[]);
+  assert.deepEqual(p.sightings,[{kind:'fireflySquid',region:'潮门湾'}]);
+});
+
+test('在友岛等到夜晚会送走白天限定生物，不会误记或清掉全天种和漂流物',()=>{
+  const w=crossing(),s=w.ship;
+  Object.assign(s,{phase:'ashore',berth:'青帆集',point:[440,2600]});
+  s.voyage.passage={random:1,remaining:900,bag:[],recent:[],active:[
+    {kind:'kingfisher',point:[490,2600],expiresAt:10000},
+    {kind:'shoal',point:[450,2600],expiresAt:10000},
+    {kind:'mailbag',point:[390,2600],expiresAt:10000},
+  ]};
+  assert.ok(waitForLight(w));
+  assert.deepEqual(s.voyage.passage.active.map(e=>e.kind),['shoal','mailbag']);
+  assert.deepEqual(w.progress.sightings,[]);
+});
+
 test('看得见岛后求救信号却还够不到时，按 E 提示接人距离或满舱原因',()=>{
   const w=crossing(),s=w.ship;
   w.progress.sunMs=290000;
