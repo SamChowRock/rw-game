@@ -8,9 +8,9 @@
 @import './shop.css';
 @import "./voyage.css";
 
-:root{color-scheme:light;--ink:#173e3e;--muted:#526963;--line:#c9d1c4;--paper:#f7f5ed;--teal:#195e59;--serif:"Songti SC","STSong","Noto Serif CJK SC",serif}
+:root{color-scheme:light;--ink:#173e3e;--muted:#526963;--line:#c9d1c4;--paper:#f7f5ed;--teal:#195e59;--serif:"Songti SC","STSong","Noto Serif CJK SC","SimSun",serif}
 *{box-sizing:border-box}[hidden]{display:none!important}
-body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 system-ui,"PingFang SC",sans-serif}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 system-ui,"PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif}
 html,body{width:100%;height:100%;overflow:hidden}
 .game-keys{position:absolute;width:1px;height:1px;margin:0;padding:0;border:0;clip-path:inset(50%);pointer-events:none}
 .toolbar,.meter-head,.dialog-head,.atlas-tools,.trade-row{display:flex;align-items:center;justify-content:space-between;gap:10px}

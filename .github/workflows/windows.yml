@@ -1,0 +1,51 @@
+name: Windows x64 client
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build:win
+      - name: Install for the current user and compare with the extracted ZIP
+        shell: pwsh
+        run: |
+          $product = Get-Content package.json -Raw | ConvertFrom-Json
+          $base = "release/$($product.productName)-$($product.version)-win-x64"
+          $install = Join-Path $env:RUNNER_TEMP 'FogHarbor'
+          $portable = Join-Path $env:RUNNER_TEMP '雾港引航 免安装'
+          $setup = Start-Process -FilePath "$base-Setup.exe" -ArgumentList "/S /D=$install" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer failed ($($setup.ExitCode))" }
+          Expand-Archive -LiteralPath "$base.zip" -DestinationPath $portable
+          foreach ($file in @('雾港引航.exe', 'resources/app.asar')) {
+            $installed = Get-FileHash -LiteralPath (Join-Path $install $file)
+            $extracted = Get-FileHash -LiteralPath (Join-Path $portable $file)
+            if ($installed.Hash -ne $extracted.Hash) { throw "Payload differs for $file" }
+          }
+          "HARBOR_EXECUTABLE=$install\雾港引航.exe" >> $env:GITHUB_ENV
+      - name: Test the installed game offline
+        run: node --test tests/desktop/client.test.ts
+      - name: Test the extracted game offline
+        shell: pwsh
+        run: |
+          $env:HARBOR_EXECUTABLE = Join-Path $env:RUNNER_TEMP '雾港引航 免安装/雾港引航.exe'
+          node --test tests/desktop/client.test.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fog-harbor-win-x64
+          path: |
+            release/*-win-x64-Setup.exe
+            release/*-win-x64.zip
+          if-no-files-found: error
+          compression-level: 0

@@ -11,8 +11,19 @@ files:
 # The game and its dependencies are already bundled by esbuild.
 npmRebuild: false
 publish: null
-electronDist: node_modules/electron/dist
 artifactName: "${productName}-${version}-${arch}.${ext}"
+win:
+  icon: desktop/icons/icon.ico
+  artifactName: "${productName}-${version}-win-${arch}.${ext}"
+  signExecutable: false
+nsis:
+  artifactName: "${productName}-${version}-win-${arch}-Setup.${ext}"
+  installerLanguages: [zh_CN, en_US]
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+  differentialPackage: false
+  packElevateHelper: false
 mac:
   icon: desktop/icons/icon.icns
   category: public.app-category.adventure-games

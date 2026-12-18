@@ -6,7 +6,7 @@ import test from 'node:test';
 import { _electron, type ElectronApplication } from 'playwright-core';
 
 test('离线客户端可切换原生全屏、取消海上退出、重开续玩及迁移存档', { timeout: 90000 }, async t => {
-  const profile = await mkdtemp(join(tmpdir(), 'fog-harbor-desktop-'));
+  const profile = await mkdtemp(join(tmpdir(), '雾港引航 测试-'));
   const binary = process.env.HARBOR_EXECUTABLE;
   const errors: string[] = [];
   const apps = new Set<ElectronApplication>();
@@ -20,7 +20,8 @@ test('离线客户端可切换原生全屏、取消海上退出、重开续玩�
   async function launch() {
     const app = await _electron.launch({
       executablePath: binary,
-      args: ['--user-data-dir=' + profile, ...(binary ? [] : [resolve('.')])],
+      // A cross-build can also exercise its real app.asar in the host's Electron runtime.
+      args: ['--user-data-dir=' + profile, ...(binary ? [] : [resolve(process.env.HARBOR_ASAR ?? '.')])],
       timeout: 15000,
     });
     apps.add(app);
@@ -56,7 +57,12 @@ test('离线客户端可切换原生全屏、取消海上退出、重开续玩�
         resolve(options?.message ?? '');
         return accept ? 1 : 0;
       };
-      win.close();
+      if (process.platform === 'win32' && !accept) {
+        win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'F4', modifiers: ['alt'] });
+        win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'F4', modifiers: ['alt'] });
+      } else {
+        win.close();
+      }
     }), accept);
   }
 
@@ -68,9 +74,10 @@ test('离线客户端可切换原生全屏、取消海上退出、重开续玩�
   await page.click('#quest-action');
   await page.click('#quest-next');
   await page.click('#quest-next');
-  const initial = await app.evaluate(({ BrowserWindow }) => {
+  const initial = await app.evaluate(({ BrowserWindow, screen }) => {
     const win = BrowserWindow.getAllWindows()[0];
-    win.setSize(1120, 720);
+    const { width, height } = screen.getPrimaryDisplay().workAreaSize;
+    win.setSize(Math.min(1120, width), Math.min(720, height));
     return win.getSize();
   });
   await page.click('#fullscreen');
@@ -78,6 +85,20 @@ test('离线客户端可切换原生全屏、取消海上退出、重开续玩�
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen()), true);
   await page.click('#fullscreen');
   await page.locator('#fullscreen[aria-pressed=false]').waitFor();
+  if (process.platform === 'win32') {
+    // Use Electron input rather than a synthetic DOM event so the native shortcut runs.
+    for (const active of [true, false]) {
+      await app.evaluate(({ BrowserWindow }) => {
+        const { webContents } = BrowserWindow.getAllWindows()[0];
+        webContents.focus();
+        webContents.sendInputEvent({ type: 'keyDown', keyCode: 'F11' });
+        webContents.sendInputEvent({ type: 'keyDown', keyCode: 'F11', modifiers: ['isautorepeat'] });
+        webContents.sendInputEvent({ type: 'keyUp', keyCode: 'F11' });
+      });
+      await page.locator(`#fullscreen[aria-pressed=${active}]`).waitFor();
+      assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen()), active);
+    }
+  }
   await page.click('#action');
   await page.locator('#scene[data-phase=sailing]').waitFor();
   await page.keyboard.press('m');
@@ -94,7 +115,7 @@ test('离线客户端可切换原生全屏、取消海上退出、重开续玩�
   assert.deepEqual(await second.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize()), initial);
   assert.match(await second.page.innerText('#continue-detail'), /西湾邮埠/);
   await second.page.click('#save-manager');
-  const file = join(profile, 'save.json');
+  const file = join(profile, '雾港引航 西湾邮埠.json');
   // Let Electron write the actual file without displaying a system save dialog.
   const download = await second.app.evaluateHandle(({ session }, file) => ({
     done: new Promise<string>(resolve => {

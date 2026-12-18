@@ -4,7 +4,10 @@ const { readFileSync, writeFileSync } = require('node:fs');
 const { readFile } = require('node:fs/promises');
 const path = require('node:path');
 
-// A stable origin keeps saves independent of where the player moves the .app.
+// Match the AppUserModelID used by the NSIS Start menu and desktop shortcuts.
+if (process.platform === 'win32') app.setAppUserModelId('com.samchowrock.fogharbor');
+
+// A stable origin keeps saves independent of the installation directory.
 const gameURL = 'harbor://game/index.html';
 protocol.registerSchemesAsPrivileged([
   { scheme: 'harbor', privileges: { standard: true, secure: true } },
@@ -78,6 +81,20 @@ function createWindow() {
     catch { /* A window preference must never prevent quitting. */ }
   });
   const toggleFullscreen = () => win.setFullScreen(!win.isFullScreen());
+  if (process.platform === 'win32') {
+    // The game captures unhandled keys. Consume Windows shortcuts before the
+    // renderer and menu accelerators so that holding F11 toggles only once.
+    contents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown' || input.control || input.meta || input.shift) return;
+      const fullscreen = input.key === 'F11' && !input.alt;
+      const close = input.key === 'F4' && input.alt;
+      if (!fullscreen && !close) return;
+      event.preventDefault();
+      if (input.isAutoRepeat) return;
+      if (fullscreen) toggleFullscreen();
+      else win.close();
+    });
+  }
   ipcMain.on('harbor:toggle-fullscreen', event => {
     if (event.senderFrame === contents.mainFrame && event.senderFrame.url === gameURL) toggleFullscreen();
   });
